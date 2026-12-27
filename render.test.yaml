@@ -1,0 +1,112 @@
+# ENVIRONNEMENT DE TEST (27/12/2026) — « New → Blueprint » sur ce dépôt, en choisissant le fichier render.test.yaml
+# (Blueprint file path), crée les trois services de TEST. Ils suivent la branche `test` et utilisent le projet Supabase
+# « Hotelsaver Test » : rien ici ne touche la production (render.yaml : branche master, projet « Hotelsaver Prod »).
+#
+# Règles :
+#   - aucune clé ScanLinkPay (LINKPAY_*) : sans elles, le paiement en ligne est désactivé (linkpay.client.ts), donc AUCUN argent
+#     réel ne peut passer par le serveur de test. Ne les ajoutez JAMAIS ici ni dans Render pour ces services.
+#   - aucune clé de la production (Hotelsaver Prod) dans ces services.
+#   - formule gratuite : un service gratuit s'endort après un moment sans visite, la première requête est alors lente.
+# Si Render ajoute un suffixe parce qu'un nom est déjà pris, reporter les vraies adresses dans CORS_ORIGIN, SITE_WEB_URL
+# et VITE_API_URL, puis redéployer.
+# Valeurs `sync: false` : à saisir dans le tableau de bord Render, jamais dans ce fichier.
+
+services:
+  - type: web
+    name: hotelsaver-api-test
+    runtime: node
+    region: frankfurt
+    plan: free
+    branch: test
+    buildCommand: >-
+      npm install -g pnpm@12.6.0 &&
+      sed -i "/^virtualStoreDir:/d" pnpm-workspace.yaml &&
+      pnpm install --frozen-lockfile --production=false --filter "@hotel-chicago/api..." &&
+      pnpm --filter "@hotel-chicago/api..." run build
+    startCommand: node apps/api/dist/main.js
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      # Supabase TEST : pooler en mode transaction (6543), sans ?pgbouncer=true.
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        value: https://glkmhesvmbxmryowbhkr.supabase.co
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: CORS_ORIGIN
+        value: https://hotelsaver-site-test.onrender.com,https://hotelsaver-admin-test.onrender.com
+      - key: SITE_WEB_URL
+        value: https://hotelsaver-site-test.onrender.com
+
+  - type: web
+    name: hotelsaver-site-test
+    runtime: static
+    branch: test
+    buildCommand: >-
+      npm install -g pnpm@12.6.0 &&
+      sed -i "/^virtualStoreDir:/d" pnpm-workspace.yaml &&
+      pnpm install --frozen-lockfile --filter "@hotel-chicago/web..." &&
+      pnpm --filter "@hotel-chicago/web..." run build
+    staticPublishPath: apps/web/dist
+    autoDeploy: true
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      # Un site de test ne doit jamais être indexé par les moteurs de recherche.
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex, nofollow
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_API_URL
+        value: https://hotelsaver-api-test.onrender.com
+      - key: VITE_VITRINE_HOST
+        value: hotelsaver-site-test.onrender.com
+
+  - type: web
+    name: hotelsaver-admin-test
+    runtime: static
+    branch: test
+    buildCommand: >-
+      npm install -g pnpm@12.6.0 &&
+      sed -i "/^virtualStoreDir:/d" pnpm-workspace.yaml &&
+      pnpm install --frozen-lockfile --filter "@hotel-chicago/super-admin..." &&
+      pnpm --filter "@hotel-chicago/super-admin..." run build
+    staticPublishPath: apps/super-admin/dist
+    autoDeploy: true
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Robots-Tag
+        value: noindex, nofollow
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_API_URL
+        value: https://hotelsaver-api-test.onrender.com
+      - key: VITE_SUPABASE_URL
+        value: https://glkmhesvmbxmryowbhkr.supabase.co
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false

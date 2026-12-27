@@ -4176,3 +4176,26 @@ Constat (photo du patron) : « Vos encaissements » restait à 0 $ / 0 FC pour l
 ## Version 1.0.16 (13/11/2026)
 
 versionCode 17. Contenu depuis la 1.0.15 : Annuler / Vider et anti-double-scan (Vente, consommations), icône des notifications (APK à reconstruire après `pnpm --filter mobile icone-notification`) et fin du « Diagnostic des notifications », séjour payé d'avance (reste 0.00 $, « soldé », plus de mode de paiement), acomptes comptés dans la recette du jour (réception et patron). **Ordre obligatoire : migration `20261113120000_reservation_date_creation` sur Supabase Test, puis Prod, AVANT la fusion dans master** (Render redéploie l'API dès la fusion et le client Prisma lit `Reservation.createdAt` : sans la colonne, toute lecture de réservation échoue).
+
+## 27/12/2026 — Environnement de test en ligne (branche `test`, services Render gratuits, base « Hotelsaver Test »)
+
+**Problème** : les trois services Render (`render.yaml`) suivent `master` avec déploiement automatique et visent la base Prod :
+toute fusion dans `master` part chez les vrais hôtels, sans essai en ligne préalable. Aucun vrai hôtel n'utilise encore
+l'application : c'est le moment de séparer.
+
+**Décision** :
+- Une branche **`test`**, déployée automatiquement sur trois services **de test** (`render.test.yaml` : `hotelsaver-api-test`,
+  `hotelsaver-site-test`, `hotelsaver-admin-test`), formule gratuite (ils s'endorment : première requête lente), base **Hotelsaver
+  Test**. `master` reste réservée à ce qui a été validé sur `test`.
+- **Aucune variable ScanLinkPay** sur les services de test : sans `LINKPAY_API_URL`, le paiement en ligne est désactivé, donc aucun
+  argent réel ne peut passer par le test. Le paiement d'abonnement se vérifie à part, en production, avec un petit montant.
+- Les sites de test envoient `X-Robots-Tag: noindex` (jamais indexés).
+- Chemin d'une modification : branche de travail → `test` (déploiement automatique) → essais avec des hôtels fictifs → accord du
+  patron (« validé ») → `master` → production. Les migrations de base restent : Test, puis Prod, avant le déploiement de l'API.
+
+**À faire côté patron (Render, sans coder)** : New → Blueprint → ce dépôt → *Blueprint file path* `render.test.yaml` ; saisir
+`DATABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (projet **Test**) et `VITE_SUPABASE_ANON_KEY` ; vérifier les adresses
+(un suffixe peut être ajouté si le nom est pris) et les reporter dans `CORS_ORIGIN`, `SITE_WEB_URL`, `VITE_API_URL`.
+
+**Reste à faire** : bandeau « MODE TEST » visible ; script d'hôtels fictifs reconstructibles ; applications bureau et mobile de test
+(adresse de l'API de test au build).
