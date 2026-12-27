@@ -315,4 +315,14 @@ export class SuperAdminService {
       data: { domainePersonnalise: null, domainePersonnaliseId: null, domaineVerifie: false, domaineAjouteLe: null },
     });
   }
+
+  /** Historique des mots de passe réinitialisés, tous hôtels (200 dernières). Jamais le mot de passe lui-même. */
+  async reinitialisationsMotDePasse() {
+    const lignes = await this.prisma.reinitialisationMotDePasse.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      select: { id: true, source: true, cibleNom: true, cibleRole: true, auteurNom: true, createdAt: true, hotel: { select: { nom: true } } },
+    });
+    return lignes.map(({ hotel, createdAt, ...l }) => ({ ...l, hotelNom: hotel.nom, createdAt: createdAt.toISOString() }));
+  }
 }

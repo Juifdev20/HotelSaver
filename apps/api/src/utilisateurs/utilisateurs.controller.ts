@@ -25,6 +25,12 @@ export class UtilisateursController {
     return this.utilisateursService.findAll(currentUser.hotelId);
   }
 
+  /** Historique des mots de passe réinitialisés dans CET hôtel (déclarée avant « :id »). */
+  @Get("reinitialisations")
+  reinitialisations(@CurrentUser() currentUser: UtilisateurAuthentifie) {
+    return this.utilisateursService.reinitialisations(currentUser.hotelId);
+  }
+
   @Post()
   create(@Body() dto: CreateUtilisateurDto, @CurrentUser() currentUser: UtilisateurAuthentifie) {
     return this.utilisateursService.create(dto, currentUser.hotelId);

@@ -157,6 +157,7 @@ model Hotel {
   notifications Notification[]
   appareilsPush AppareilPush[]
   alertesStockCoupees AlerteStockCoupee[]
+  reinitialisationsMotDePasse ReinitialisationMotDePasse[]
 
   utilisateurs         Utilisateur[]
   chambres             Chambre[]
@@ -1248,4 +1249,24 @@ model Remboursement {
 
   @@index([hotelId, statut])
   @@index([reservationId])
+}
+
+/// Trace des mots de passe réinitialisés (27/12/2026) : qui a changé le mot de passe de quel compte, et quand. JAMAIS le mot de passe lui-même.
+/// Noms et rôles recopiés (pas de clé vers Utilisateur) pour que la trace reste lisible même si le compte est supprimé plus tard.
+/// `source` : PATRON (le patron change le mot de passe d'un employé), SUPER_ADMIN (le support), LIEN_EMAIL (la personne, par son e-mail).
+model ReinitialisationMotDePasse {
+  id         String   @id @default(uuid())
+  hotel      Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId    String
+  source     String
+  cibleId    String
+  cibleNom   String
+  cibleRole  Role
+  /// Identifiant de l'auteur (Utilisateur) ; « super-admin » pour le support ; null pour LIEN_EMAIL (la personne elle-même).
+  auteurId   String?
+  auteurNom  String
+  createdAt  DateTime @default(now())
+
+  @@index([hotelId, createdAt])
+  @@index([createdAt])
 }

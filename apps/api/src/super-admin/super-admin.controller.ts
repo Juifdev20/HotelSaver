@@ -10,7 +10,7 @@ import { EnregistrerPaiementDto } from "./dto/enregistrer-paiement.dto";
 import { AjouterDomaineDto } from "./dto/ajouter-domaine.dto";
 import { ModifierPatronDto } from "./dto/modifier-patron.dto";
 import { AnnulerPaiementDto } from "./dto/annuler-paiement.dto";
-import { UtilisateursService } from "../utilisateurs/utilisateurs.service";
+import { SUPER_ADMIN_AUTEUR, UtilisateursService } from "../utilisateurs/utilisateurs.service";
 
 /**
  * Réservé aux comptes SuperAdmin (voir DECISIONS.md, Phase 3) — pas de
@@ -30,6 +30,12 @@ export class SuperAdminController {
   async findAll() {
     const [hotels, dates] = await Promise.all([this.superAdminService.findAllHotels(), this.nettoyage.datesSuppression()]);
     return hotels.map((h) => ({ ...h, suppressionLe: dates.get(h.id) ?? null }));
+  }
+
+  /** Mots de passe réinitialisés, tous hôtels confondus (les 200 dernières) — déclarée avant les routes « :id ». */
+  @Get("reinitialisations-mot-de-passe")
+  reinitialisationsMotDePasse() {
+    return this.superAdminService.reinitialisationsMotDePasse();
   }
 
   /** Hôtels supprimés automatiquement (essais abandonnés). Déclarée avant les routes « :id ». */
@@ -77,12 +83,12 @@ export class SuperAdminController {
    * mêmes règles que la modification d'un compte par le patron
    * (UtilisateursService.update), appliquées au patron de l'hôtel. */
   @Patch(":id/patron")
-  async modifierPatron(@Param("id") id: string, @Body() dto: ModifierPatronDto) {
+  async modifierPatron(@Param("id") id: string, @Body() dto: ModifierPatronDto, @CurrentUser() admin: SuperAdminAuthentifie) {
     if (dto.telephone === undefined && dto.motDePasse === undefined) {
       throw new BadRequestException("Indiquez un numéro ou un nouveau mot de passe.");
     }
     const patron = await this.superAdminService.trouverPatron(id);
-    return this.utilisateurs.update(patron.id, dto, { userId: "super-admin", hotelId: id } as never);
+    return this.utilisateurs.update(patron.id, dto, { userId: SUPER_ADMIN_AUTEUR, hotelId: id, nom: admin.nom } as never);
   }
 
   @Post(":id/domaine")

@@ -34,6 +34,10 @@ services:
       # Annonce « test » dans /health et active le garde-fou : l'API refuse de démarrer si elle vise la base de production.
       - key: APP_ENV
         value: test
+      # E-mail du patron obligatoire à l'inscription (sert à « mot de passe oublié »). Activé d'abord ici, en production après la
+      # publication des nouvelles applications (les anciennes n'ont pas le champ).
+      - key: EMAIL_INSCRIPTION_OBLIGATOIRE
+        value: "true"
       # Supabase TEST : pooler en mode transaction (6543), sans ?pgbouncer=true.
       - key: DATABASE_URL
         sync: false

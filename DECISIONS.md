@@ -4216,3 +4216,23 @@ l'application : c'est le moment de séparer.
   fausse alerte si l'API (ancienne version) ne dit pas encore son environnement ni si elle est hors ligne.
 - Vérifié : jeu de tests de l'API (583 réussis), compilation du site et de l'administration, rendu des trois cas dans un navigateur.
   Le script d'hôtels fictifs a été essayé sur une base Postgres jetable avec un faux serveur d'authentification, pas sur Supabase.
+
+### 27/12/2026 (suite 2) — « mot de passe oublié » : e-mail à l'inscription, historique des réinitialisations
+
+- **Constat** : les écrans d'inscription (site, bureau, téléphone) n'avaient plus de champ e-mail depuis le 15/10 ; le lien de récupération
+  part par e-mail ; un patron sans e-mail ne recevait donc rien (et l'écran répondait « ok » sans rien envoyer, pour ne pas révéler les
+  comptes). Recours existants : le super-admin pose un nouveau mot de passe au patron (Accès du patron) ; le patron le fait pour ses employés.
+- **Champ e-mail ajouté** à l'inscription du patron (site, bureau, téléphone), obligatoire dans ces écrans. Côté API l'obligation est un
+  **interrupteur** `EMAIL_INSCRIPTION_OBLIGATOIRE=true` (posé sur le test dans `render.test.yaml`) : les applications déjà installées n'ont pas le
+  champ et ne pourraient plus s'inscrire. À activer en production APRÈS publication des nouvelles applications. E-mail des employés : toujours optionnel.
+- **Historique des réinitialisations** : table `ReinitialisationMotDePasse` (migration `20261227120000`, nouvelle table seulement) : hôtel, compte
+  concerné (nom/rôle recopiés), auteur, source (PATRON, SUPER_ADMIN, LIEN_EMAIL), date. JAMAIS le mot de passe. Écrite à chaque changement du
+  mot de passe d'un AUTRE compte (patron ou super-admin) et à chaque réinitialisation par lien e-mail ; jamais bloquante. Vue par le patron
+  (`GET /utilisateurs/reinitialisations`, son hôtel, 100 dernières ; bureau et téléphone, section repliée « Mots de passe réinitialisés ») et par le
+  super-admin (`GET /super-admin/hotels/reinitialisations-mot-de-passe`, tous hôtels, 200 dernières ; onglet « Mots de passe »). Les employés ne la voient pas.
+- **Décidé avec le propriétaire** : l'employé ne change PAS son mot de passe à la première connexion (pas de changement obligatoire).
+- **À faire par le propriétaire** : l'envoi des e-mails dépend de Supabase (Authentication → Emails → SMTP Settings : service SMTP personnalisé,
+  par exemple Brevo avec une adresse d'expéditeur vérifiée tant qu'il n'y a pas de nom de domaine ; Authentication → URL Configuration : autoriser
+  `…/reinitialiser-mot-de-passe` du site). Le service d'envoi intégré de Supabase est très limité.
+- **Ordre de mise en production** : migration sur Test puis Prod AVANT le redéploiement de l'API ; nouvelles applications publiées ; PUIS activer
+  `EMAIL_INSCRIPTION_OBLIGATOIRE` sur l'API de production.

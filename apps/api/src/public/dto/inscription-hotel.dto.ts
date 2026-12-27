@@ -24,7 +24,8 @@ export class InscriptionHotelDto {
   @IsNotEmpty({ message: "Le numéro de téléphone est obligatoire." })
   telephoneProprietaire!: string;
 
-  /** Optionnel depuis le 15/10/2026 : ne sert qu'à « mot de passe oublié ». */
+  /** Optionnel depuis le 15/10/2026 : ne sert qu'à « mot de passe oublié ». Obligatoire dès que EMAIL_INSCRIPTION_OBLIGATOIRE=true
+   * (27/12/2026, vérifié par le service : les anciennes applications n'ont pas le champ, on l'impose seulement une fois les nouvelles publiées). */
   @IsOptional()
   @IsEmail({}, { message: "L'email doit être une adresse valide." })
   email?: string;

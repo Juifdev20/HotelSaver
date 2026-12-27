@@ -1,6 +1,6 @@
 import * as React from "react";
 
-export type Onglet = "hotels" | "paiements" | "abonnements" | "conditions" | "guides";
+export type Onglet = "hotels" | "paiements" | "abonnements" | "conditions" | "guides" | "motsdepasse";
 
 const ONGLETS: { id: Onglet; libelle: string }[] = [
   { id: "hotels", libelle: "Hôtels" },
@@ -8,6 +8,7 @@ const ONGLETS: { id: Onglet; libelle: string }[] = [
   { id: "abonnements", libelle: "Abonnements" },
   { id: "conditions", libelle: "Conditions" },
   { id: "guides", libelle: "Guides" },
+  { id: "motsdepasse", libelle: "Mots de passe" },
 ];
 
 export interface EnteteAppProps {
