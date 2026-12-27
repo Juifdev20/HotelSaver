@@ -72,7 +72,7 @@ const INTERVALLE_MS = 3 * 3_600_000;
 
 let etat: EtatMiseAJourBureau = {
   // Une application lancée depuis le dépôt (développement) n'a pas d'installateur à mettre à jour.
-  etat: app.isPackaged ? "inconnu" : "indisponible",
+  etat: app.isPackaged && !__ENV_TEST__ ? "inconnu" : "indisponible",
   versionInstallee: app.getVersion(),
   version: null,
   notes: "",
@@ -106,7 +106,7 @@ export function etatMiseAJour(): EtatMiseAJourBureau {
 /** `surChangement` : appelé à chaque évolution (envoi à l'interface, notification Windows). `avantInstallation` : prépare la vraie fermeture de l'application. */
 export function demarrerMiseAJour(options: { surChangement: Ecouteur; surNouvelleVersion: (version: string) => void; surPrete: (version: string) => void }): void {
   ecouteur = options.surChangement;
-  if (!app.isPackaged || evenementsBranches) return;
+  if (!app.isPackaged || __ENV_TEST__ || evenementsBranches) return;
   evenementsBranches = true;
   autoUpdater.autoDownload = false; // on ne télécharge que quand l'utilisateur le demande
   autoUpdater.autoInstallOnAppQuit = true; // « Plus tard » : installée toute seule à la fermeture
@@ -147,7 +147,7 @@ export function demarrerMiseAJour(options: { surChangement: Ecouteur; surNouvell
 
 /** `manuel` : l'utilisateur a cliqué « Chercher une mise à jour » — l'échec est alors expliqué. */
 export async function verifierMiseAJour(manuel = false): Promise<EtatMiseAJourBureau> {
-  if (!app.isPackaged || enVerification || etat.etat === "telechargement" || etat.etat === "prete") return etat;
+  if (!app.isPackaged || __ENV_TEST__ || enVerification || etat.etat === "telechargement" || etat.etat === "prete") return etat;
   enVerification = true;
   if (manuel) changer({ etat: "verification", erreur: null });
   try {
@@ -162,7 +162,7 @@ export async function verifierMiseAJour(manuel = false): Promise<EtatMiseAJourBu
 }
 
 export async function telechargerMiseAJour(): Promise<EtatMiseAJourBureau> {
-  if (!app.isPackaged || (etat.etat !== "disponible" && etat.etat !== "erreur")) return etat;
+  if (!app.isPackaged || __ENV_TEST__ || (etat.etat !== "disponible" && etat.etat !== "erreur")) return etat;
   changer({ etat: "telechargement", progres: 0, erreur: null });
   try {
     await autoUpdater.downloadUpdate();
@@ -177,7 +177,7 @@ export async function telechargerMiseAJour(): Promise<EtatMiseAJourBureau> {
  * Mode normal : installation silencieuse. Si la précédente a échoué (`assistant`), l'assistant d'installation de Windows s'ouvre à la place.
  */
 export function installerMiseAJour(avantInstallation: () => void): void {
-  if (!app.isPackaged || etat.etat !== "prete") return;
+  if (!app.isPackaged || __ENV_TEST__ || etat.etat !== "prete") return;
   ecrireJournal("info", `Installation de ${etat.version} demandée (${etat.assistant ? "assistant" : "silencieuse"}).`);
   try {
     writeFileSync(traceChemin(), JSON.stringify({ version: etat.version, le: new Date().toISOString(), assistant: etat.assistant }));

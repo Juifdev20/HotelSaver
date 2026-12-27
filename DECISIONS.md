@@ -4236,3 +4236,19 @@ l'application : c'est le moment de séparer.
   `…/reinitialiser-mot-de-passe` du site). Le service d'envoi intégré de Supabase est très limité.
 - **Ordre de mise en production** : migration sur Test puis Prod AVANT le redéploiement de l'API ; nouvelles applications publiées ; PUIS activer
   `EMAIL_INSCRIPTION_OBLIGATOIRE` sur l'API de production.
+
+### 27/12/2026 (suite 3) — versions de TEST du téléphone et du bureau
+
+- **Constat** : l'adresse du serveur et de Supabase est fixée à la construction ; l'identité (`com.hotelsaver.app`, `com.hotelsaver.bureau`) et la clé de
+  signature sont celles de la production, donc un test installé la REMPLACERAIT ; la mise à jour intégrée lit la dernière release GitHub (= production) et
+  transformerait un test en production.
+- **Mode test** (rien ne change sans le réglage) :
+  - Téléphone : `APP_VARIANT=test` (identité : nom « HotelSaver Test », `com.hotelsaver.app.test`, schéma `hotelsaver-test`, sans google-services.json lié au nom
+    de paquet de production, donc sans push téléphone éteint) et `EXPO_PUBLIC_ENV=test` (mise à jour désactivée, pastille « MODE TEST ») avec `EXPO_PUBLIC_API_URL`
+    et `EXPO_PUBLIC_SUPABASE_*` de Test. Fichiers : `app.config.js`, `src/environnement.ts`, `src/composants/BandeauTest.tsx`, `src/miseAJour/service.ts`.
+  - Bureau : `HOTELSAVER_ENV=test` + `MAIN_VITE_API_URL`, `MAIN_VITE_SUPABASE_URL`, `MAIN_VITE_SUPABASE_ANON_KEY` de Test, OBLIGATOIRES (`scripts/empaqueter.cjs` refuse les
+    valeurs de production par défaut et toute adresse de production) : « HotelSaver Test », `com.hotelsaver.bureau.test`, dossier de données propre, aucune adresse de
+    mise à jour écrite dans l'application, installateur `HotelSaver-Test-Setup-<version>.exe`, pastille « MODE TEST » et titre « [TEST] … ».
+- Limites connues : le lien « Ouvrir l'application » du site de test (schéma `hotelsaver://`) ouvre la production, pas le test ; pas de notifications push téléphone éteint en test.
+- Vérifié : compilation du bureau en test et en normal (le normal ne contient plus aucune trace du mode test), refus des mauvaises adresses, identité du téléphone
+  calculée pour les deux modes. NON vérifié : construction de l'APK et de l'installateur Windows, installation côte à côte, bandeau à l'écran.

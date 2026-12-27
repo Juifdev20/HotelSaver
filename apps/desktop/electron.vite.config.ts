@@ -36,14 +36,23 @@ const pluginCsp = {
  */
 const toutRegrouper = externalizeDepsPlugin({ exclude: Object.keys(paquet.dependencies ?? {}) });
 
+/**
+ * Version de TEST (27/12/2026) : `HOTELSAVER_ENV=test` à la construction. Elle porte un bandeau « MODE TEST » et n'a AUCUNE mise à jour intégrée
+ * (la « dernière version » GitHub est la production : l'installer remplacerait le test par la production). Voir scripts/empaqueter.cjs pour
+ * l'identité propre (nom, identifiant) qui la fait s'installer à côté de la vraie application. Sans ce réglage, rien ne change.
+ */
+const ENV_TEST = process.env.HOTELSAVER_ENV === "test";
+
 export default defineConfig({
   main: {
     plugins: [toutRegrouper],
+    define: { __ENV_TEST__: JSON.stringify(ENV_TEST) },
   },
   preload: {
     plugins: [toutRegrouper],
   },
   renderer: {
+    define: { __ENV_TEST__: JSON.stringify(ENV_TEST) },
     resolve: {
       alias: {
         "@": resolve("src/renderer/src"),
