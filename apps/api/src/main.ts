@@ -4,8 +4,10 @@ import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
+import { verifierCoherenceEnvironnement } from "./common/environnement";
 
 async function bootstrap() {
+  verifierCoherenceEnvironnement(); // refuse de démarrer si l'environnement annoncé et la base visée ne concordent pas
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
   // Derrière le proxy de l'hébergeur (Render…), l'adresse du visiteur est dans X-Forwarded-For : sans cela, la limitation de débit

@@ -7,9 +7,11 @@ import "./accueil/accueil.css";
 import "./auth/auth.css";
 import "./hotel/hotel.css";
 import App from "./App";
+import { BandeauEnvironnement } from "./BandeauEnvironnement";
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
+    <BandeauEnvironnement />
     <App />
   </React.StrictMode>
 );

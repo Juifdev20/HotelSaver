@@ -4199,3 +4199,20 @@ l'application : c'est le moment de séparer.
 
 **Reste à faire** : bandeau « MODE TEST » visible ; script d'hôtels fictifs reconstructibles ; applications bureau et mobile de test
 (adresse de l'API de test au build).
+
+### 27/12/2026 (suite) — hôtels fictifs, environnement annoncé par l'API, bandeau « MODE TEST »
+
+- **Hôtels fictifs** : `pnpm --filter @hotel-chicago/database hotels-fictifs` (Test seulement ; refuse la production). Trois hôtels
+  `demo-kasindi` (complet), `demo-goma` (petit, sans cuisine), `demo-expire` (essai terminé : écran de renouvellement). Chacun a un
+  patron, un réceptionniste et un cafétéria (numéros fictifs +243990000101 à 303), des chambres, des produits ; Kasindi a des
+  réservations (en cours, confirmée, terminée, en attente). `-- --effacer` efface puis recrée ; `-- --seulement-effacer` efface.
+  Seuls les hôtels `demo-…` sont touchés. Mot de passe commun au hasard, affiché une fois. Ces comptes n'ont pas d'e-mail : « mot de
+  passe oublié » par e-mail ne s'applique pas, on les réinitialise en relançant `--effacer`.
+- **`GET /health` annonce `environnement`** (« test » si `APP_ENV=test`, sinon « production »). **L'API refuse de démarrer** si
+  l'environnement et le projet Supabase visé ne concordent pas (`common/environnement.ts`) : APP_ENV=test avec la base Prod, ou API
+  de production (NODE_ENV=production sans APP_ENV) avec la base Test. En local, la base Test sans APP_ENV reste permise.
+- **Bandeau « MODE TEST »** sur le site et l'administration (`BandeauEnvironnement.tsx`, `VITE_ENV=test`) : bandeau orange + titre
+  d'onglet « [TEST] … » ; bandeau rouge si l'API annonce un autre environnement que le site. Rien n'apparaît en production, et aucune
+  fausse alerte si l'API (ancienne version) ne dit pas encore son environnement ni si elle est hors ligne.
+- Vérifié : jeu de tests de l'API (583 réussis), compilation du site et de l'administration, rendu des trois cas dans un navigateur.
+  Le script d'hôtels fictifs a été essayé sur une base Postgres jetable avec un faux serveur d'authentification, pas sur Supabase.

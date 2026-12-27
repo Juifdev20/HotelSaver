@@ -31,6 +31,9 @@ services:
         value: "24"
       - key: NODE_ENV
         value: production
+      # Annonce « test » dans /health et active le garde-fou : l'API refuse de démarrer si elle vise la base de production.
+      - key: APP_ENV
+        value: test
       # Supabase TEST : pooler en mode transaction (6543), sans ?pgbouncer=true.
       - key: DATABASE_URL
         sync: false
@@ -73,6 +76,9 @@ services:
         value: "24"
       - key: VITE_API_URL
         value: https://hotelsaver-api-test.onrender.com
+      # Bandeau « MODE TEST » (apps/web/src/BandeauEnvironnement.tsx).
+      - key: VITE_ENV
+        value: test
       - key: VITE_VITRINE_HOST
         value: hotelsaver-site-test.onrender.com
 
@@ -106,6 +112,8 @@ services:
         value: "24"
       - key: VITE_API_URL
         value: https://hotelsaver-api-test.onrender.com
+      - key: VITE_ENV
+        value: test
       - key: VITE_SUPABASE_URL
         value: https://glkmhesvmbxmryowbhkr.supabase.co
       - key: VITE_SUPABASE_ANON_KEY
