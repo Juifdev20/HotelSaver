@@ -178,7 +178,7 @@ export function EcranInscription({ erreur, enCours, onSoumettre, onRetourConnexi
                 onChangeText={setTelephoneProprietaire}
               />
               <ChampAuth
-                libelle="Adresse e-mail * (pour retrouver votre mot de passe)"
+                libelle="Adresse e-mail *"
                 icone={Mail}
                 value={email}
                 onChangeText={setEmail}

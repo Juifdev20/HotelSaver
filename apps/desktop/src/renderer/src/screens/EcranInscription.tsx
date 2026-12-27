@@ -224,7 +224,7 @@ export function EcranInscription({ erreur, enCours, onSoumettre, onRetourConnexi
                 Numéro de téléphone * (pour vous connecter)
               </label>
               <ChampTelephone id="ins-telephone" value={telephoneProprietaire} onChange={setTelephoneProprietaire} required />
-              <Champ id="ins-email" libelle="Adresse e-mail * (pour retrouver votre mot de passe)" icone={Mail} valeur={email} onChange={setEmail} valide={/^\S+@\S+\.\S+$/.test(email.trim())} type="email" placeholder="nom@hotel.com" autoComplete="email" />
+              <Champ id="ins-email" libelle="Adresse e-mail *" icone={Mail} valeur={email} onChange={setEmail} valide={/^\S+@\S+\.\S+$/.test(email.trim())} type="email" placeholder="nom@hotel.com" autoComplete="email" />
               <Champ id="ins-mot-de-passe" libelle="Mot de passe *" icone={Lock} valeur={motDePasse} onChange={setMotDePasse} type="password" placeholder="Minimum 8 caractères" autoComplete="new-password" />
               <Champ id="ins-confirmation" libelle="Confirmer le mot de passe *" icone={Lock} valeur={confirmation} onChange={setConfirmation} type="password" autoComplete="new-password" />
 

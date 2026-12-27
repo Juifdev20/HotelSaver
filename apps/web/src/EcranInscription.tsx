@@ -148,7 +148,7 @@ export function EcranInscription({ erreur, enCours, onSoumettre }: EcranInscript
               <label htmlFor="telephone-proprietaire">Numéro de téléphone * (pour vous connecter)</label>
               <ChampTelephone id="telephone-proprietaire" value={telephoneProprietaire} onChange={setTelephoneProprietaire} required />
             </div>
-            <ChampAuth id="email-proprietaire" libelle="Adresse e-mail * (pour retrouver votre mot de passe)" icone={Mail} valeur={email} onChange={setEmail} valide={/^\S+@\S+\.\S+$/.test(email.trim())} type="email" placeholder="nom@hotel.com" autoComplete="email" />
+            <ChampAuth id="email-proprietaire" libelle="Adresse e-mail *" icone={Mail} valeur={email} onChange={setEmail} valide={/^\S+@\S+\.\S+$/.test(email.trim())} type="email" placeholder="nom@hotel.com" autoComplete="email" />
             <ChampAuth id="mot-de-passe" libelle="Mot de passe *" icone={Lock} valeur={motDePasse} onChange={setMotDePasse} type="password" placeholder="Minimum 8 caractères" autoComplete="new-password" />
             <ChampAuth id="confirmation" libelle="Confirmer le mot de passe *" icone={Lock} valeur={confirmationMotDePasse} onChange={setConfirmationMotDePasse} type="password" autoComplete="new-password" />
 
