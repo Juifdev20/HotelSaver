@@ -4252,3 +4252,13 @@ l'application : c'est le moment de séparer.
 - Limites connues : le lien « Ouvrir l'application » du site de test (schéma `hotelsaver://`) ouvre la production, pas le test ; pas de notifications push téléphone éteint en test.
 - Vérifié : compilation du bureau en test et en normal (le normal ne contient plus aucune trace du mode test), refus des mauvaises adresses, identité du téléphone
   calculée pour les deux modes. NON vérifié : construction de l'APK et de l'installateur Windows, installation côte à côte, bandeau à l'écran.
+
+### 29/12/2026 — Construction des versions de TEST dans le nuage GitHub
+
+- Ni l'APK (pas de kit Android ici) ni l'installateur Windows ne se construisent depuis la session de travail, et le projet n'est pas sur l'ordinateur de l'utilisateur.
+  `.github/workflows/construire-test.yml` les construit sur les machines de GitHub, SEULEMENT sur la branche `test`, quand `.github/declencher-construction-test` change
+  (ou « Re-run all jobs » sur une exécution). Aucune release GitHub (la dernière release = production = mises à jour des vraies applications) : les fichiers sont des
+  « artefacts » téléchargeables 7 jours en bas de la page de l'exécution.
+- Un seul secret à créer par l'utilisateur lui-même (Settings › Secrets and variables › Actions) : `TEST_SUPABASE_ANON_KEY` (clé « anon » du projet de TEST). Le workflow refuse
+  une clé de production ou inconnue. Le téléphone est signé avec la clé de debug (jamais celle de production).
+- Limite : workflow jamais exécuté avant son premier lancement ; un échec de construction se lit dans les journaux de l'exécution.
