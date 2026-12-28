@@ -74,7 +74,13 @@ async function lireConditions(urlApi) {
 
 async function main() {
   console.log(`API : ${env.MAIN_VITE_API_URL}\nSupabase : ${env.MAIN_VITE_SUPABASE_URL}\n`);
-  execSync("npx electron-vite build", { cwd: RACINE, env, stdio: "inherit" });
+  // electron-vite lancé par Node directement, pas par npx : sous Windows, npx calcule mal le chemin de son raccourci
+  // quand le dossier du projet contient un espace (« Mes projets »).
+  const binElectronVite = path.join(
+    path.dirname(require.resolve("electron-vite/package.json", { paths: [RACINE] })),
+    require(require.resolve("electron-vite/package.json", { paths: [RACINE] })).bin["electron-vite"],
+  );
+  execSync(`"${process.execPath}" "${binElectronVite}" build`, { cwd: RACINE, env, stdio: "inherit" });
 
   const principal = fs.readFileSync(path.join(RACINE, "out/main/index.js"), "utf8");
   if (!principal.includes(env.MAIN_VITE_API_URL)) throw new Error("L'adresse de l'API n'est pas dans le build : arrêt.");
