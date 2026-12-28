@@ -14,7 +14,7 @@ base à deux hôtels), et le travail de la journée — réserver, installer, fa
 | **Bureau (Electron)** | **Complet** : réception (réservations, arrivées/départs, check-in/out, clients, facturation avec reçu provisoire), cafétaria (comptes, lignes, encaissement, cuisine), stock, dépenses, tableau de bord. Ouverture de l'application sans Internet (durée de grâce de 14 jours). |
 | **Mobile (Android)** | Tout le travail courant (réservations, check-in/out, facturation avec reçu provisoire, cafétaria et encaissement, cuisine, stock, dépenses, clients) fonctionne sans connexion, sur la même base locale partagée que le bureau (`miroir-local` + `expo-sqlite`). Écrit et vérifié par typage et par les tests des paquets partagés ; **à essayer sur un téléphone** après reconstruction de l'APK (`BACKLOG.md`). |
 | **API (NestJS)** | Prête pour les deux : envois rejouables sans doublon, ordres (check-in, annulation, facture, encaissement), reçus provisoires, suppressions, pagination, horloges. |
-| **Site public (Next.js)** | Pas encore construit. |
+| **Site public (Vite + React)** | Construit : vitrine HotelSaver, inscription d'un hôtel, site de chaque hôtel (chambres, menu, réservation en ligne avec acompte, commande « Cuisine »), paiement de l'abonnement (`/payer`). Sans nom de domaine, le site d'un hôtel s'ouvre par `https://<site>.onrender.com/?hotel=<sous-domaine>`. |
 
 **Comment ça marche, en bref**
 
@@ -42,7 +42,7 @@ apps/
   api/       Backend NestJS (multi-hôtels, synchronisation, Prisma 7 + Postgres)
   desktop/   Application Windows (Electron + React) — hors ligne complet
   mobile/    Application Android (React Native / Expo)
-  web/       Site public Next.js — pas encore construit
+  web/       Site public (Vite + React) : vitrine, inscription, site de chaque hôtel, /payer
 packages/
   database/      Schéma Prisma + client
   types/         Types partagés

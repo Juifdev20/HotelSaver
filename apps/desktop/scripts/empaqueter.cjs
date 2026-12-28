@@ -33,7 +33,30 @@ const PRODUCTION = {
 };
 // Une valeur déjà présente dans l'environnement l'emporte (ex. construire un installateur branché sur Test).
 const env = { ...process.env };
-for (const [cle, valeur] of Object.entries(PRODUCTION)) env[cle] = process.env[cle] || valeur;
+
+// Version de TEST (27/12/2026) : `HOTELSAVER_ENV=test` + les trois adresses de TEST ci-dessous, obligatoirement. L'application s'appelle
+// « HotelSaver Test », a un identifiant et un dossier de données propres (elle s'installe À CÔTÉ de la vraie), n'a aucune mise à jour intégrée
+// (la dernière release GitHub est la production) et affiche un bandeau « MODE TEST ». Les valeurs de production par défaut sont REFUSÉES ici.
+//   $env:HOTELSAVER_ENV='test'; $env:MAIN_VITE_API_URL='https://hotelsaver-api-test.onrender.com'
+//   $env:MAIN_VITE_SUPABASE_URL='https://glkmhesvmbxmryowbhkr.supabase.co'; $env:MAIN_VITE_SUPABASE_ANON_KEY='<clé anon de TEST>'
+const TEST = process.env.HOTELSAVER_ENV === "test";
+const NOM_PRODUIT = TEST ? "HotelSaver Test" : "HotelSaver";
+const REF_PROD = "axeznwmwupcgmhuajvte";
+const REF_TEST = "glkmhesvmbxmryowbhkr";
+if (TEST) {
+  for (const cle of Object.keys(PRODUCTION)) {
+    if (!process.env[cle]) throw new Error(`ARRÊT (version de test) : ${cle} doit être défini explicitement, jamais la valeur de production par défaut.`);
+  }
+  const adresses = `${env.MAIN_VITE_API_URL} ${env.MAIN_VITE_SUPABASE_URL} ${env.MAIN_VITE_SUPABASE_ANON_KEY}`;
+  if (adresses.includes(REF_PROD) || /\/\/hotelsaver-api\.onrender\.com/.test(env.MAIN_VITE_API_URL)) {
+    throw new Error("ARRÊT (version de test) : une des adresses vise la PRODUCTION (projet Supabase ou API). Utilisez celles de Test.");
+  }
+} else {
+  for (const cle of Object.keys(PRODUCTION)) env[cle] = process.env[cle] || PRODUCTION[cle];
+  if (`${env.MAIN_VITE_API_URL} ${env.MAIN_VITE_SUPABASE_URL}`.includes(REF_TEST) || /api-test/.test(env.MAIN_VITE_API_URL)) {
+    console.warn("ATTENTION : cet installateur a l'identité de PRODUCTION mais vise les adresses de TEST. Pour un installateur de test, définir HOTELSAVER_ENV=test.");
+  }
+}
 
 /** Texte des conditions d'utilisation en vigueur (GET /public/conditions), ou la copie du dépôt si l'API ne répond pas. */
 async function lireConditions(urlApi) {
@@ -69,8 +92,8 @@ async function main() {
     path.join(ETAPE, "package.json"),
     JSON.stringify(
       {
-        name: "hotelsaver",
-        productName: "HotelSaver",
+        name: TEST ? "hotelsaver-test" : "hotelsaver",
+        productName: NOM_PRODUIT,
         version: paquet.version,
         description: "HotelSaver — gestion hôtelière (réception, cafétaria, abonnement)",
         author: "HotelSaver",
@@ -91,8 +114,8 @@ async function main() {
     projectDir: ETAPE,
     publish: "never",
     config: {
-      appId: "com.hotelsaver.bureau",
-      productName: "HotelSaver",
+      appId: TEST ? "com.hotelsaver.bureau.test" : "com.hotelsaver.bureau",
+      productName: NOM_PRODUIT,
       copyright: `© ${new Date().getFullYear()} HotelSaver`,
       electronVersion: versionElectron,
       npmRebuild: false,
@@ -101,9 +124,10 @@ async function main() {
       files: ["out/**/*", "resources/**/*", "package.json"],
       // Les conditions acceptées restent lisibles dans le dossier d'installation.
       extraFiles: [{ from: "conditions-utilisation.txt", to: "Conditions d'utilisation.txt" }],
-      win: { icon: "resources/icon.ico", artifactName: "HotelSaver-Setup-${version}.${ext}" },
+      win: { icon: "resources/icon.ico", artifactName: TEST ? "HotelSaver-Test-Setup-${version}.${ext}" : "HotelSaver-Setup-${version}.${ext}" },
       // Où l'application installée cherche les mises à jour : les releases publiques du dépôt (là où le site pointe déjà).
-      publish: [{ provider: "github", owner: "Juifdev20", repo: "HotelSaver", releaseType: "release" }],
+      // Version de TEST : aucune adresse de mise à jour n'est écrite dans l'application (sinon elle proposerait la production).
+      ...(TEST ? {} : { publish: [{ provider: "github", owner: "Juifdev20", repo: "HotelSaver", releaseType: "release" }] }),
       // Étapes (19/10/2026) : Bienvenue → Conditions d'utilisation (« J'accepte » obligatoire) → Pour qui → Dossier →
       // Installation → Terminé (case « Lancer HotelSaver »).
       nsis: {
@@ -115,15 +139,17 @@ async function main() {
         allowToChangeInstallationDirectory: true,
         createDesktopShortcut: true,
         createStartMenuShortcut: true,
-        shortcutName: "HotelSaver",
+        shortcutName: NOM_PRODUIT,
         installerIcon: "resources/icon.ico",
         uninstallerIcon: "resources/icon.ico",
-        uninstallDisplayName: "HotelSaver",
+        uninstallDisplayName: NOM_PRODUIT,
         language: "1036",
       },
     },
   });
   console.log("\nInstallateur :", fichiers.filter((f) => f.endsWith(".exe")).join(", "));
+  // Version de test : pas de mise à jour intégrée, donc pas de latest.yml (rien à joindre : jamais de release).
+  if (TEST) return;
   const latest = path.join(SORTIE, "latest.yml");
   if (!fs.existsSync(latest)) throw new Error("latest.yml n'a pas été produit : les mises à jour intégrées ne verraient pas cette version.");
   console.log("À joindre à la release GitHub :", [...fichiers.filter((f) => /\.(exe|blockmap)$/.test(f)), latest].join("\n  "));

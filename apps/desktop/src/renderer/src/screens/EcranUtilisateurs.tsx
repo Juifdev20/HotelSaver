@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useEffect, useState } from "react";
-import type { ClientApi, DonneesModificationUtilisateur, Utilisateur } from "@hotel-chicago/api-client";
+import type { ClientApi, DonneesModificationUtilisateur, ReinitialisationMotDePasse, Utilisateur } from "@hotel-chicago/api-client";
 import { Role, formaterTelephoneRdc } from "@hotel-chicago/types";
 import { Button, ChampTelephone, StatusBadge, saisieDepuisTelephone, telephoneDepuisSaisie } from "@hotel-chicago/ui";
 import { Users } from "lucide-react";
@@ -18,6 +18,60 @@ const LIBELLE_ROLE: Record<Role, string> = {
   [Role.RECEPTIONNISTE]: "Réceptionniste",
   [Role.CAFETARIA]: "Cafétaria",
 };
+
+const LIBELLE_SOURCE: Record<ReinitialisationMotDePasse["source"], string> = {
+  PATRON: "Par le patron",
+  SUPER_ADMIN: "Par le support HotelSaver",
+  LIEN_EMAIL: "Par la personne elle-même (lien reçu par e-mail)",
+};
+
+/** Historique des mots de passe réinitialisés (27/12/2026) : qui a changé le mot de passe de qui, et quand — jamais le mot de passe.
+ * Chargé à l'ouverture seulement ; `version` change après chaque modification de compte pour rafraîchir la liste. */
+function HistoriqueReinitialisations({ client, version }: { client: ClientApi; version: number }) {
+  const [ouvert, setOuvert] = useState(false);
+  const [lignes, setLignes] = useState<ReinitialisationMotDePasse[] | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!ouvert) return;
+    client.listerReinitialisationsMotDePasse().then(setLignes).catch((e: Error) => setErreur(e.message));
+  }, [client, ouvert, version]);
+
+  return (
+    <details className="carte-tableau" style={{ marginTop: 16, padding: 12 }} onToggle={(e) => setOuvert((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="hc-text-body-strong" style={{ cursor: "pointer" }}>
+        Mots de passe réinitialisés
+      </summary>
+      {erreur && <p role="alert" className="hc-text-body texte-erreur">{erreur}</p>}
+      {!erreur && lignes === null && <p className="hc-text-body texte-discret">Chargement…</p>}
+      {lignes?.length === 0 && <p className="hc-text-body texte-discret">Aucune réinitialisation pour le moment.</p>}
+      {lignes && lignes.length > 0 && (
+        <table className="tableau" data-testid="tableau-reinitialisations">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Compte</th>
+              <th>Qui</th>
+              <th>Comment</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lignes.map((l) => (
+              <tr key={l.id}>
+                <td className="texte-discret">{new Date(l.createdAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}</td>
+                <td className="hc-text-body-strong">
+                  {l.cibleNom} <span className="texte-discret">({LIBELLE_ROLE[l.cibleRole]})</span>
+                </td>
+                <td className="texte-discret">{l.auteurNom}</td>
+                <td className="texte-discret">{LIBELLE_SOURCE[l.source]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </details>
+  );
+}
 
 interface FormulaireCreation {
   nom: string;
@@ -64,7 +118,10 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
    * (règle API, UtilisateursService.create). */
   const rolesPris = new Set((utilisateurs ?? []).map((u) => u.role));
 
+  const [versionHistorique, setVersionHistorique] = useState(0);
+
   function charger() {
+    setVersionHistorique((v) => v + 1);
     client.listerUtilisateurs().then(setUtilisateurs).catch((e: Error) => setErreur(e.message));
   }
 
@@ -397,6 +454,7 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
           </table>
         </div>
       )}
+      <HistoriqueReinitialisations client={client} version={versionHistorique} />
       {dialogue}
     </div>
   );

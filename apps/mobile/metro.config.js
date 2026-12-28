@@ -5,8 +5,9 @@ const racineProjet   = __dirname;
 const racineWorkspace = path.resolve(racineProjet, "../..");
 // Store virtuel pnpm raccourci (pnpm-workspace.yaml, virtualStoreDir) : posé
 // HORS de l'arborescence du monorepo pour rester sous la limite de chemin
-// Windows (voir DECISIONS.md).
-const storeVirtuelPnpm = "C:/.pnpm-hc";
+// Windows (voir DECISIONS.md). Ailleurs (construction GitHub sous Linux), le
+// store est à un autre endroit : PNPM_VIRTUAL_STORE_DIR le donne.
+const storeVirtuelPnpm = process.env.PNPM_VIRTUAL_STORE_DIR || "C:/.pnpm-hc";
 
 const config = getDefaultConfig(racineProjet);
 
@@ -35,7 +36,9 @@ config.resolver.blockList = [
   /apps\/desktop\/.*/,
   /.*\/__tests__\/.*/,
   /.*\/\.git\/.*/,
-  /.*\/dist\/.*/,
+  // Pas de règle « dist/ » : le téléphone lit le dist/ des paquets partagés (@hotel-chicago/*) et de nombreuses
+  // bibliothèques. Sous Windows elle ne s'appliquait de toute façon jamais (chemins en « \ ») ; sous Linux
+  // (construction GitHub) elle bloquait tout.
 ];
 
 config.resolver.disableHierarchicalLookup = false;

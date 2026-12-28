@@ -1,11 +1,16 @@
-# apps/web — Site public (Next.js)
+# apps/web — Site public (Vite + React)
 
-**Non implémenté.** Ce paquet n'est qu'un espace réservé dans le workspace
-pnpm/Turborepo pour l'instant.
+Application d'une seule page, déployée sur Render (`hotelsaver-site`, voir `render.yaml`).
 
-Sera construit en Phase 7 du plan de réalisation (voir section 13 du prompt
-d'origine, `hotel-chicago-prompt-claude-code.md`) : vitrine Next.js
-(App Router), carrousel hero animé, chambres disponibles, menu cafétaria,
-formulaire de pré-réservation, section contact.
+Ce qu'elle contient :
+- la **vitrine HotelSaver** (page d'accueil, guide, téléchargements) ;
+- l'**inscription d'un hôtel** ;
+- le **site de chaque hôtel**, piloté par le patron : présentation, chambres, menu, réservation en ligne avec acompte,
+  suivi de réservation, commande « Cuisine » (paiement au comptoir) ;
+- le **paiement de l'abonnement** (`/payer`).
 
-Voir `DECISIONS.md` à la racine du repo pour le détail du découpage en phases.
+**Comment un hôtel est reconnu.** Le site envoie son nom d'hôte à l'API, qui cherche l'hôtel (domaine personnalisé, sous-domaine
+HotelSaver, puis premier label). Tant qu'on n'a pas de nom de domaine, on utilise l'adresse par défaut de Render avec
+`?hotel=<sous-domaine>` ; le paramètre suit chaque lien. Voir `src/resoudreSousDomaine.ts`.
+
+Développement : `pnpm --filter @hotel-chicago/web dev`. Détail des décisions : `DECISIONS.md` (Phases 8, 10 et suivantes).

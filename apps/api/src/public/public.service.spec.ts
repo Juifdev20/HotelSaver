@@ -32,6 +32,7 @@ function creerPrismaMock() {
     produit: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() },
     client: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     sessionUtilisateur: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
+    reinitialisationMotDePasse: { create: jest.fn().mockResolvedValue({}) },
     compteCafeteria: { create: jest.fn(), delete: jest.fn() },
     sousCompte: { deleteMany: jest.fn() },
     ligneCommande: { findMany: jest.fn().mockResolvedValue([]), create: jest.fn(), deleteMany: jest.fn() },
@@ -562,6 +563,21 @@ describe("PublicService", () => {
       expect(supabaseAdmin.mettreAJourCompte).toHaveBeenCalledWith("auth-1", { motDePasse: "nouveau-mdp-123" });
     });
 
+    it("note dans l'historique que la personne a changé son mot de passe par le lien e-mail (jamais le mot de passe)", async () => {
+      prisma.utilisateur.findUnique.mockResolvedValue({ id: "u-1", hotelId: "h-1", nom: "Marie", role: "RECEPTIONNISTE" });
+      await service.reinitialiserMotDePasse({ jeton: "jeton-valide", motDePasse: "nouveau-mdp-123" });
+      expect(prisma.reinitialisationMotDePasse.create).toHaveBeenCalledWith({
+        data: { hotelId: "h-1", source: "LIEN_EMAIL", cibleId: "u-1", cibleNom: "Marie", cibleRole: "RECEPTIONNISTE", auteurId: null, auteurNom: "Marie" },
+      });
+      expect(JSON.stringify(prisma.reinitialisationMotDePasse.create.mock.calls)).not.toContain("nouveau-mdp-123");
+    });
+
+    it("une trace impossible à écrire ne fait pas échouer la réinitialisation", async () => {
+      prisma.utilisateur.findUnique.mockResolvedValue({ id: "u-1", hotelId: "h-1", nom: "Marie", role: "PATRON" });
+      prisma.reinitialisationMotDePasse.create.mockRejectedValue(new Error("panne base"));
+      await expect(service.reinitialiserMotDePasse({ jeton: "jeton-valide", motDePasse: "nouveau-mdp-123" })).resolves.toEqual({ ok: true });
+    });
+
     it("refuse (401) un jeton invalide ou expiré, sans rien modifier", async () => {
       supabaseAdmin.idDepuisJeton.mockResolvedValue(null);
       await expect(service.reinitialiserMotDePasse({ jeton: "perime", motDePasse: "nouveau-mdp-123" })).rejects.toThrow(
@@ -581,6 +597,21 @@ describe("PublicService", () => {
       motDePasse: "motdepasse123",
       conditionsVersion: 1,
     };
+
+    it("e-mail obligatoire seulement quand EMAIL_INSCRIPTION_OBLIGATOIRE=true (anciennes applications sans le champ : inscription inchangée)", async () => {
+      const { email: _e, ...sansEmail } = dto;
+      const ancienne = process.env.EMAIL_INSCRIPTION_OBLIGATOIRE;
+      try {
+        process.env.EMAIL_INSCRIPTION_OBLIGATOIRE = "true";
+        await expect(service.inscrireHotel(sansEmail as any)).rejects.toThrow(/adresse e-mail est obligatoire/);
+        expect(supabaseAdmin.creerCompte).not.toHaveBeenCalled();
+        await expect(service.inscrireHotel({ ...sansEmail, email: "   " } as any)).rejects.toThrow(/adresse e-mail est obligatoire/);
+        expect(supabaseAdmin.creerCompte).not.toHaveBeenCalled();
+      } finally {
+        if (ancienne === undefined) delete process.env.EMAIL_INSCRIPTION_OBLIGATOIRE;
+        else process.env.EMAIL_INSCRIPTION_OBLIGATOIRE = ancienne;
+      }
+    });
 
     it("refuse sans conditions acceptées, ou avec une version dépassée — avant de créer quoi que ce soit", async () => {
       const { conditionsVersion: _v, ...sansConditions } = dto;

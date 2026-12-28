@@ -1,0 +1,136 @@
+# Construction des versions de TEST du téléphone (APK) et du bureau (installateur Windows) — 29/12/2026.
+# Rien n'est publié : les fichiers sont à télécharger en bas de la page de l'exécution (onglet Actions › « Construire les applications de TEST »).
+# Jamais de release GitHub : la dernière release est la PRODUCTION (mises à jour des vraies applications).
+#
+# Déclenchement : uniquement sur la branche `test`, quand le fichier `.github/declencher-construction-test` change (ou « Re-run all jobs » sur une exécution).
+# Il faut avoir créé UN secret du dépôt (Settings › Secrets and variables › Actions) : TEST_SUPABASE_ANON_KEY = clé « anon » du projet Supabase de TEST.
+name: Construire les applications de TEST
+
+on:
+  push:
+    branches: [test]
+    paths:
+      - ".github/declencher-construction-test"
+
+permissions:
+  contents: read
+
+env:
+  # Adresses de TEST (publiques). La clé « anon » vient du secret ci-dessus.
+  TEST_API_URL: https://hotelsaver-api-test.onrender.com
+  TEST_SITE_URL: https://hotelsaver-site-test.onrender.com
+  TEST_SUPABASE_URL: https://glkmhesvmbxmryowbhkr.supabase.co
+  TEST_SUPABASE_ANON_KEY: ${{ secrets.TEST_SUPABASE_ANON_KEY }}
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Le secret de TEST est-il présent, et bien celui de TEST ?
+        run: |
+          if [ -z "$TEST_SUPABASE_ANON_KEY" ]; then echo "ARRÊT : le secret TEST_SUPABASE_ANON_KEY n'existe pas."; exit 1; fi
+          # La clé « anon » est un jeton dont le contenu nomme le projet : on refuse celle de PRODUCTION.
+          charge=$(echo "$TEST_SUPABASE_ANON_KEY" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null || true)
+          case "$charge" in
+            *axeznwmwupcgmhuajvte*) echo "ARRÊT : cette clé est celle du projet de PRODUCTION."; exit 1;;
+            *glkmhesvmbxmryowbhkr*) echo "Clé du projet de TEST : ok.";;
+            *) echo "ARRÊT : cette clé n'est pas celle du projet de TEST."; exit 1;;
+          esac
+
+  telephone:
+    needs: verifier
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      APP_VARIANT: test
+      EXPO_PUBLIC_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: pnpm install --frozen-lockfile --virtual-store-dir "$RUNNER_TEMP/pnpm-vs"
+      - name: Paquets partagés (le téléphone lit leur dossier dist/)
+        # prisma generate exige une DATABASE_URL mais ne se connecte pas : adresse factice, transmise par turbo (--env-mode=loose).
+        env:
+          DATABASE_URL: postgresql://construction:factice@localhost:5432/factice
+        run: pnpm turbo run build --filter="./packages/*" --env-mode=loose
+      - name: Projet Android (expo prebuild)
+        working-directory: apps/mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ env.TEST_API_URL }}
+          EXPO_PUBLIC_SITE_URL: ${{ env.TEST_SITE_URL }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ env.TEST_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ env.TEST_SUPABASE_ANON_KEY }}
+          # Store virtuel pnpm de cette machine (--virtual-store-dir plus haut) : Metro doit pouvoir y lire les fichiers (metro.config.js).
+          PNPM_VIRTUAL_STORE_DIR: ${{ runner.temp }}/pnpm-vs
+        run: pnpm run prebuild
+      - name: APK de TEST
+        working-directory: apps/mobile/android
+        env:
+          EXPO_PUBLIC_API_URL: ${{ env.TEST_API_URL }}
+          EXPO_PUBLIC_SITE_URL: ${{ env.TEST_SITE_URL }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ env.TEST_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ env.TEST_SUPABASE_ANON_KEY }}
+          # Store virtuel pnpm de cette machine (--virtual-store-dir plus haut) : Metro doit pouvoir y lire les fichiers (metro.config.js).
+          PNPM_VIRTUAL_STORE_DIR: ${{ runner.temp }}/pnpm-vs
+        # Signé avec la clé de debug (pas de dossier signature/ ici) : suffisant pour un test, et la clé de PRODUCTION n'est jamais utilisée.
+        # En cas d'échec, les lignes d'erreur deviennent des annotations (lisibles sur la page de l'exécution, même sans être connecté).
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon 2>&1 | tee "$RUNNER_TEMP/gradle.log" || {
+            grep -v "^w: " "$RUNNER_TEMP/gradle.log" | grep -E -A3 "What went wrong|[Ee]rror:|FAILED" | head -n 10 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HotelSaver-Test-telephone-apk
+          path: apps/mobile/android/app/build/outputs/apk/release/*.apk
+          retention-days: 7
+          if-no-files-found: error
+
+  bureau:
+    needs: verifier
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      HOTELSAVER_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Paquets partagés (le bureau lit leur dossier dist/)
+        # prisma generate exige une DATABASE_URL mais ne se connecte pas : adresse factice, transmise par turbo (--env-mode=loose).
+        env:
+          DATABASE_URL: postgresql://construction:factice@localhost:5432/factice
+        run: pnpm turbo run build --filter="./packages/*" --env-mode=loose
+      - name: Installateur de TEST
+        working-directory: apps/desktop
+        env:
+          MAIN_VITE_API_URL: ${{ env.TEST_API_URL }}
+          MAIN_VITE_SUPABASE_URL: ${{ env.TEST_SUPABASE_URL }}
+          MAIN_VITE_SUPABASE_ANON_KEY: ${{ env.TEST_SUPABASE_ANON_KEY }}
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm run empaqueter 2>&1 | tee "$RUNNER_TEMP/empaqueter.log" || {
+            grep -v "^\s*$" "$RUNNER_TEMP/empaqueter.log" | tail -n 10 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HotelSaver-Test-bureau-installateur
+          path: |
+            apps/desktop/release/HotelSaver-Test-Setup-*.exe
+          retention-days: 7
+          if-no-files-found: error

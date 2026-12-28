@@ -4176,3 +4176,89 @@ Constat (photo du patron) : « Vos encaissements » restait à 0 $ / 0 FC pour l
 ## Version 1.0.16 (13/11/2026)
 
 versionCode 17. Contenu depuis la 1.0.15 : Annuler / Vider et anti-double-scan (Vente, consommations), icône des notifications (APK à reconstruire après `pnpm --filter mobile icone-notification`) et fin du « Diagnostic des notifications », séjour payé d'avance (reste 0.00 $, « soldé », plus de mode de paiement), acomptes comptés dans la recette du jour (réception et patron). **Ordre obligatoire : migration `20261113120000_reservation_date_creation` sur Supabase Test, puis Prod, AVANT la fusion dans master** (Render redéploie l'API dès la fusion et le client Prisma lit `Reservation.createdAt` : sans la colonne, toute lecture de réservation échoue).
+
+## 27/12/2026 — Environnement de test en ligne (branche `test`, services Render gratuits, base « Hotelsaver Test »)
+
+**Problème** : les trois services Render (`render.yaml`) suivent `master` avec déploiement automatique et visent la base Prod :
+toute fusion dans `master` part chez les vrais hôtels, sans essai en ligne préalable. Aucun vrai hôtel n'utilise encore
+l'application : c'est le moment de séparer.
+
+**Décision** :
+- Une branche **`test`**, déployée automatiquement sur trois services **de test** (`render.test.yaml` : `hotelsaver-api-test`,
+  `hotelsaver-site-test`, `hotelsaver-admin-test`), formule gratuite (ils s'endorment : première requête lente), base **Hotelsaver
+  Test**. `master` reste réservée à ce qui a été validé sur `test`.
+- **Aucune variable ScanLinkPay** sur les services de test : sans `LINKPAY_API_URL`, le paiement en ligne est désactivé, donc aucun
+  argent réel ne peut passer par le test. Le paiement d'abonnement se vérifie à part, en production, avec un petit montant.
+- Les sites de test envoient `X-Robots-Tag: noindex` (jamais indexés).
+- Chemin d'une modification : branche de travail → `test` (déploiement automatique) → essais avec des hôtels fictifs → accord du
+  patron (« validé ») → `master` → production. Les migrations de base restent : Test, puis Prod, avant le déploiement de l'API.
+
+**À faire côté patron (Render, sans coder)** : New → Blueprint → ce dépôt → *Blueprint file path* `render.test.yaml` ; saisir
+`DATABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` (projet **Test**) et `VITE_SUPABASE_ANON_KEY` ; vérifier les adresses
+(un suffixe peut être ajouté si le nom est pris) et les reporter dans `CORS_ORIGIN`, `SITE_WEB_URL`, `VITE_API_URL`.
+
+**Reste à faire** : bandeau « MODE TEST » visible ; script d'hôtels fictifs reconstructibles ; applications bureau et mobile de test
+(adresse de l'API de test au build).
+
+### 27/12/2026 (suite) — hôtels fictifs, environnement annoncé par l'API, bandeau « MODE TEST »
+
+- **Hôtels fictifs** : `pnpm --filter @hotel-chicago/database hotels-fictifs` (Test seulement ; refuse la production). Trois hôtels
+  `demo-kasindi` (complet), `demo-goma` (petit, sans cuisine), `demo-expire` (essai terminé : écran de renouvellement). Chacun a un
+  patron, un réceptionniste et un cafétéria (numéros fictifs +243990000101 à 303), des chambres, des produits ; Kasindi a des
+  réservations (en cours, confirmée, terminée, en attente). `-- --effacer` efface puis recrée ; `-- --seulement-effacer` efface.
+  Seuls les hôtels `demo-…` sont touchés. Mot de passe commun au hasard, affiché une fois. Ces comptes n'ont pas d'e-mail : « mot de
+  passe oublié » par e-mail ne s'applique pas, on les réinitialise en relançant `--effacer`.
+- **`GET /health` annonce `environnement`** (« test » si `APP_ENV=test`, sinon « production »). **L'API refuse de démarrer** si
+  l'environnement et le projet Supabase visé ne concordent pas (`common/environnement.ts`) : APP_ENV=test avec la base Prod, ou API
+  de production (NODE_ENV=production sans APP_ENV) avec la base Test. En local, la base Test sans APP_ENV reste permise.
+- **Bandeau « MODE TEST »** sur le site et l'administration (`BandeauEnvironnement.tsx`, `VITE_ENV=test`) : bandeau orange + titre
+  d'onglet « [TEST] … » ; bandeau rouge si l'API annonce un autre environnement que le site. Rien n'apparaît en production, et aucune
+  fausse alerte si l'API (ancienne version) ne dit pas encore son environnement ni si elle est hors ligne.
+- Vérifié : jeu de tests de l'API (583 réussis), compilation du site et de l'administration, rendu des trois cas dans un navigateur.
+  Le script d'hôtels fictifs a été essayé sur une base Postgres jetable avec un faux serveur d'authentification, pas sur Supabase.
+
+### 27/12/2026 (suite 2) — « mot de passe oublié » : e-mail à l'inscription, historique des réinitialisations
+
+- **Constat** : les écrans d'inscription (site, bureau, téléphone) n'avaient plus de champ e-mail depuis le 15/10 ; le lien de récupération
+  part par e-mail ; un patron sans e-mail ne recevait donc rien (et l'écran répondait « ok » sans rien envoyer, pour ne pas révéler les
+  comptes). Recours existants : le super-admin pose un nouveau mot de passe au patron (Accès du patron) ; le patron le fait pour ses employés.
+- **Champ e-mail ajouté** à l'inscription du patron (site, bureau, téléphone), obligatoire dans ces écrans. Côté API l'obligation est un
+  **interrupteur** `EMAIL_INSCRIPTION_OBLIGATOIRE=true` (posé sur le test dans `render.test.yaml`) : les applications déjà installées n'ont pas le
+  champ et ne pourraient plus s'inscrire. À activer en production APRÈS publication des nouvelles applications. E-mail des employés : toujours optionnel.
+- **Historique des réinitialisations** : table `ReinitialisationMotDePasse` (migration `20261227120000`, nouvelle table seulement) : hôtel, compte
+  concerné (nom/rôle recopiés), auteur, source (PATRON, SUPER_ADMIN, LIEN_EMAIL), date. JAMAIS le mot de passe. Écrite à chaque changement du
+  mot de passe d'un AUTRE compte (patron ou super-admin) et à chaque réinitialisation par lien e-mail ; jamais bloquante. Vue par le patron
+  (`GET /utilisateurs/reinitialisations`, son hôtel, 100 dernières ; bureau et téléphone, section repliée « Mots de passe réinitialisés ») et par le
+  super-admin (`GET /super-admin/hotels/reinitialisations-mot-de-passe`, tous hôtels, 200 dernières ; onglet « Mots de passe »). Les employés ne la voient pas.
+- **Décidé avec le propriétaire** : l'employé ne change PAS son mot de passe à la première connexion (pas de changement obligatoire).
+- **À faire par le propriétaire** : l'envoi des e-mails dépend de Supabase (Authentication → Emails → SMTP Settings : service SMTP personnalisé,
+  par exemple Brevo avec une adresse d'expéditeur vérifiée tant qu'il n'y a pas de nom de domaine ; Authentication → URL Configuration : autoriser
+  `…/reinitialiser-mot-de-passe` du site). Le service d'envoi intégré de Supabase est très limité.
+- **Ordre de mise en production** : migration sur Test puis Prod AVANT le redéploiement de l'API ; nouvelles applications publiées ; PUIS activer
+  `EMAIL_INSCRIPTION_OBLIGATOIRE` sur l'API de production.
+
+### 27/12/2026 (suite 3) — versions de TEST du téléphone et du bureau
+
+- **Constat** : l'adresse du serveur et de Supabase est fixée à la construction ; l'identité (`com.hotelsaver.app`, `com.hotelsaver.bureau`) et la clé de
+  signature sont celles de la production, donc un test installé la REMPLACERAIT ; la mise à jour intégrée lit la dernière release GitHub (= production) et
+  transformerait un test en production.
+- **Mode test** (rien ne change sans le réglage) :
+  - Téléphone : `APP_VARIANT=test` (identité : nom « HotelSaver Test », `com.hotelsaver.app.test`, schéma `hotelsaver-test`, sans google-services.json lié au nom
+    de paquet de production, donc sans push téléphone éteint) et `EXPO_PUBLIC_ENV=test` (mise à jour désactivée, pastille « MODE TEST ») avec `EXPO_PUBLIC_API_URL`
+    et `EXPO_PUBLIC_SUPABASE_*` de Test. Fichiers : `app.config.js`, `src/environnement.ts`, `src/composants/BandeauTest.tsx`, `src/miseAJour/service.ts`.
+  - Bureau : `HOTELSAVER_ENV=test` + `MAIN_VITE_API_URL`, `MAIN_VITE_SUPABASE_URL`, `MAIN_VITE_SUPABASE_ANON_KEY` de Test, OBLIGATOIRES (`scripts/empaqueter.cjs` refuse les
+    valeurs de production par défaut et toute adresse de production) : « HotelSaver Test », `com.hotelsaver.bureau.test`, dossier de données propre, aucune adresse de
+    mise à jour écrite dans l'application, installateur `HotelSaver-Test-Setup-<version>.exe`, pastille « MODE TEST » et titre « [TEST] … ».
+- Limites connues : le lien « Ouvrir l'application » du site de test (schéma `hotelsaver://`) ouvre la production, pas le test ; pas de notifications push téléphone éteint en test.
+- Vérifié : compilation du bureau en test et en normal (le normal ne contient plus aucune trace du mode test), refus des mauvaises adresses, identité du téléphone
+  calculée pour les deux modes. NON vérifié : construction de l'APK et de l'installateur Windows, installation côte à côte, bandeau à l'écran.
+
+### 29/12/2026 — Construction des versions de TEST dans le nuage GitHub
+
+- Ni l'APK (pas de kit Android ici) ni l'installateur Windows ne se construisent depuis la session de travail, et le projet n'est pas sur l'ordinateur de l'utilisateur.
+  `.github/workflows/construire-test.yml` les construit sur les machines de GitHub, SEULEMENT sur la branche `test`, quand `.github/declencher-construction-test` change
+  (ou « Re-run all jobs » sur une exécution). Aucune release GitHub (la dernière release = production = mises à jour des vraies applications) : les fichiers sont des
+  « artefacts » téléchargeables 7 jours en bas de la page de l'exécution.
+- Un seul secret à créer par l'utilisateur lui-même (Settings › Secrets and variables › Actions) : `TEST_SUPABASE_ANON_KEY` (clé « anon » du projet de TEST). Le workflow refuse
+  une clé de production ou inconnue. Le téléphone est signé avec la clé de debug (jamais celle de production).
+- Limite : workflow jamais exécuté avant son premier lancement ; un échec de construction se lit dans les journaux de l'exécution.

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { BandeauTest } from "./src/composants/BandeauTest";
 import { FrontiereErreur } from "./src/composants/FrontiereErreur";
 import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
 import { FournisseurMiseAJour } from "./src/miseAJour/ContexteMiseAJour";
@@ -850,6 +851,7 @@ export default function App() {
     ecran === "application" && client !== null && utilisateur !== null && moteurSync !== null && miroir !== null;
   return (
     <View style={styles.racine}>
+      <BandeauTest />
       {contenuPret && (
         <SafeAreaProvider>
           <FrontiereErreur>

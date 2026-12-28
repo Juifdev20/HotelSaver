@@ -3,6 +3,7 @@ import * as Application from "expo-application";
 import * as FileSystem from "expo-file-system/legacy";
 import * as IntentLauncher from "expo-intent-launcher";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { ENVIRONNEMENT_TEST } from "../environnement";
 import { miseAJourAndroid, pourcentage, type MiseAJourDisponible, type ReleaseGithub } from "@hotel-chicago/regles";
 
 /**
@@ -17,7 +18,8 @@ const CLE_REPRISE = "hotel-chicago:maj-reprise";
 const CLE_PRETE = "hotel-chicago:maj-prete";
 const CLE_ANNONCEE = "hotel-chicago:maj-annoncee";
 
-export const miseAJourPossible = Platform.OS === "android";
+// Jamais dans une version de TEST : la dernière release GitHub est la production, l'installer remplacerait le test par la production (27/12/2026).
+export const miseAJourPossible = Platform.OS === "android" && !ENVIRONNEMENT_TEST;
 
 /** Version de l'application installée (celle du manifeste Android), ex. « 1.0.10 ». */
 export function versionInstallee(): string {

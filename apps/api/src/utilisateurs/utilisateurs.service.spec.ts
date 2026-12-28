@@ -23,6 +23,7 @@ function creerPrismaMock() {
     },
     sessionUtilisateur: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
     superAdmin: { findUnique: jest.fn().mockResolvedValue(null) },
+    reinitialisationMotDePasse: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
   } as any;
 }
 
@@ -182,6 +183,49 @@ describe("UtilisateursService", () => {
       expect(prisma.utilisateur.update).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ email: "nouveau@exemple.com" }) })
       );
+    });
+
+    describe("trace des réinitialisations de mot de passe", () => {
+      beforeEach(() => {
+        prisma.utilisateur.findUnique.mockResolvedValue({ ...EXISTANT, nom: "Employé Un", role: Role.CAFETARIA });
+        prisma.utilisateur.update.mockResolvedValue({ id: "u-2" });
+      });
+
+      it("note qui (le patron) a changé le mot de passe de qui, sans jamais enregistrer le mot de passe", async () => {
+        await service.update("u-2", { motDePasse: "nouveaumdp123" }, PATRON);
+        expect(prisma.reinitialisationMotDePasse.create).toHaveBeenCalledWith({
+          data: { hotelId: HOTEL_ID, source: "PATRON", cibleId: "u-2", cibleNom: "Employé Un", cibleRole: Role.CAFETARIA, auteurId: "patron-1", auteurNom: "Patron Test" },
+        });
+        expect(JSON.stringify(prisma.reinitialisationMotDePasse.create.mock.calls)).not.toContain("nouveaumdp123");
+      });
+
+      it("note « SUPER_ADMIN » quand c'est le support (faux utilisateur du contrôleur Super-Admin)", async () => {
+        await service.update("u-2", { motDePasse: "nouveaumdp123" }, { userId: "super-admin", hotelId: HOTEL_ID, nom: "Support Un" } as any);
+        expect(prisma.reinitialisationMotDePasse.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({ source: "SUPER_ADMIN", auteurId: "super-admin", auteurNom: "Support Un" }),
+        });
+      });
+
+      it("ne note rien si seul le nom change, ni quand on change son PROPRE mot de passe", async () => {
+        await service.update("u-2", { nom: "Autre nom" }, PATRON);
+        prisma.utilisateur.findUnique.mockResolvedValue({ id: PATRON.userId, hotelId: HOTEL_ID, email: "p@x.com", supabaseAuthId: "auth-p", nom: "Patron Test", role: Role.PATRON });
+        await service.update(PATRON.userId, { motDePasse: "monnouveaumdp1" }, PATRON);
+        expect(prisma.reinitialisationMotDePasse.create).not.toHaveBeenCalled();
+      });
+
+      it("une trace impossible à écrire ne fait pas échouer le changement de mot de passe", async () => {
+        prisma.reinitialisationMotDePasse.create.mockRejectedValue(new Error("panne base"));
+        await expect(service.update("u-2", { motDePasse: "nouveaumdp123" }, PATRON)).resolves.toBeDefined();
+      });
+
+      it("l'historique du patron est limité à SON hôtel, du plus récent au plus ancien, sans mot de passe", async () => {
+        prisma.reinitialisationMotDePasse.findMany.mockResolvedValue([
+          { id: "r1", source: "PATRON", cibleNom: "Employé Un", cibleRole: Role.CAFETARIA, auteurNom: "Patron Test", createdAt: new Date("2026-12-27T10:00:00Z") },
+        ]);
+        const liste = await service.reinitialisations(HOTEL_ID);
+        expect(prisma.reinitialisationMotDePasse.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { hotelId: HOTEL_ID }, orderBy: { createdAt: "desc" }, take: 100 }));
+        expect(liste).toEqual([expect.objectContaining({ id: "r1", createdAt: "2026-12-27T10:00:00.000Z" })]);
+      });
     });
 
     it("ajouter un numéro à un ancien compte sans e-mail en base : garde son e-mail réel lu chez Supabase", async () => {

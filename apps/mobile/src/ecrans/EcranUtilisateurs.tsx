@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Switch, Text, TextInput, View } from "react-native";
-import type { ClientApi, DonneesModificationUtilisateur, Utilisateur } from "@hotel-chicago/api-client";
+import type { ClientApi, DonneesModificationUtilisateur, ReinitialisationMotDePasse, Utilisateur } from "@hotel-chicago/api-client";
 import { Role, formaterSaisieRdc, formaterTelephoneRdc } from "@hotel-chicago/types";
 import { UserRound } from "lucide-react-native";
 import { BoutonAjouterFlottant } from "../composants/BoutonAjouterFlottant";
@@ -21,6 +21,39 @@ export interface EcranUtilisateursProps {
 }
 
 const ROLES: Role[] = [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.PATRON];
+
+const LIBELLE_SOURCE: Record<ReinitialisationMotDePasse["source"], string> = {
+  PATRON: "Par le patron",
+  SUPER_ADMIN: "Par le support HotelSaver",
+  LIEN_EMAIL: "Par la personne elle-même (lien e-mail)",
+};
+
+/** Historique des mots de passe réinitialisés (27/12/2026) : qui a changé le mot de passe de qui, et quand — jamais le mot de passe.
+ * Chargé à l'ouverture seulement ; `version` change quand la liste des comptes est rechargée. */
+function HistoriqueReinitialisations({ client, version }: { client: ClientApi; version: unknown }) {
+  const [ouvert, setOuvert] = useState(false);
+  const { donnee: lignes, erreur } = useDonnee(ouvert ? () => client.listerReinitialisationsMotDePasse() : null, ouvert ? version : null);
+  return (
+    <View style={{ marginTop: espacements.s3 }}>
+      <Pressable onPress={() => setOuvert((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: ouvert }} style={styles.carte}>
+        <Text style={styles.nom}>Mots de passe réinitialisés {ouvert ? "▲" : "▼"}</Text>
+      </Pressable>
+      {ouvert && erreur && !lignes && <Text style={styles.erreur} accessibilityRole="alert">{erreur}</Text>}
+      {ouvert && lignes?.length === 0 && <Text style={styles.email}>Aucune réinitialisation pour le moment.</Text>}
+      {ouvert &&
+        lignes?.map((l) => (
+          <View key={l.id} style={styles.carte}>
+            <Text style={styles.nom}>
+              {l.cibleNom} ({LIBELLE_ROLE[l.cibleRole]})
+            </Text>
+            <Text style={styles.email}>
+              {new Date(l.createdAt).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · {l.auteurNom} · {LIBELLE_SOURCE[l.source]}
+            </Text>
+          </View>
+        ))}
+    </View>
+  );
+}
 
 interface FormulaireCreation {
   nom: string;
@@ -207,6 +240,7 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
         keyExtractor={(u) => u.id}
         contentContainerStyle={styles.liste}
         refreshControl={<RefreshControl refreshing={enCours} onRefresh={recharger} />}
+        ListFooterComponent={<HistoriqueReinitialisations client={client} version={utilisateurs} />}
         renderItem={({ item }) => (
           <View style={styles.carte}>
             <View style={styles.carteEntete}>

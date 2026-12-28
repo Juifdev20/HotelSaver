@@ -104,6 +104,17 @@ export interface VersionGuideAdmin {
   publiePar: string | null;
 }
 
+/** Une ligne de GET /super-admin/hotels/reinitialisations-mot-de-passe (27/12/2026). */
+export interface ReinitialisationMotDePasseAdmin {
+  id: string;
+  hotelNom: string;
+  source: "PATRON" | "SUPER_ADMIN" | "LIEN_EMAIL";
+  cibleNom: string;
+  cibleRole: string;
+  auteurNom: string;
+  createdAt: string;
+}
+
 export class ClientSuperAdmin {
   constructor(
     private readonly baseUrl: string,
@@ -222,6 +233,11 @@ export class ClientSuperAdmin {
       method: "POST",
       body: JSON.stringify(dto),
     });
+  }
+
+  /** Mots de passe réinitialisés, tous hôtels confondus (200 dernières). Jamais le mot de passe. */
+  async listerReinitialisationsMotDePasse(): Promise<ReinitialisationMotDePasseAdmin[]> {
+    return this.requete<ReinitialisationMotDePasseAdmin[]>("/super-admin/hotels/reinitialisations-mot-de-passe");
   }
 
   /** Numéro de connexion et/ou nouveau mot de passe du patron (15/10/2026). */

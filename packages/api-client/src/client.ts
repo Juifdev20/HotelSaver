@@ -302,6 +302,17 @@ export interface Utilisateur {
   createdAt: string;
 }
 
+/** Une ligne de GET /utilisateurs/reinitialisations (27/12/2026) : qui a changé le mot de passe de quel compte. Jamais le mot de passe.
+ * `source` : PATRON (le patron), SUPER_ADMIN (le support HotelSaver) ou LIEN_EMAIL (la personne elle-même, par le lien reçu par e-mail). */
+export interface ReinitialisationMotDePasse {
+  id: string;
+  source: "PATRON" | "SUPER_ADMIN" | "LIEN_EMAIL";
+  cibleNom: string;
+  cibleRole: Role;
+  auteurNom: string;
+  createdAt: string;
+}
+
 /** Champs de apps/api/src/utilisateurs/dto/create-utilisateur.dto.ts. */
 export interface DonneesCreationUtilisateur {
   nom: string;
@@ -979,6 +990,11 @@ export class ClientApi {
 
   async listerUtilisateurs(): Promise<Utilisateur[]> {
     return this.requete<Utilisateur[]>("/utilisateurs");
+  }
+
+  /** Historique des mots de passe réinitialisés dans l'hôtel (100 dernières, patron uniquement). */
+  async listerReinitialisationsMotDePasse(): Promise<ReinitialisationMotDePasse[]> {
+    return this.requete<ReinitialisationMotDePasse[]>("/utilisateurs/reinitialisations");
   }
 
   async creerUtilisateur(donnees: DonneesCreationUtilisateur): Promise<Utilisateur> {

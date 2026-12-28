@@ -18,7 +18,9 @@
     "studio": "prisma studio",
     "creer-utilisateur": "node scripts/creer-utilisateur.js",
     "reconnecter-utilisateur": "node scripts/reconnecter-utilisateur.js",
-    "creer-super-admin": "node scripts/creer-super-admin.js"
+    "creer-super-admin": "node scripts/creer-super-admin.js",
+    "changer-mot-de-passe-super-admin": "node scripts/changer-mot-de-passe-super-admin.js",
+    "hotels-fictifs": "node scripts/hotels-fictifs.js"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.0",

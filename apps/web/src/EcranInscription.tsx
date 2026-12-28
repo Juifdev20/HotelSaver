@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Building2, Globe, Lock, MapPin, User } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, Globe, Lock, Mail, MapPin, User } from "lucide-react";
 import type { InscriptionHotelPayload } from "@hotel-chicago/types";
 import { ChampTelephone, telephoneDepuisSaisie } from "@hotel-chicago/ui";
 import { MiseEnPageAuth, Etapes } from "./auth/MiseEnPageAuth";
@@ -40,6 +40,7 @@ export function EcranInscription({ erreur, enCours, onSoumettre }: EcranInscript
 
   const [nomProprietaire, setNomProprietaire] = useState("");
   const [telephoneProprietaire, setTelephoneProprietaire] = useState("");
+  const [email, setEmail] = useState("");
   const [motDePasse, setMotDePasse] = useState("");
   const [confirmationMotDePasse, setConfirmationMotDePasse] = useState("");
   const [payerMaintenant, setPayerMaintenant] = useState(false);
@@ -74,6 +75,7 @@ export function EcranInscription({ erreur, enCours, onSoumettre }: EcranInscript
     if (!nomProprietaire.trim()) return setErreurLocale("Votre nom est obligatoire.");
     const telephone = telephoneDepuisSaisie(telephoneProprietaire);
     if (!telephone) return setErreurLocale("Numéro invalide : 9 chiffres commençant par 8 ou 9 (ex. 970 000 000).");
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setErreurLocale("Saisissez une adresse e-mail valide : elle sert à retrouver votre mot de passe si vous l'oubliez.");
     if (motDePasse.length < 8) return setErreurLocale("Le mot de passe doit contenir au moins 8 caractères.");
     if (motDePasse !== confirmationMotDePasse) return setErreurLocale("Les deux mots de passe ne correspondent pas.");
     if (!conditions) return setErreurLocale(erreurConditions ?? "Chargement des conditions d'utilisation…");
@@ -86,6 +88,7 @@ export function EcranInscription({ erreur, enCours, onSoumettre }: EcranInscript
       adresse: adresse.trim() || undefined,
       nomProprietaire: nomProprietaire.trim(),
       telephoneProprietaire: telephone,
+      email: email.trim().toLowerCase(),
       motDePasse,
       conditionsVersion: conditions.version,
     }, payerMaintenant);
@@ -145,6 +148,7 @@ export function EcranInscription({ erreur, enCours, onSoumettre }: EcranInscript
               <label htmlFor="telephone-proprietaire">Numéro de téléphone * (pour vous connecter)</label>
               <ChampTelephone id="telephone-proprietaire" value={telephoneProprietaire} onChange={setTelephoneProprietaire} required />
             </div>
+            <ChampAuth id="email-proprietaire" libelle="Adresse e-mail *" icone={Mail} valeur={email} onChange={setEmail} valide={/^\S+@\S+\.\S+$/.test(email.trim())} type="email" placeholder="nom@hotel.com" autoComplete="email" />
             <ChampAuth id="mot-de-passe" libelle="Mot de passe *" icone={Lock} valeur={motDePasse} onChange={setMotDePasse} type="password" placeholder="Minimum 8 caractères" autoComplete="new-password" />
             <ChampAuth id="confirmation" libelle="Confirmer le mot de passe *" icone={Lock} valeur={confirmationMotDePasse} onChange={setConfirmationMotDePasse} type="password" autoComplete="new-password" />
 

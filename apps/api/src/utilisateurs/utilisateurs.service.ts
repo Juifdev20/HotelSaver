@@ -13,6 +13,9 @@ import { CreateUtilisateurDto } from "./dto/create-utilisateur.dto";
 import { UpdateUtilisateurDto } from "./dto/update-utilisateur.dto";
 import { revoquerSessions } from "../common/auth/sessions";
 
+/** `userId` du « faux » utilisateur que le contrôleur Super-Admin passe à `update` (voir super-admin.controller.ts). */
+export const SUPER_ADMIN_AUTEUR = "super-admin";
+
 /** Champs exposés à l'écran "Utilisateurs" — jamais `supabaseAuthId`, qui
  * n'a aucun usage côté client (voir SupabaseAuthGuard, seul consommateur). */
 const SELECTION = {
@@ -103,6 +106,17 @@ export class UtilisateursService {
     }
   }
 
+  /** Historique des mots de passe réinitialisés de l'hôtel (les 100 dernières), pour le patron. Jamais le mot de passe. */
+  async reinitialisations(hotelId: string) {
+    const lignes = await this.prisma.reinitialisationMotDePasse.findMany({
+      where: { hotelId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: { id: true, source: true, cibleNom: true, cibleRole: true, auteurNom: true, createdAt: true },
+    });
+    return lignes.map((l) => ({ ...l, createdAt: l.createdAt.toISOString() }));
+  }
+
   /** Met à jour un compte, scopé au même hôtel que l'appelant — un PATRON
    * d'un autre hôtel ne doit jamais pouvoir toucher ce compte. Email et mot
    * de passe passent par Supabase Auth AVANT l'écriture Prisma (la source
@@ -165,6 +179,24 @@ export class UtilisateursService {
       // Jamais celles de la personne qui fait la modification elle-même (changer son propre mot de passe ne la déconnecte pas).
       if (id !== currentUser.userId && (dto.actif === false || dto.motDePasse !== undefined || dto.email !== undefined)) {
         await revoquerSessions(this.prisma, id);
+      }
+      // Trace (27/12/2026) : qui a changé le mot de passe de qui. Jamais bloquante : le mot de passe est déjà changé chez Supabase, une
+      // trace perdue ne doit pas faire croire à un échec. Changer SON PROPRE mot de passe n'est pas une « réinitialisation ».
+      if (dto.motDePasse !== undefined && id !== currentUser.userId) {
+        const parSuperAdmin = currentUser.userId === SUPER_ADMIN_AUTEUR;
+        await this.prisma.reinitialisationMotDePasse
+          .create({
+            data: {
+              hotelId: utilisateur.hotelId,
+              source: parSuperAdmin ? "SUPER_ADMIN" : "PATRON",
+              cibleId: utilisateur.id,
+              cibleNom: utilisateur.nom,
+              cibleRole: utilisateur.role,
+              auteurId: currentUser.userId,
+              auteurNom: currentUser.nom || (parSuperAdmin ? "Support HotelSaver" : "Patron"),
+            },
+          })
+          .catch(() => {});
       }
       return misAJour;
     } catch (error) {

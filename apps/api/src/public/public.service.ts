@@ -249,8 +249,14 @@ export class PublicService {
     }
     await this.supabaseAdmin.mettreAJourCompte(id, { motDePasse: dto.motDePasse });
     // Un mot de passe réinitialisé met fin aux sessions ouvertes (un jeton volé ne survit pas au changement).
-    const utilisateur = await this.prisma.utilisateur.findUnique({ where: { supabaseAuthId: id }, select: { id: true } });
-    if (utilisateur) await revoquerSessions(this.prisma, utilisateur.id);
+    const utilisateur = await this.prisma.utilisateur.findUnique({ where: { supabaseAuthId: id }, select: { id: true, hotelId: true, nom: true, role: true } });
+    if (utilisateur) {
+      await revoquerSessions(this.prisma, utilisateur.id);
+      // Trace (27/12/2026) : la personne a changé son mot de passe elle-même grâce au lien reçu par e-mail.
+      await this.prisma.reinitialisationMotDePasse
+        .create({ data: { hotelId: utilisateur.hotelId, source: "LIEN_EMAIL", cibleId: utilisateur.id, cibleNom: utilisateur.nom, cibleRole: utilisateur.role, auteurId: null, auteurNom: utilisateur.nom } })
+        .catch(() => {});
+    }
     return { ok: true };
   }
 
@@ -734,6 +740,11 @@ export class PublicService {
     // identifiant ; l'e-mail, optionnel, ne sert qu'à « mot de passe oublié ».
     const telephone = telephoneObligatoire(dto.telephoneProprietaire);
     const email = dto.email?.trim().toLowerCase() || null;
+    // 27/12/2026 : le lien « mot de passe oublié » part par e-mail, donc un patron sans e-mail ne pourrait rien récupérer seul.
+    // Interrupteur (et non règle fixe) : les applications déjà installées n'ont pas le champ ; on l'active une fois les nouvelles publiées.
+    if (!email && process.env.EMAIL_INSCRIPTION_OBLIGATOIRE === "true") {
+      throw new BadRequestException("L'adresse e-mail est obligatoire : elle sert à retrouver votre mot de passe si vous l'oubliez.");
+    }
     // Conditions d'utilisation : la version acceptée doit être la dernière publiée (19/10/2026), avant toute création.
     const conditionsVersion = await verifierConditionsAcceptees(this.prisma, dto.conditionsVersion);
     await verifierTelephoneLibre(this.prisma, telephone);
