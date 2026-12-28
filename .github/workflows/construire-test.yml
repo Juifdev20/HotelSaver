@@ -57,7 +57,10 @@ jobs:
           java-version: 21
       - run: pnpm install --frozen-lockfile --virtual-store-dir "$RUNNER_TEMP/pnpm-vs"
       - name: Paquets partagés (le téléphone lit leur dossier dist/)
-        run: pnpm turbo run build --filter="./packages/*"
+        # prisma generate exige une DATABASE_URL mais ne se connecte pas : adresse factice, transmise par turbo (--env-mode=loose).
+        env:
+          DATABASE_URL: postgresql://construction:factice@localhost:5432/factice
+        run: pnpm turbo run build --filter="./packages/*" --env-mode=loose
       - name: Projet Android (expo prebuild)
         working-directory: apps/mobile
         env:
@@ -96,7 +99,10 @@ jobs:
           node-version: 22
       - run: pnpm install --frozen-lockfile
       - name: Paquets partagés (le bureau lit leur dossier dist/)
-        run: pnpm turbo run build --filter="./packages/*"
+        # prisma generate exige une DATABASE_URL mais ne se connecte pas : adresse factice, transmise par turbo (--env-mode=loose).
+        env:
+          DATABASE_URL: postgresql://construction:factice@localhost:5432/factice
+        run: pnpm turbo run build --filter="./packages/*" --env-mode=loose
       - name: Installateur de TEST
         working-directory: apps/desktop
         env:
