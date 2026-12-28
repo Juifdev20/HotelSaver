@@ -68,6 +68,8 @@ jobs:
           EXPO_PUBLIC_SITE_URL: ${{ env.TEST_SITE_URL }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ env.TEST_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ env.TEST_SUPABASE_ANON_KEY }}
+          # Store virtuel pnpm de cette machine (--virtual-store-dir plus haut) : Metro doit pouvoir y lire les fichiers (metro.config.js).
+          PNPM_VIRTUAL_STORE_DIR: ${{ runner.temp }}/pnpm-vs
         run: pnpm run prebuild
       - name: APK de TEST
         working-directory: apps/mobile/android
@@ -76,13 +78,15 @@ jobs:
           EXPO_PUBLIC_SITE_URL: ${{ env.TEST_SITE_URL }}
           EXPO_PUBLIC_SUPABASE_URL: ${{ env.TEST_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ env.TEST_SUPABASE_ANON_KEY }}
+          # Store virtuel pnpm de cette machine (--virtual-store-dir plus haut) : Metro doit pouvoir y lire les fichiers (metro.config.js).
+          PNPM_VIRTUAL_STORE_DIR: ${{ runner.temp }}/pnpm-vs
         # Signé avec la clé de debug (pas de dossier signature/ ici) : suffisant pour un test, et la clé de PRODUCTION n'est jamais utilisée.
         # En cas d'échec, les lignes d'erreur deviennent des annotations (lisibles sur la page de l'exécution, même sans être connecté).
         shell: bash
         run: |
           set -o pipefail
           ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon 2>&1 | tee "$RUNNER_TEMP/gradle.log" || {
-            grep -E -A3 "What went wrong|error:|ERROR|FAILED|Exception" "$RUNNER_TEMP/gradle.log" | head -n 10 | while IFS= read -r l; do echo "::error::$l"; done
+            grep -v "^w: " "$RUNNER_TEMP/gradle.log" | grep -E -A3 "What went wrong|[Ee]rror:|FAILED" | head -n 10 | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           }
       - uses: actions/upload-artifact@v4
