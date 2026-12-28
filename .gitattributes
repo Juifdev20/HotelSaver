@@ -1,0 +1,2 @@
+# Migrations SQL : fins de ligne LF partout (le script de migration compare l'empreinte SHA-256 exacte du fichier).
+*.sql text eol=lf
