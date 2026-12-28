@@ -36,7 +36,9 @@ config.resolver.blockList = [
   /apps\/desktop\/.*/,
   /.*\/__tests__\/.*/,
   /.*\/\.git\/.*/,
-  /.*\/dist\/.*/,
+  // Pas de règle « dist/ » : le téléphone lit le dist/ des paquets partagés (@hotel-chicago/*) et de nombreuses
+  // bibliothèques. Sous Windows elle ne s'appliquait de toute façon jamais (chemins en « \ ») ; sous Linux
+  // (construction GitHub) elle bloquait tout.
 ];
 
 config.resolver.disableHierarchicalLookup = false;
