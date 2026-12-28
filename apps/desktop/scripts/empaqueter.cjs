@@ -148,6 +148,8 @@ async function main() {
     },
   });
   console.log("\nInstallateur :", fichiers.filter((f) => f.endsWith(".exe")).join(", "));
+  // Version de test : pas de mise à jour intégrée, donc pas de latest.yml (rien à joindre : jamais de release).
+  if (TEST) return;
   const latest = path.join(SORTIE, "latest.yml");
   if (!fs.existsSync(latest)) throw new Error("latest.yml n'a pas été produit : les mises à jour intégrées ne verraient pas cette version.");
   console.log("À joindre à la release GitHub :", [...fichiers.filter((f) => /\.(exe|blockmap)$/.test(f)), latest].join("\n  "));

@@ -77,7 +77,14 @@ jobs:
           EXPO_PUBLIC_SUPABASE_URL: ${{ env.TEST_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ env.TEST_SUPABASE_ANON_KEY }}
         # Signé avec la clé de debug (pas de dossier signature/ ici) : suffisant pour un test, et la clé de PRODUCTION n'est jamais utilisée.
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon
+        # En cas d'échec, les lignes d'erreur deviennent des annotations (lisibles sur la page de l'exécution, même sans être connecté).
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a --no-daemon 2>&1 | tee "$RUNNER_TEMP/gradle.log" || {
+            grep -E -A3 "What went wrong|error:|ERROR|FAILED|Exception" "$RUNNER_TEMP/gradle.log" | head -n 10 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: HotelSaver-Test-telephone-apk
@@ -109,7 +116,13 @@ jobs:
           MAIN_VITE_API_URL: ${{ env.TEST_API_URL }}
           MAIN_VITE_SUPABASE_URL: ${{ env.TEST_SUPABASE_URL }}
           MAIN_VITE_SUPABASE_ANON_KEY: ${{ env.TEST_SUPABASE_ANON_KEY }}
-        run: pnpm run empaqueter
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm run empaqueter 2>&1 | tee "$RUNNER_TEMP/empaqueter.log" || {
+            grep -v "^\s*$" "$RUNNER_TEMP/empaqueter.log" | tail -n 10 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: HotelSaver-Test-bureau-installateur
