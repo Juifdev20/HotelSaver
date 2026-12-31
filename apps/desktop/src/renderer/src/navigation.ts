@@ -25,7 +25,8 @@ export type IdPage =
   | "depenses"
   | "guides"
   | "synchronisation"
-  | "taux-de-change";
+  | "taux-de-change"
+  | "fournisseurs";
 
 export interface EntreeNavigation {
   id: IdPage;
@@ -73,8 +74,16 @@ export const SECTIONS: SectionNavigation[] = [
     entrees: [
       { id: "caisse", libelle: "Vente", libelleCourt: "Vente", roles: CAFETARIA, disponible: true },
       { id: "comptes-ouverts", libelle: "En cours", libelleCourt: "En cours", roles: CAFETARIA, disponible: true },
-      { id: "menu", libelle: "Produits", libelleCourt: "Produits", roles: CAFETARIA, disponible: true },
+      // Produits : aussi le comptable (il fixe les prix) et le magasin (lecture) — lot 2, 31/12/2026.
+      { id: "menu", libelle: "Produits", libelleCourt: "Produits", roles: [...CAFETARIA, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
       { id: "stock", libelle: "Stock", libelleCourt: "Stock", roles: CAFETARIA, disponible: true },
+    ],
+  },
+  {
+    // Magasin (lot 2, 31/12/2026) : ouvert par la fonction MAGASIN de la formule (FONCTION_PAR_PAGE) ; un petit hôtel ne le voit pas.
+    titre: "Magasin",
+    entrees: [
+      { id: "fournisseurs", libelle: "Fournisseurs", libelleCourt: "Fourniss.", roles: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
     ],
   },
   {

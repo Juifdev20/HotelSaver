@@ -13,6 +13,7 @@ import {
   raisonRefusAnnulationCompte,
   raisonRefusFermetureCompte,
   raisonRefusMouvementStock,
+  raisonRefusConditionnement,
   ErreurRegle,
   numeroRecuProvisoire,
   jourCompact,
@@ -106,9 +107,19 @@ export class Ecritures {
 
   // =============================================================== Produits & stock
 
+  /** Conditionnement saisi → valeurs enregistrées, comme le serveur (produits.service.ts) : même message de refus. */
+  private conditionnement(nomColis: unknown, piecesParColis: unknown): { nomColis: string | null; piecesParColis: number | null } {
+    const pieces = piecesParColis === undefined || piecesParColis === null ? null : Number(piecesParColis);
+    const nom = typeof nomColis === "string" ? nomColis.trim() : null;
+    const refus = raisonRefusConditionnement({ nomColis: nom, piecesParColis: pieces });
+    if (refus) throw erreur(400, refus);
+    return pieces === null ? { nomColis: null, piecesParColis: null } : { nomColis: nom, piecesParColis: pieces };
+  }
+
   async creerProduit(d: Record<string, any>) {
     const u = this.ctx.utilisateur();
-    exigerRole(u, "PATRON");
+    // Fixer les prix : le patron et le comptable (lot 2), comme le serveur.
+    exigerRole(u, "PATRON", "COMPTABLE");
     // Essai gratuit : même plafond et même message que le serveur (produits.service.ts).
     const plafonds = u.abonnement?.plafondsEssai;
     if (plafonds && this.s.lister("Produit").length >= plafonds.produits) throw erreur(400, messagePlafondEssai.produits(plafonds.produits));
@@ -117,16 +128,23 @@ export class Ecritures {
       id: uuid(), nom: d.nom, categorie: d.categorie, prix: String(d.prix), devise: d.devise, typeProduit: d.typeProduit ?? "ARTICLE", photo: d.photo ?? null,
       stockActuel: String(d.stockActuel ?? 0), seuilAlerte: String(d.seuilAlerte ?? 0), prixAchat: d.prixAchat !== undefined ? String(d.prixAchat) : null, actif: true,
       commandableEnLigne: d.commandableEnLigne ?? false, description: d.description ?? null, portionsDisponibles: d.portionsDisponibles ?? null, codeBarres: d.codeBarres ?? null,
+      ...this.conditionnement(d.nomColis, d.piecesParColis),
     });
     await this.agir([this.ecrire("Produit", produit)], this.creation("Produit", produit, d));
     return produit;
   }
 
   async modifierProduit(id: string, d: Record<string, any>) {
-    exigerRole(this.ctx.utilisateur(), "PATRON");
+    exigerRole(this.ctx.utilisateur(), "PATRON", "COMPTABLE");
     const produit = this.s.obtenir("Produit", id);
     if (!produit) throw erreur(404, `Aucun produit trouvé avec l'identifiant ${id}.`);
     const champs: Doc = { ...d };
+    if (d.nomColis !== undefined || d.piecesParColis !== undefined) {
+      Object.assign(
+        champs,
+        this.conditionnement(d.nomColis !== undefined ? d.nomColis : produit.nomColis, d.piecesParColis !== undefined ? d.piecesParColis : produit.piecesParColis)
+      );
+    }
     for (const cle of ["prix", "seuilAlerte", "prixAchat"]) if (champs[cle] !== undefined && champs[cle] !== null) champs[cle] = String(champs[cle]);
     const maj = this.touche("Produit", { ...produit, ...champs });
     await this.agir([this.ecrire("Produit", maj)], this.modification("Produit", produit, d));

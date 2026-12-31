@@ -20,6 +20,8 @@ import { ApercuRecu } from "../composants/ApercuRecu";
 import { lireMontant, lireQuantite, lireTauxChange } from "@hotel-chicago/regles";
 import { confirmerAction } from "../confirmer";
 import { messageErreur } from "../messagesErreur";
+import { ConditionnementProduit } from "../composants/ConditionnementProduit";
+import { HistoriquePrix } from "../composants/HistoriquePrix";
 
 export interface EcranMenuProps {
   client: ClientApi;
@@ -42,6 +44,9 @@ interface FormulaireProduit {
   actif: boolean;
   /** ARTICLE : code du fabricant (scanné) ou EAN-13 interne (généré). */
   codeBarres: string;
+  /** Conditionnement d'achat (lot 2) : « Casier » + « 24 » ; vide = acheté à la pièce. */
+  nomColis: string;
+  piecesParColis: string;
 }
 
 const FORMULAIRE_VIDE: FormulaireProduit = {
@@ -58,6 +63,8 @@ const FORMULAIRE_VIDE: FormulaireProduit = {
   commandableEnLigne: false,
   actif: true,
   codeBarres: "",
+  nomColis: "",
+  piecesParColis: "",
 };
 
 /** Placeholders adaptés au type : un formulaire « plat » ne doit pas suggérer
@@ -71,7 +78,9 @@ function placeholdersPour(typeProduit: TypeProduit) {
 /** Menu cafétaria — CAFETARIA en lecture seule, PATRON gère (créer/modifier/
  * supprimer), même matrice que ProduitsController côté API. */
 export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
-  const peutModifier = utilisateur.role === Role.PATRON;
+  // Fixer les prix : le patron et le comptable (lot 2, tâche FIXER_PRIX) ; les autres postes lisent seulement.
+  const peutModifier = utilisateur.role === Role.PATRON || utilisateur.role === Role.COMPTABLE;
+  const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
   const { donnee: produits, erreur, enCours, recharger } = useDonnee(() => client.listerProduits(), client);
 
   const [modaleOuverte, setModaleOuverte] = useState(false);
@@ -147,7 +156,10 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
       commandableEnLigne: produit.commandableEnLigne === true,
       actif: produit.actif,
       codeBarres: produit.codeBarres ?? "",
+      nomColis: produit.nomColis ?? "",
+      piecesParColis: produit.piecesParColis != null ? String(produit.piecesParColis) : "",
     };
+    setHistoriqueOuvert(false);
     formulaireInitial.current = { formulaire: initial, photos: produit.photo ? [produit.photo] : [] };
     setFormulaire(initial);
     setCodeGenere(false);
@@ -263,6 +275,13 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
       const portions = formulaire.portionsDisponibles.trim();
       const portionsDisponibles = estPlat ? (portions ? Number(portions) : null) : undefined;
       const code = formulaire.codeBarres.replace(/\s+/g, "");
+      // Conditionnement : vide = acheté à la pièce (null efface un ancien conditionnement). Contrôlé par le serveur et Ecritures.
+      const piecesColis = formulaire.piecesParColis.trim();
+      const conditionnement = estPlat
+        ? {}
+        : piecesColis
+          ? { nomColis: formulaire.nomColis.trim(), piecesParColis: Number(piecesColis) }
+          : { nomColis: null, piecesParColis: null };
       let enregistre: Produit;
       if (produitEnEdition) {
         enregistre = await client.modifierProduit(produitEnEdition.id, {
@@ -279,6 +298,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
           portionsDisponibles,
           actif: formulaire.actif,
           codeBarres: estPlat ? undefined : code || null,
+          ...conditionnement,
         });
       } else {
         enregistre = await client.creerProduit({
@@ -295,6 +315,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
           commandableEnLigne,
           portionsDisponibles: estPlat && portions ? Number(portions) : undefined,
           codeBarres: !estPlat && code ? code : undefined,
+          ...(piecesColis && !estPlat ? conditionnement : {}),
         });
       }
       // Enregistré : on ne garde dans le stockage que la photo conservée.
@@ -369,7 +390,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
       <EnteteMobile />
       <EnteteRetour
         titre="Produits"
-        sousTitre={peutModifier ? "Ce que vous vendez et à quel prix" : "Seul le Patron peut modifier les produits."}
+        sousTitre={peutModifier ? "Ce que vous vendez et à quel prix" : "Seuls le patron et le comptable modifient les produits."}
         onRetour={onRetour}
       />
 
@@ -703,6 +724,15 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
               accessibilityLabel="Prix d'achat (optionnel)"
             />
 
+            <ConditionnementProduit
+              nomColis={formulaire.nomColis}
+              piecesParColis={formulaire.piecesParColis}
+              prix={formulaire.prix}
+              prixAchat={formulaire.prixAchat}
+              devise={formulaire.devise}
+              onChange={(champs) => setFormulaire((f) => ({ ...f, ...champs }))}
+            />
+
             <Text style={styles.label}>Code-barres (optionnel)</Text>
             <View style={styles.ligneChamps}>
               <TextInput
@@ -814,6 +844,15 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
           <View style={styles.ligneSwitch}>
             <Text style={styles.label}>Actif à la vente</Text>
             <Switch value={formulaire.actif} onValueChange={(v) => setFormulaire((f) => ({ ...f, actif: v }))} accessibilityLabel="Actif à la vente" />
+          </View>
+        )}
+
+        {produitEnEdition && (
+          <View>
+            <Pressable onPress={() => setHistoriqueOuvert((o) => !o)} accessibilityRole="button" style={{ paddingVertical: espacements.s2 }}>
+              <Text style={{ color: couleurs.bleu, fontWeight: "700" }}>{historiqueOuvert ? "Masquer l'historique des prix" : "Historique des prix"}</Text>
+            </Pressable>
+            {historiqueOuvert && <HistoriquePrix client={client} produitId={produitEnEdition.id} />}
           </View>
         )}
 

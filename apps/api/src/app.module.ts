@@ -30,6 +30,7 @@ import { DepensesModule } from "./depenses/depenses.module";
 import { AbonnementModule } from "./abonnement/abonnement.module";
 import { AcompteModule } from "./acompte/acompte.module";
 import { PointsDeVenteModule } from "./points-de-vente/points-de-vente.module";
+import { FournisseursModule } from "./fournisseurs/fournisseurs.module";
 
 @Module({
   imports: [
@@ -57,6 +58,7 @@ import { PointsDeVenteModule } from "./points-de-vente/points-de-vente.module";
     UtilisateursModule,
     ClientsModule,
     PointsDeVenteModule,
+    FournisseursModule,
     TauxChangeModule,
     MediaModule,
     HotelSiteModule,

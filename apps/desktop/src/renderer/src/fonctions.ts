@@ -25,6 +25,7 @@ export const FONCTION_PAR_PAGE: Record<string, Fonction> = {
   stock: "CAFETERIA",
   inventaire: "CAFETERIA",
   "site-hotel": "SITE_PUBLIC",
+  fournisseurs: "MAGASIN",
 };
 
 /** Nom de la fonction, dit simplement, pour les panneaux « non incluse ». */

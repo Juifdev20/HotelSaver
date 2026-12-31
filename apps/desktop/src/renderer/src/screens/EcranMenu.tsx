@@ -10,6 +10,8 @@ import { ScannerWebcam } from "../components/ScannerWebcam";
 import { PanneauFormulaire } from "../components/PanneauFormulaire";
 import { SelecteurPhotos, nettoyerImages } from "../components/SelecteurPhotos";
 import { ApercuRecu } from "../components/ApercuRecu";
+import { ConditionnementProduit } from "../components/ConditionnementProduit";
+import { HistoriquePrix } from "../components/HistoriquePrix";
 import { lireMontant, lireQuantite } from "@hotel-chicago/miroir-local";
 
 export interface EcranMenuProps {
@@ -34,9 +36,12 @@ interface FormulaireProduit {
   actif: boolean;
   /** ARTICLE : code du fabricant (scanné) ou EAN-13 interne (généré). */
   codeBarres: string;
+  /** Conditionnement d'achat (lot 2) : « Casier » + « 24 » ; vide = acheté à la pièce. */
+  nomColis: string;
+  piecesParColis: string;
 }
 
-const FORMULAIRE_VIDE: FormulaireProduit = { nom: "", categorie: "", prix: "", devise: Devise.USD, typeProduit: TypeProduit.ARTICLE, seuilAlerte: "", prixAchat: "", quantiteInitiale: "", portionsDisponibles: "", description: "", commandableEnLigne: false, actif: true, codeBarres: "" };
+const FORMULAIRE_VIDE: FormulaireProduit = { nom: "", categorie: "", prix: "", devise: Devise.USD, typeProduit: TypeProduit.ARTICLE, seuilAlerte: "", prixAchat: "", quantiteInitiale: "", portionsDisponibles: "", description: "", commandableEnLigne: false, actif: true, codeBarres: "", nomColis: "", piecesParColis: "" };
 
 /** Placeholders adaptés au type : « Coca-Cola » ne doit pas être suggéré
  * quand on saisit un plat. */
@@ -50,7 +55,9 @@ function placeholdersPour(typeProduit: TypeProduit) {
  * lecture seule, PATRON gère (créer/modifier/supprimer), même matrice que
  * ProduitsController côté API. */
 export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: EcranMenuProps) {
-  const peutModifier = utilisateur.role === Role.PATRON;
+  // Fixer les prix : le patron et le comptable (lot 2, tâche FIXER_PRIX) ; les autres postes lisent seulement.
+  const peutModifier = utilisateur.role === Role.PATRON || utilisateur.role === Role.COMPTABLE;
+  const [historiqueOuvert, setHistoriqueOuvert] = useState(false);
   const [produits, setProduits] = useState<Produit[] | null>(null);
   // « Produits » (12/11/2026, ex-Menu) : deux onglets, une recherche, et « Que voulez-vous ajouter ? » avant le formulaire.
   const [onglet, setOnglet] = useState<"articles" | "plats">("articles");
@@ -120,7 +127,10 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
       commandableEnLigne: produit.commandableEnLigne === true,
       actif: produit.actif,
       codeBarres: produit.codeBarres ?? "",
+      nomColis: produit.nomColis ?? "",
+      piecesParColis: produit.piecesParColis != null ? String(produit.piecesParColis) : "",
     });
+    setHistoriqueOuvert(false);
     setCodeGenere(false);
     setMessageEtiquette(null);
     setNbEtiquettesSaisi(null);
@@ -221,6 +231,13 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
       const portions = formulaire.portionsDisponibles.trim();
       const portionsDisponibles = estPlat ? (portions ? Number(portions) : null) : undefined;
       const code = formulaire.codeBarres.replace(/\s+/g, "");
+      // Conditionnement : vide = acheté à la pièce (null efface un ancien conditionnement). Contrôlé par le serveur et Ecritures.
+      const piecesColis = formulaire.piecesParColis.trim();
+      const conditionnement = estPlat
+        ? {}
+        : piecesColis
+          ? { nomColis: formulaire.nomColis.trim(), piecesParColis: Number(piecesColis) }
+          : { nomColis: null, piecesParColis: null };
       let enregistre: Produit;
       if (produitEnEdition) {
         enregistre = await client.modifierProduit(produitEnEdition.id, {
@@ -237,6 +254,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
           portionsDisponibles,
           actif: formulaire.actif,
           codeBarres: estPlat ? undefined : code || null,
+          ...conditionnement,
         });
       } else {
         enregistre = await client.creerProduit({
@@ -253,6 +271,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
           commandableEnLigne,
           portionsDisponibles: estPlat && portions ? Number(portions) : undefined,
           codeBarres: !estPlat && code ? code : undefined,
+          ...(piecesColis && !estPlat ? conditionnement : {}),
         });
       }
       // Enregistré : on ne garde dans le stockage que la photo conservée.
@@ -327,7 +346,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
         <div>
           <h1 className="hc-text-display-md page__titre">Produits</h1>
           <p className="hc-text-body page__sous-titre">
-            {peutModifier ? "Ce que vous vendez : articles en stock et plats préparés." : "Seul le Patron peut modifier les produits."}
+            {peutModifier ? "Ce que vous vendez : articles en stock et plats préparés." : "Seuls le patron et le comptable peuvent modifier les produits et les prix."}
           </p>
         </div>
         {peutModifier && (
@@ -585,6 +604,15 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
                 </div>
               </div>
 
+              <ConditionnementProduit
+                nomColis={formulaire.nomColis}
+                piecesParColis={formulaire.piecesParColis}
+                prix={formulaire.prix}
+                prixAchat={formulaire.prixAchat}
+                devise={formulaire.devise}
+                onChange={(champs) => setFormulaire((f) => ({ ...f, ...champs }))}
+              />
+
               <div className="champ">
                 <label className="hc-text-label" htmlFor="champ-code-barres-produit">
                   Code-barres (optionnel)
@@ -697,6 +725,15 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
                 Le plat apparaît sur le site web de l'hôtel si la commande en ligne est activée dans Réglages.
               </p>
             </>
+          )}
+
+          {produitEnEdition && (
+            <div>
+              <Button type="button" variant="secondary" onClick={() => setHistoriqueOuvert((o) => !o)}>
+                {historiqueOuvert ? "Masquer l'historique des prix" : "Historique des prix"}
+              </Button>
+              {historiqueOuvert && <HistoriquePrix client={client} produitId={produitEnEdition.id} />}
+            </div>
           )}
         </PanneauFormulaire>
       )}

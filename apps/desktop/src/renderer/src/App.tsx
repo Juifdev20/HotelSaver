@@ -32,6 +32,7 @@ import { EnCours } from "./screens/EnCours";
 import { FournisseurVente, useVente } from "./vente/ContexteVente";
 import { EcranComptesOuverts } from "./screens/EcranComptesOuverts";
 import { EcranCompteCafeteria } from "./screens/EcranCompteCafeteria";
+import { EcranFournisseurs } from "./screens/EcranFournisseurs";
 import { EcranMenu } from "./screens/EcranMenu";
 import { EcranStock } from "./screens/EcranStock";
 import { EcranRapports } from "./screens/EcranRapports";
@@ -788,6 +789,8 @@ export function App() {
           ongletInitial={page === "cuisine" ? "cuisine" : "tables"}
         />
       );
+    } else if (page === "fournisseurs") {
+      contenu = <EcranFournisseurs client={client} />;
     } else if (page === "menu") {
       contenu = <EcranMenu client={client} utilisateur={utilisateur} interfaceImprimante={configuration.imprimanteInterface} />;
     } else if (page === "stock" || page === "inventaire") {

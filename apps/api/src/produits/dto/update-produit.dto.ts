@@ -1,6 +1,6 @@
 import { Devise, TypeProduit } from "@hotel-chicago/database";
 import { Type } from "class-transformer";
-import { IsBoolean, IsEnum, IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, IsUrl, Min } from "class-validator";
+import { IsBoolean, IsEnum, IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, IsUrl, MaxLength, Min } from "class-validator";
 import { ChampCodeBarres } from "./code-barres";
 
 /**
@@ -72,4 +72,16 @@ export class UpdateProduitDto {
   /** ARTICLE seulement ; null = retirer le code. */
   @ChampCodeBarres()
   codeBarres?: string | null;
+
+  /** Conditionnement d'achat (lot 2) : nom du colis (« Casier », « Carton »). null = acheté à la pièce. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40, { message: "Le nom du colis est trop long (40 caractères au plus)." })
+  nomColis?: string | null;
+
+  /** Pièces dans un colis (24, 12, 6…). null = acheté à la pièce. Contrôlé par raisonRefusConditionnement (packages/regles). */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: "Le nombre de pièces par colis doit être un nombre entier." })
+  piecesParColis?: number | null;
 }

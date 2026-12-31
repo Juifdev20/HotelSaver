@@ -13,9 +13,16 @@ const PROCHAINEMENT: Partial<Record<Role, { icone: typeof Hammer; texte: string 
   [Role.RESTAURANT]: { icone: ChefHat, texte: "Les commandes de plats venues des comptoirs, leur préparation et le stock de la cuisine." },
 };
 
+/** Ce qui est déjà ouvert à ce poste (lot 2) : il ne doit pas croire que tout reste à venir. */
+const DEJA_DISPONIBLE: Partial<Record<Role, string>> = {
+  [Role.COMPTABLE]: "les Produits (prix de vente et d'achat, casiers, bénéfice, historique des prix) et les Fournisseurs, dans « Plus ».",
+  [Role.MAGASINIER]: "les Produits (consultation) et les Fournisseurs, dans « Plus ».",
+};
+
 /** Accueil d'un poste des grands hôtels dont les écrans arrivent dans les prochaines versions : jamais un écran vide ni une erreur. */
 export function EspaceEnPreparation({ utilisateur }: { utilisateur: ProfilConnecte }) {
   const prochain = PROCHAINEMENT[utilisateur.role];
+  const disponible = DEJA_DISPONIBLE[utilisateur.role];
   const Icone = prochain?.icone ?? Hammer;
   return (
     <View style={styles.page}>
@@ -29,6 +36,7 @@ export function EspaceEnPreparation({ utilisateur }: { utilisateur: ProfilConnec
           </Text>
           <Text style={styles.texte}>Votre compte est prêt. Votre espace de travail arrive dans les prochaines mises à jour de l'application.</Text>
           {prochain && <Text style={styles.texteDiscret}>Vous y trouverez : {prochain.texte}</Text>}
+          {disponible && <Text style={styles.texte}>Déjà disponible : {disponible}</Text>}
         </View>
       </ScrollView>
     </View>

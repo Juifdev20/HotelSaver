@@ -4283,3 +4283,23 @@ Cahier des charges « grands hôtels » validé avec l'utilisateur (9 lots) ; ce
   l'hôtel (API seulement pour l'instant). Nouvelles fonctions d'abonnement MAGASIN, CAISSE_CENTRALE, COMPTABILITE : à cocher dans les formules du super-admin.
 - Vérifié : tests API, regles, api-client, miroir-local, sync-engine ; typecheck API, bureau, mobile, super-admin. NON vérifié : `isolation.e2e-spec.ts`
   (pas de PostgreSQL local sur ce poste) et les écrans à l'usage.
+
+## 31/12/2026 — Grands hôtels, lot 2, étape 1 : catalogue (casiers, fournisseurs, prix du comptable, historique des prix)
+
+Le lot 2 (magasin et comptoirs) est découpé : 2.1 catalogue (cette section), 2.2 stock par emplacement, 2.3 livraisons / distribution / demandes,
+2.4 écrans du magasin et du comptable.
+
+- **Conditionnement d'achat** : `Produit.nomColis` + `piecesParColis` (2 à 1000, null = acheté à la pièce ; pas de nom sans nombre). Calculs dans
+  `packages/regles/conditionnement.ts` (casiers → pièces, prix d'achat à la pièce au centime, bénéfice, marge) ; contrôle `raisonRefusConditionnement`
+  au serveur ET dans `Ecritures` (même message). Le formulaire produit (bureau, mobile) calcule le prix d'achat à la pièce depuis le prix d'un casier
+  et affiche le bénéfice par pièce (en rouge si vendu à perte). Chaque format (33 cl, 65 cl…) reste un produit à part.
+- **Prix fixés par le patron ET le comptable** (tâche FIXER_PRIX) : POST/PATCH/DELETE `/produits` et la synchronisation Produit acceptent COMPTABLE ;
+  lecture des produits ouverte aussi au magasin et au restaurant. Le magasinier ne touche jamais aux prix.
+- **Historique des prix** (`HistoriquePrix`) : une ligne par prix de vente ou d'achat qui change vraiment (ancien, nouveau, auteur), écrite après la
+  modification (un historique manquant ne bloque jamais un prix validé), aussi pour les modifications faites hors ligne (auteur = celui qui a
+  synchronisé). Lecture en ligne seulement : `GET /produits/:id/historique-prix` (patron, comptable), bouton « Historique des prix » du formulaire.
+- **Fournisseurs** (`Fournisseur`, nom unique par hôtel, jamais supprimés, désactivés) : `/fournisseurs` (patron, comptable, magasin), en ligne
+  seulement pour l'instant (synchronisés avec les livraisons, étape 2.3). Écran « Fournisseurs » (section Magasin) ouvert par la fonction MAGASIN.
+- Le comptable et le magasinier ont l'écran Produits ; leur accueil dit ce qui est déjà disponible.
+- Migration `20261231150000_fournisseurs_historique_prix` (appliquée sur Test). `isolation.e2e-spec.ts` couvre les nouvelles routes (non lancé ici :
+  pas de PostgreSQL local).

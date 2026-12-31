@@ -179,6 +179,8 @@ model Hotel {
 
   utilisateurs         Utilisateur[]
   pointsDeVente        PointDeVente[]
+  fournisseurs         Fournisseur[]
+  historiquePrix       HistoriquePrix[]
   chambres             Chambre[]
   clients              Client[]
   reservations         Reservation[]
@@ -734,6 +736,11 @@ model Produit {
   // Code-barres (ARTICLE seulement, 08/10/2026) : code du fabricant ou EAN-13
   // interne préfixe 2 généré par l'app. Identifiant seul, jamais le prix.
   codeBarres          String?
+  // Conditionnement d'achat (31/12/2026, lot 2) : on achète par casier/carton, on vend à la pièce. null = acheté à la pièce.
+  // « 10 casiers » à l'entrée = 10 × piecesParColis pièces ; prix d'achat d'un colis ÷ piecesParColis = prix d'achat à la pièce.
+  nomColis            String?
+  piecesParColis      Int?
+  historiquePrix      HistoriquePrix[]
   mouvementsStock     MouvementStock[]
   lignesCommande      LigneCommande[]
   menuDuJourItems     MenuDuJourItem[]
@@ -748,6 +755,43 @@ model Produit {
 // Taux de change de référence, saisi manuellement par le PATRON, utilisé UNIQUEMENT
 // à titre informatif (dashboard, paiement croisé) — jamais pour fusionner deux totaux
 // légaux de devises différentes en un seul montant comptable.
+/// Fournisseur de l'hôtel (31/12/2026, lot 2) : nom libre, unique par hôtel. Utilisé par les livraisons et les bons de commande.
+model Fournisseur {
+  id          String   @id @default(uuid())
+  hotel       Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId     String
+  nom         String
+  telephone   String?
+  note        String?
+  actif       Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  syncVersion Int      @default(1)
+
+  @@unique([hotelId, nom])
+  @@index([hotelId])
+}
+
+/// Historique des prix d'un produit (31/12/2026, lot 2) : une ligne par changement du prix de vente ou du prix d'achat,
+/// avec l'auteur. Jamais modifiée ni effacée (sauf avec le produit).
+model HistoriquePrix {
+  id          String   @id @default(uuid())
+  hotel       Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId     String
+  produit     Produit  @relation(fields: [produitId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  produitId   String
+  champ       String // PRIX (vente) ou PRIX_ACHAT
+  ancien      Decimal?
+  nouveau     Decimal?
+  devise      Devise
+  auteurId    String?
+  auteurNom   String?
+  createdAt   DateTime @default(now())
+
+  @@index([produitId, createdAt])
+  @@index([hotelId])
+}
+
 model TauxChange {
   id        String   @id @default(uuid())
   hotel     Hotel    @relation(fields: [hotelId], references: [id], onDelete: Restrict, onUpdate: Cascade)

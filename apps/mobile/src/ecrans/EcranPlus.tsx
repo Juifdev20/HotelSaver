@@ -26,7 +26,7 @@ import {
   HandCoins,
   Users,
   UtensilsCrossed,
-  Volume2, Download } from "lucide-react-native";
+  Volume2, Download, Truck } from "lucide-react-native";
 import { couleurs, espacements, rayons } from "../tokens";
 import { consommerRetourReglages, retourReglagesDemande } from "../theme/theme";
 import { LIBELLE_ROLE, fonctionManquante, sectionsPlusPourRole } from "../navigation";
@@ -57,6 +57,7 @@ import { EcranReservations } from "./EcranReservations";
 import { EcranClients } from "./EcranClients";
 import { EcranJourneeReception } from "./EcranJourneeReception";
 import { EcranTauxChange } from "./EcranTauxChange";
+import { EcranFournisseurs } from "./EcranFournisseurs";
 import { EcranJournalRecus } from "./EcranJournalRecus";
 import { EcranRapports } from "./EcranRapports";
 import { AvatarUtilisateur } from "../composants/AvatarUtilisateur";
@@ -95,6 +96,7 @@ type VuePlus =
   | { id: "journal-journee" }
   | { id: "clients" }
   | { id: "taux-de-change" }
+  | { id: "fournisseurs" }
   | { id: "journal-recus" }
   | { id: "rapports" }
   | { id: "depenses" }
@@ -121,6 +123,7 @@ const ICONES_MENU: Record<string, LucideIcon> = {
   utilisateurs: UserCog,
   "site-hotel": Globe,
   "taux-de-change": Coins,
+  fournisseurs: Truck,
   rapports: FileText,
   depenses: Wallet,
   abonnement: CreditCard,
@@ -317,6 +320,9 @@ export function EcranPlus() {
   if (vue.id === "clients") {
     return <EcranClients onRetour={() => setVue(VUE_LISTE)} />;
   }
+  if (vue.id === "fournisseurs") {
+    return <EcranFournisseurs onRetour={() => setVue(VUE_LISTE)} />;
+  }
   if (vue.id === "taux-de-change") {
     return <EcranTauxChange onRetour={() => setVue(VUE_LISTE)} />;
   }
@@ -396,7 +402,7 @@ export function EcranPlus() {
                         </View>
                       ) : undefined
                     }
-                    onPress={() => setVue({ id: entree.id as "caisse" | "comptes-ouverts" | "menu" | "stock" | "utilisateurs" | "remboursements" | "site-hotel" | "planning" | "journal-journee" | "clients" | "taux-de-change" | "journal-recus" | "rapports" | "depenses" })}
+                    onPress={() => setVue({ id: entree.id as "caisse" | "comptes-ouverts" | "menu" | "stock" | "utilisateurs" | "remboursements" | "site-hotel" | "planning" | "journal-journee" | "clients" | "taux-de-change" | "fournisseurs" | "journal-recus" | "rapports" | "depenses" })}
                   />
                 );
               })}

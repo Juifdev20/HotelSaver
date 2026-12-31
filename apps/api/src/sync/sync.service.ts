@@ -78,8 +78,8 @@ const ROLES_LECTURE: Record<EntitePull, Role[]> = {
   Reservation: [Role.RECEPTIONNISTE, Role.PATRON],
   Client: [Role.RECEPTIONNISTE, Role.PATRON],
   Facture: [Role.RECEPTIONNISTE, Role.PATRON],
-  Produit: [Role.CAFETARIA, Role.PATRON],
-  MouvementStock: [Role.CAFETARIA, Role.PATRON],
+  Produit: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT],
+  MouvementStock: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE],
   CompteCafeteria: [Role.CAFETARIA, Role.PATRON],
   SousCompte: [Role.CAFETARIA, Role.PATRON],
   LigneCommande: [Role.CAFETARIA, Role.PATRON],
@@ -198,11 +198,15 @@ export class SyncService {
           this.reservationsService.update(id, await this.valider(UpdateReservationDto, payload), currentUser.hotelId, currentUser),
       },
       Produit: {
-        rolesCreate: [Role.PATRON],
-        rolesUpdate: [Role.PATRON],
+        // Fixer les prix : patron et comptable (lot 2, 31/12/2026), comme PATCH /produits/:id.
+        rolesCreate: [Role.PATRON, Role.COMPTABLE],
+        rolesUpdate: [Role.PATRON, Role.COMPTABLE],
         create: async (payload, currentUser) => this.produitsService.create(await this.valider(CreateProduitDto, payload), currentUser.hotelId),
         update: async (id, payload, currentUser) =>
-          this.produitsService.update(id, await this.valider(UpdateProduitDto, payload), currentUser.hotelId),
+          this.produitsService.update(id, await this.valider(UpdateProduitDto, payload), currentUser.hotelId, {
+            userId: currentUser.userId,
+            nom: currentUser.nom,
+          }),
       },
       MouvementStock: {
         rolesCreate: [Role.CAFETARIA, Role.PATRON],

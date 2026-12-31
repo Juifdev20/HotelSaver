@@ -8,6 +8,7 @@ function creerPrismaMock() {
     // Hôtel introuvable pour plafondsEssaiDe : aucun plafond d'essai (testé à part dans plafonds-essai.spec.ts).
     hotel: { findUnique: jest.fn().mockResolvedValue(null) },
     suppression: { create: jest.fn() },
+    historiquePrix: { createMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn((operations: Promise<unknown>[]) => Promise.all(operations)),
   } as any;
 }
@@ -101,6 +102,45 @@ describe("ProduitsService", () => {
         where: { id: "p1", hotelId: HOTEL_ID },
         data: { codeBarres: "6001234567890", syncVersion: { increment: 1 } },
       });
+    });
+  });
+
+  describe("conditionnement et historique des prix (lot 2)", () => {
+    const d = (v: number) => new Prisma.Decimal(v);
+    const existant = { id: "p1", hotelId: HOTEL_ID, nom: "Primus", prix: d(1500), prixAchat: d(1000), devise: "CDF", typeProduit: "ARTICLE", codeBarres: null, nomColis: null, piecesParColis: null };
+
+    it("enregistre un casier de 24 et refuse un nombre de pièces impossible", async () => {
+      prisma.produit.create.mockImplementation(({ data }: any) => Promise.resolve(data));
+      const cree = await service.create({ nom: "Primus", categorie: "Bières", prix: 1500, devise: "CDF", nomColis: " Casier ", piecesParColis: 24 } as any, HOTEL_ID);
+      expect(cree).toMatchObject({ nomColis: "Casier", piecesParColis: 24 });
+      await expect(service.create({ nom: "X", categorie: "B", prix: 1, devise: "CDF", nomColis: "Casier", piecesParColis: 1 } as any, HOTEL_ID)).rejects.toThrow(
+        BadRequestException
+      );
+    });
+
+    it("retirer le nombre de pièces efface aussi le nom du colis", async () => {
+      prisma.produit.findUnique.mockResolvedValue({ ...existant, nomColis: "Casier", piecesParColis: 24 });
+      prisma.produit.update.mockImplementation(({ data }: any) => Promise.resolve({ ...existant, ...data }));
+      await service.update("p1", { piecesParColis: null } as any, HOTEL_ID);
+      expect(prisma.produit.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ nomColis: null, piecesParColis: null }) }));
+    });
+
+    it("trace chaque prix qui change, avec son auteur, et rien quand le prix ne change pas", async () => {
+      prisma.produit.findUnique.mockResolvedValue(existant);
+      prisma.produit.update.mockImplementation(({ data }: any) => Promise.resolve({ ...existant, prix: d(data.prix ?? 1500), prixAchat: d(data.prixAchat ?? 1000) }));
+      await service.update("p1", { prix: 2000 } as any, HOTEL_ID, { userId: "u-compta", nom: "Kahindo" });
+      expect(prisma.historiquePrix.createMany).toHaveBeenCalledWith({
+        data: [expect.objectContaining({ hotelId: HOTEL_ID, produitId: "p1", champ: "PRIX", auteurId: "u-compta", auteurNom: "Kahindo" })],
+      });
+      prisma.historiquePrix.createMany.mockClear();
+      await service.update("p1", { nom: "Primus 72cl", prix: 1500 } as any, HOTEL_ID);
+      expect(prisma.historiquePrix.createMany).not.toHaveBeenCalled();
+    });
+
+    it("l'historique ne se lit que pour un produit de l'hôtel du jeton", async () => {
+      prisma.produit.findUnique.mockResolvedValue(null);
+      await expect(service.historiquePrix("p-autre", HOTEL_ID)).rejects.toThrow(NotFoundException);
+      expect(prisma.historiquePrix.findMany).not.toHaveBeenCalled();
     });
   });
 });

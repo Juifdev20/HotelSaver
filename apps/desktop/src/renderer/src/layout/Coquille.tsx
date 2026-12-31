@@ -38,6 +38,7 @@ import {
   Users,
   UtensilsCrossed,
   X,
+  Truck,
 } from "lucide-react";
 import { useDialogue, useTitrePage } from "@hotel-chicago/ui";
 import { EntreeNavigation, IdPage, entreesBarreDuBas, libellePage, pageDeLaBarre, sectionsPourRole } from "../navigation";
@@ -97,6 +98,7 @@ const ICONES: Record<IdPage, LucideIcon> = {
   guides: BookOpen,
   synchronisation: RefreshCw,
   "taux-de-change": Coins,
+  fournisseurs: Truck,
 };
 
 const LIBELLE_ROLE: Record<Role, string> = { ...LIBELLE_ROLE_PARTAGE, [Role.RECEPTIONNISTE]: "Réceptionniste" };

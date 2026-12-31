@@ -58,6 +58,8 @@ const FONCTION_PAR_ECRAN: Record<string, CodeFonction | "AU_MOINS_UNE"> = {
   rapports: "AU_MOINS_UNE",
   // Site public
   "site-hotel": "SITE_PUBLIC",
+  // Magasin (lot 2)
+  fournisseurs: "MAGASIN",
 };
 
 /** Fonctions qui font le travail d'un rôle (le patron suit les deux services). */
@@ -132,9 +134,15 @@ export const SECTIONS_PLUS: SectionMenuPlus[] = [
       // Vente / En cours ont leur propre onglet pour CAFETARIA ; le PATRON, qui n'a pas ces onglets, les garde ici.
       { id: "caisse", libelle: "Vente", roles: [Role.PATRON], disponible: true },
       { id: "comptes-ouverts", libelle: "En cours", roles: [Role.PATRON], disponible: true },
-      { id: "menu", libelle: "Produits", roles: CAFETARIA_ROLES, disponible: true },
+      // Produits : aussi le comptable (il fixe les prix) et le magasin (lecture) — lot 2, 31/12/2026.
+      { id: "menu", libelle: "Produits", roles: [...CAFETARIA_ROLES, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
       { id: "stock", libelle: "Stock", roles: CAFETARIA_ROLES, disponible: true },
     ],
+  },
+  {
+    // Magasin (lot 2) : ouvert par la fonction MAGASIN de la formule (FONCTION_PAR_ECRAN) ; un petit hôtel ne le voit pas.
+    titre: "Magasin",
+    entrees: [{ id: "fournisseurs", libelle: "Fournisseurs", roles: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER], disponible: true }],
   },
   {
     // Un seul écran « Reçus » pour les deux métiers (filtré par rôle dans EcranJournalRecus) ; rapports PDF par département.

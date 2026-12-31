@@ -4,8 +4,26 @@ import { PRISMA } from "../prisma/prisma.module";
 import { CreateProduitDto } from "./dto/create-produit.dto";
 import { UpdateProduitDto } from "./dto/update-produit.dto";
 import { FindProduitsQueryDto } from "./dto/find-produits.query.dto";
-import { messagePlafondEssai } from "@hotel-chicago/regles";
+import { messagePlafondEssai, raisonRefusConditionnement } from "@hotel-chicago/regles";
 import { plafondsEssaiDe } from "../common/abonnement/plafonds-essai";
+
+/** Auteur d'un changement de prix (historique). */
+export interface AuteurModification {
+  userId: string;
+  nom?: string;
+}
+
+/** Conditionnement saisi → valeurs enregistrées : nom nettoyé, et pas de nom de colis sans nombre de pièces (et inversement). */
+function conditionnementNormalise(
+  nomColis: string | null | undefined,
+  piecesParColis: number | null | undefined
+): { nomColis: string | null; piecesParColis: number | null } {
+  const pieces = piecesParColis ?? null;
+  const nom = typeof nomColis === "string" ? nomColis.trim() : null;
+  const refus = raisonRefusConditionnement({ nomColis: nom, piecesParColis: pieces });
+  if (refus) throw new BadRequestException(refus);
+  return pieces === null ? { nomColis: null, piecesParColis: null } : { nomColis: nom, piecesParColis: pieces };
+}
 
 @Injectable()
 export class ProduitsService {
@@ -57,13 +75,21 @@ export class ProduitsService {
     if (codeBarres && dto.typeProduit === "PLAT") {
       throw new BadRequestException("Un plat préparé n'a pas de code-barres : réservé aux articles de comptoir.");
     }
+    const conditionnement = conditionnementNormalise(dto.nomColis, dto.piecesParColis);
     return this.ecrireAvecCodeUnique(hotelId, codeBarres, () =>
-      this.prisma.produit.create({ data: { ...dto, codeBarres, hotelId, stockActuel: dto.stockActuel ?? 0 } })
+      this.prisma.produit.create({ data: { ...dto, ...conditionnement, codeBarres, hotelId, stockActuel: dto.stockActuel ?? 0 } })
     );
   }
 
-  async update(id: string, dto: UpdateProduitDto, hotelId: string) {
+  async update(id: string, dto: UpdateProduitDto, hotelId: string, auteur?: AuteurModification) {
     const actuel = await this.findOne(id, hotelId);
+    const conditionnement =
+      dto.nomColis !== undefined || dto.piecesParColis !== undefined
+        ? conditionnementNormalise(
+            dto.nomColis !== undefined ? dto.nomColis : actuel.nomColis,
+            dto.piecesParColis !== undefined ? dto.piecesParColis : actuel.piecesParColis
+          )
+        : {};
     const devientPlat = (dto.typeProduit ?? actuel.typeProduit) === "PLAT";
     let codeBarres = ProduitsService.normaliserCode(dto.codeBarres);
     if (devientPlat && codeBarres) {
@@ -73,12 +99,45 @@ export class ProduitsService {
     if (devientPlat && actuel.codeBarres) codeBarres = null;
     // syncVersion incrémenté manuellement (voir ChambresService.update pour le
     // détail complet) — indispensable pour la détection de conflit hors ligne.
-    return this.ecrireAvecCodeUnique(hotelId, codeBarres, () =>
+    const maj = await this.ecrireAvecCodeUnique(hotelId, codeBarres, () =>
       this.prisma.produit.update({
         where: { id, hotelId },
-        data: { ...dto, ...(codeBarres !== undefined ? { codeBarres } : {}), syncVersion: { increment: 1 } },
+        data: { ...dto, ...conditionnement, ...(codeBarres !== undefined ? { codeBarres } : {}), syncVersion: { increment: 1 } },
       })
     );
+    await this.tracerPrix(actuel, maj, auteur);
+    return maj;
+  }
+
+  /**
+   * Historique des prix (lot 2) : une ligne par prix (vente ou achat) qui a VRAIMENT changé, avec son auteur. Écrite après la
+   * modification : un historique manquant ne doit jamais bloquer un changement de prix déjà validé.
+   */
+  private async tracerPrix(
+    avant: { id: string; hotelId: string; prix: Prisma.Decimal; prixAchat: Prisma.Decimal | null; devise: string },
+    apres: { prix: Prisma.Decimal; prixAchat: Prisma.Decimal | null; devise: string } | undefined,
+    auteur?: AuteurModification
+  ): Promise<void> {
+    if (!apres) return;
+    const valeur = (v: Prisma.Decimal | null | undefined) => (v === null || v === undefined ? null : Number(v));
+    const egal = (a: Prisma.Decimal | null, b: Prisma.Decimal | null) => valeur(a) === valeur(b);
+    const lignes: Prisma.HistoriquePrixCreateManyInput[] = [];
+    const commun = { hotelId: avant.hotelId, produitId: avant.id, devise: apres.devise as never, auteurId: auteur?.userId ?? null, auteurNom: auteur?.nom ?? null };
+    if (!egal(avant.prix, apres.prix) || avant.devise !== apres.devise) lignes.push({ ...commun, champ: "PRIX", ancien: avant.prix, nouveau: apres.prix });
+    if (!egal(avant.prixAchat, apres.prixAchat)) lignes.push({ ...commun, champ: "PRIX_ACHAT", ancien: avant.prixAchat, nouveau: apres.prixAchat });
+    if (lignes.length === 0) return;
+    await this.prisma.historiquePrix.createMany({ data: lignes });
+  }
+
+  /** GET /produits/:id/historique-prix — les 100 derniers changements, du plus récent au plus ancien. */
+  async historiquePrix(id: string, hotelId: string) {
+    await this.findOne(id, hotelId);
+    return this.prisma.historiquePrix.findMany({
+      where: { produitId: id, hotelId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: { id: true, champ: true, ancien: true, nouveau: true, devise: true, auteurNom: true, createdAt: true },
+    });
   }
 
   /** PATCH /produits/:id/code-barres — la cafétaria associe le code d'un

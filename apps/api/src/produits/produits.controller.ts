@@ -24,35 +24,44 @@ import { Fonction } from "../common/decorators/fonction.decorator";
 export class ProduitsController {
   constructor(private readonly produitsService: ProduitsService) {}
 
+  // Lecture : aussi le comptable (prix), le magasin (livraisons) et le restaurant (lot 2, 31/12/2026).
   @Get()
-  @Roles(Role.CAFETARIA, Role.PATRON)
+  @Roles(Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT)
   findAll(@Query() query: FindProduitsQueryDto, @CurrentUser() currentUser: UtilisateurAuthentifie) {
     return this.produitsService.findAll(query, currentUser.hotelId);
   }
 
+  /** Historique des prix (vente et achat) : ceux qui fixent les prix. */
+  @Get(":id/historique-prix")
+  @Roles(Role.PATRON, Role.COMPTABLE)
+  historiquePrix(@Param("id") id: string, @CurrentUser() currentUser: UtilisateurAuthentifie) {
+    return this.produitsService.historiquePrix(id, currentUser.hotelId);
+  }
+
   @Get(":id")
-  @Roles(Role.CAFETARIA, Role.PATRON)
+  @Roles(Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT)
   findOne(@Param("id") id: string, @CurrentUser() currentUser: UtilisateurAuthentifie) {
     return this.produitsService.findOne(id, currentUser.hotelId);
   }
 
+  // Créer, modifier, supprimer = fixer les prix : le patron et le comptable (tâche FIXER_PRIX, packages/regles), jamais le magasin ni le vendeur.
   @Post()
-  @Roles(Role.PATRON)
+  @Roles(Role.PATRON, Role.COMPTABLE)
   create(@Body() dto: CreateProduitDto, @CurrentUser() currentUser: UtilisateurAuthentifie) {
     return this.produitsService.create(dto, currentUser.hotelId);
   }
 
   @Patch(":id")
-  @Roles(Role.PATRON)
+  @Roles(Role.PATRON, Role.COMPTABLE)
   update(@Param("id") id: string, @Body() dto: UpdateProduitDto, @CurrentUser() currentUser: UtilisateurAuthentifie) {
-    return this.produitsService.update(id, dto, currentUser.hotelId);
+    return this.produitsService.update(id, dto, currentUser.hotelId, { userId: currentUser.userId, nom: currentUser.nom });
   }
 
   /** Seule écriture ouverte à la cafétaria : associer le code-barres d'un
    * article pendant la vente (scan d'un code inconnu). Le reste de la fiche
    * (prix, nom…) reste réservé au patron. */
   @Patch(":id/code-barres")
-  @Roles(Role.CAFETARIA, Role.PATRON)
+  @Roles(Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER)
   associerCodeBarres(
     @Param("id") id: string,
     @Body() dto: AssocierCodeBarresDto,
@@ -62,7 +71,7 @@ export class ProduitsController {
   }
 
   @Delete(":id")
-  @Roles(Role.PATRON)
+  @Roles(Role.PATRON, Role.COMPTABLE)
   remove(@Param("id") id: string, @CurrentUser() currentUser: UtilisateurAuthentifie) {
     return this.produitsService.remove(id, currentUser.hotelId);
   }

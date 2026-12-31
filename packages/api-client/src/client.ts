@@ -52,6 +52,8 @@ import {
   OrganisationHotel,
   PointDeVente,
   TypePointDeVente,
+  Fournisseur,
+  ChangementPrix,
   VenteCafeteria,
   VentesRecentes,
 } from "@hotel-chicago/types";
@@ -120,6 +122,9 @@ export interface DonneesProduit {
   portionsDisponibles?: number;
   /** ARTICLE : code-barres (fabricant ou EAN-13 interne). */
   codeBarres?: string;
+  /** Conditionnement d'achat (lot 2) : nom du colis et pièces par colis (2 à 1000). */
+  nomColis?: string | null;
+  piecesParColis?: number | null;
 }
 
 /** Champs de apps/api/src/produits/dto/update-produit.dto.ts (stockActuel
@@ -136,6 +141,9 @@ export interface DonneesModificationProduit {
   prixAchat?: number;
   actif?: boolean;
   commandableEnLigne?: boolean;
+  /** Conditionnement d'achat (lot 2) ; piecesParColis null = acheté à la pièce. */
+  nomColis?: string | null;
+  piecesParColis?: number | null;
   description?: string;
   /** PLAT : portions préparées ; null = repasser en illimité. */
   portionsDisponibles?: number | null;
@@ -750,6 +758,25 @@ export class ClientApi {
   /** PATRON : renommer, réordonner, désactiver ou réactiver un point de vente (jamais de suppression). */
   async modifierPointDeVente(id: string, donnees: { nom?: string; actif?: boolean; ordre?: number }): Promise<PointDeVente> {
     return this.requete<PointDeVente>(`/points-de-vente/${id}`, { method: "PATCH", body: JSON.stringify(donnees) });
+  }
+
+  /** Fournisseurs de l'hôtel (patron, comptable, magasin) — lot 2. */
+  async listerFournisseurs(): Promise<Fournisseur[]> {
+    return this.requete<Fournisseur[]>("/fournisseurs");
+  }
+
+  async creerFournisseur(donnees: { nom: string; telephone?: string | null; note?: string | null }): Promise<Fournisseur> {
+    return this.requete<Fournisseur>("/fournisseurs", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  /** Renommer, corriger le téléphone ou la note, désactiver/réactiver (jamais de suppression). */
+  async modifierFournisseur(id: string, donnees: { nom?: string; telephone?: string | null; note?: string | null; actif?: boolean }): Promise<Fournisseur> {
+    return this.requete<Fournisseur>(`/fournisseurs/${id}`, { method: "PATCH", body: JSON.stringify(donnees) });
+  }
+
+  /** Patron et comptable : les 100 derniers changements de prix (vente et achat) d'un produit, du plus récent au plus ancien. */
+  async historiquePrixProduit(produitId: string): Promise<ChangementPrix[]> {
+    return this.requete<ChangementPrix[]>(`/produits/${produitId}/historique-prix`);
   }
 
   /** Suppression du compte du patron et de son hôtel (PATRON) : ce qui reste à faire avant — liste vide = possible maintenant. */

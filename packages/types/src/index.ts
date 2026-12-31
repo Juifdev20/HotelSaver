@@ -63,6 +63,27 @@ export interface PointDeVente {
   nombreEmployes: number;
 }
 
+/** Un fournisseur de l'hôtel (GET /fournisseurs, lot 2). */
+export interface Fournisseur {
+  id: string;
+  nom: string;
+  telephone: string | null;
+  note: string | null;
+  actif: boolean;
+}
+
+/** Un changement de prix d'un produit (GET /produits/:id/historique-prix, lot 2). Montants en texte (Decimal). */
+export interface ChangementPrix {
+  id: string;
+  /** PRIX = prix de vente ; PRIX_ACHAT = prix d'achat à la pièce. */
+  champ: "PRIX" | "PRIX_ACHAT";
+  ancien: string | null;
+  nouveau: string | null;
+  devise: string;
+  auteurNom: string | null;
+  createdAt: string;
+}
+
 /** Réglages d'organisation de l'hôtel (lot 1, 31/12/2026) : modules des grands hôtels. Tous à false = petit hôtel. */
 export interface OrganisationHotel {
   magasinActive: boolean;
@@ -221,6 +242,9 @@ export interface Produit {
   /** ARTICLE : code-barres du fabricant ou EAN-13 interne (préfixe 2) —
    * l'identifiant seul, jamais le prix. null = pas de code. */
   codeBarres?: string | null;
+  /** Conditionnement d'achat (lot 2) : « Casier » de 24 pièces… null/absent = acheté à la pièce. */
+  nomColis?: string | null;
+  piecesParColis?: number | null;
   /** Présents en base (comme Chambre) mais absents jusqu'ici de ce type —
    * ajoutés pour le miroir hors ligne Cafétaria (Phase 6, 26/09/2026), voir
    * apps/mobile/src/stockage/stockageLocalMobile.ts. */

@@ -60,6 +60,8 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     ["/dashboard/occupation", "patron", false], ["/dashboard/ventes-recentes", "patron", false], ["/dashboard/stock-bas", "patron", false],
     ["/sync/pull?depuis=1970-01-01T00:00:00.000Z", "recep", true], ["/sync/pull?depuis=1970-01-01T00:00:00.000Z", "caf", true],
     ["/sync/pull?depuis=1970-01-01T00:00:00.000Z", "patron", true],
+    // Lot 2 (31/12/2026)
+    ["/fournisseurs", "patron", true], ["/points-de-vente", "caf", true],
   ];
 
   describe("une liste ne contient jamais un identifiant de l'autre hôtel", () => {
@@ -96,6 +98,10 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     { nom: "modifier un produit", methode: "patch", chemin: (o) => `/produits/${o.produitId}`, role: "caf", corps: () => ({ prix: 999 }) },
     { nom: "code-barres d'un produit", methode: "patch", chemin: (o) => `/produits/${o.produitId}/code-barres`, role: "caf", corps: () => ({ codeBarres: "9999999999999" }) },
     { nom: "supprimer un produit", methode: "delete", chemin: (o) => `/produits/${o.produitId}`, role: "caf" },
+    { nom: "historique des prix d'un produit", methode: "get", chemin: (o) => `/produits/${o.produitId}/historique-prix`, role: "patron" },
+    { nom: "modifier le prix d'un produit (patron)", methode: "patch", chemin: (o) => `/produits/${o.produitId}`, role: "patron", corps: () => ({ prix: 999 }) },
+    { nom: "modifier un fournisseur", methode: "patch", chemin: (o) => `/fournisseurs/${o.fournisseurId}`, role: "patron", corps: () => ({ nom: "Piraté" }) },
+    { nom: "modifier un point de vente", methode: "patch", chemin: (o) => `/points-de-vente/${o.pointDeVenteId}`, role: "patron", corps: () => ({ actif: false }) },
     { nom: "lire un compte cafétaria", methode: "get", chemin: (o) => `/cafeteria/comptes/${o.compteId}`, role: "caf" },
     { nom: "compte par référence", methode: "get", chemin: (o) => `/cafeteria/comptes/par-reference/${o.compteReference}`, role: "caf" },
     { nom: "ajouter un sous-compte", methode: "post", chemin: (o) => `/cafeteria/comptes/${o.compteId}/sous-comptes`, role: "caf", corps: () => ({ nom: "Intrus" }) },
