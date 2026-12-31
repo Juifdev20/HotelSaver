@@ -22,6 +22,19 @@ enum Role {
   RECEPTIONNISTE
   CAFETARIA
   PATRON
+  /// Grands hôtels (lot 1, 31/12/2026) : rôles séparés. Un hôtel qui ne les a pas confie leurs tâches au patron (`responsableDe`, packages/regles).
+  COMPTABLE
+  CAISSIER
+  MAGASINIER
+  RESTAURANT
+}
+
+/// Nature d'un point de vente (lot 1, 31/12/2026). COMPTOIR = bar/salle qui vend (Salle VIP, Terrasse…) ; RESTAURANT = cuisine qui
+/// prépare les plats ; MAGASIN = stock central qui approvisionne les autres (un seul par hôtel).
+enum TypePointDeVente {
+  COMPTOIR
+  RESTAURANT
+  MAGASIN
 }
 
 enum StatutChambre {
@@ -131,6 +144,11 @@ model Hotel {
   // (produits commandableEnLigne) et POST /public/commande crée des comptes
   // SITE_PUBLIC ; false (défaut) = pas de commande en ligne pour cet hôtel.
   commandeWebActivee         Boolean       @default(false)
+  // Organisation de l'hôtel (lot 1, 31/12/2026) : modules des grands hôtels, activés par le patron. Tous à false = petit hôtel, rien ne change.
+  magasinActive              Boolean       @default(false)
+  caisseCentraleActive       Boolean       @default(false)
+  tablesServeursActive       Boolean       @default(false)
+  locationEspacesActive      Boolean       @default(false)
   emailContact               String?
   telephoneContact           String?
   adresse                    String?
@@ -160,6 +178,7 @@ model Hotel {
   reinitialisationsMotDePasse ReinitialisationMotDePasse[]
 
   utilisateurs         Utilisateur[]
+  pointsDeVente        PointDeVente[]
   chambres             Chambre[]
   clients              Client[]
   reservations         Reservation[]
@@ -513,10 +532,33 @@ model Utilisateur {
   /// interne dérivé du numéro (voir DECISIONS.md). Nullable : les comptes
   /// antérieurs se connectent encore par e-mail jusqu'à l'ajout d'un numéro.
   telephone      String?  @unique
+  /// Point de vente auquel l'employé est affecté (un vendeur = un comptoir, 31/12/2026). Null pour le patron, le comptable, la caisse…
+  pointDeVente   PointDeVente? @relation(fields: [pointDeVenteId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  pointDeVenteId String?
   appareilsPush  AppareilPush[]
   alertesStockCoupees AlerteStockCoupee[]
   sessions       SessionUtilisateur[]
 
+  @@index([hotelId])
+  @@index([pointDeVenteId])
+}
+
+/// Point de vente d'un hôtel (lot 1, 31/12/2026) : comptoir, restaurant ou magasin, nommé par le patron. Chaque hôtel en a au moins un
+/// (« Cafétéria », créé à l'inscription). Jamais supprimé : désactivé, pour garder la trace des ventes et du stock qui s'y rattachent.
+model PointDeVente {
+  id           String           @id @default(uuid())
+  hotel        Hotel            @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId      String
+  nom          String
+  type         TypePointDeVente @default(COMPTOIR)
+  actif        Boolean          @default(true)
+  ordre        Int              @default(0)
+  utilisateurs Utilisateur[]
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  syncVersion  Int              @default(1)
+
+  @@unique([hotelId, nom])
   @@index([hotelId])
 }
 

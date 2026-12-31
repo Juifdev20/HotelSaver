@@ -1,23 +1,28 @@
 import * as React from "react";
 import { useEffect, useState } from "react";
 import type { ClientApi, DonneesModificationUtilisateur, ReinitialisationMotDePasse, Utilisateur } from "@hotel-chicago/api-client";
-import { Role, formaterTelephoneRdc } from "@hotel-chicago/types";
+import { DESCRIPTION_ROLE, LIBELLE_ROLE as LIBELLE_ROLE_PARTAGE, Role, formaterTelephoneRdc, type PointDeVente } from "@hotel-chicago/types";
+import { roleUnique, typePointDeVenteDuRole } from "@hotel-chicago/regles";
 import { Button, ChampTelephone, StatusBadge, saisieDepuisTelephone, telephoneDepuisSaisie } from "@hotel-chicago/ui";
 import { Users } from "lucide-react";
 import { useConfirmation } from "../components/DialogueConfirmation";
 import { PanneauFormulaire } from "../components/PanneauFormulaire";
+import { GestionPointsDeVente } from "../components/GestionPointsDeVente";
 
 export interface EcranUtilisateursProps {
   client: ClientApi;
 }
 
-const ROLES: Role[] = [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.PATRON];
+/** Postes proposés à la création : ceux de tous les hôtels d'abord, puis ceux des grands hôtels (31/12/2026). */
+const ROLES: Role[] = [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.COMPTABLE, Role.CAISSIER, Role.MAGASINIER, Role.RESTAURANT, Role.PATRON];
 
-const LIBELLE_ROLE: Record<Role, string> = {
-  [Role.PATRON]: "Patron",
-  [Role.RECEPTIONNISTE]: "Réceptionniste",
-  [Role.CAFETARIA]: "Cafétaria",
-};
+const LIBELLE_ROLE: Record<Role, string> = { ...LIBELLE_ROLE_PARTAGE, [Role.RECEPTIONNISTE]: "Réceptionniste" };
+
+/** Points de vente actifs qui conviennent à un poste (vendeur : les comptoirs ; cuisine : les restaurants). */
+function pointsPourRole(points: PointDeVente[], role: Role): PointDeVente[] {
+  const type = typePointDeVenteDuRole(role);
+  return type ? points.filter((p) => p.actif && p.type === type) : [];
+}
 
 const LIBELLE_SOURCE: Record<ReinitialisationMotDePasse["source"], string> = {
   PATRON: "Par le patron",
@@ -80,6 +85,8 @@ interface FormulaireCreation {
   email: string;
   motDePasse: string;
   role: Role;
+  /** Comptoir du vendeur ("" = pas encore choisi). */
+  pointDeVenteId: string;
 }
 
 interface FormulaireEdition {
@@ -87,9 +94,10 @@ interface FormulaireEdition {
   telephone: string;
   email: string;
   motDePasse: string;
+  pointDeVenteId: string;
 }
 
-const FORMULAIRE_VIDE: FormulaireCreation = { nom: "", telephone: "", email: "", motDePasse: "", role: Role.CAFETARIA };
+const FORMULAIRE_VIDE: FormulaireCreation = { nom: "", telephone: "", email: "", motDePasse: "", role: Role.CAFETARIA, pointDeVenteId: "" };
 
 /**
  * Création et gestion des comptes du personnel (Phase 15) — PATRON
@@ -110,19 +118,23 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
   // Compte en cours d'édition (Phase 16 : rotation des identifiants quand
   // un employé part — le compte de rôle est unique, on le modifie).
   const [edition, setEdition] = useState<Utilisateur | null>(null);
-  const [formEdition, setFormEdition] = useState<FormulaireEdition>({ nom: "", telephone: "", email: "", motDePasse: "" });
+  const [formEdition, setFormEdition] = useState<FormulaireEdition>({ nom: "", telephone: "", email: "", motDePasse: "", pointDeVenteId: "" });
+  const [points, setPoints] = useState<PointDeVente[]>([]);
   const [erreurEdition, setErreurEdition] = useState<string | null>(null);
   const { demander, dialogue } = useConfirmation();
 
-  /** Rôles déjà dotés d'un compte — un seul compte par rôle par hôtel
-   * (règle API, UtilisateursService.create). */
-  const rolesPris = new Set((utilisateurs ?? []).map((u) => u.role));
+  /** Postes uniques déjà pourvus (le patron seulement depuis le 31/12/2026 : les autres postes peuvent avoir plusieurs personnes). */
+  const rolesPris = new Set((utilisateurs ?? []).map((u) => u.role).filter((r) => roleUnique(r)));
+  const nomPoint = (id: string | null | undefined) => points.find((p) => p.id === id)?.nom ?? null;
+  const pointsCreation = pointsPourRole(points, formulaire.role);
 
   const [versionHistorique, setVersionHistorique] = useState(0);
 
   function charger() {
     setVersionHistorique((v) => v + 1);
     client.listerUtilisateurs().then(setUtilisateurs).catch((e: Error) => setErreur(e.message));
+    // Serveur d'avant les points de vente : liste vide, l'écran reste celui d'avant.
+    client.listerPointsDeVente().then(setPoints).catch(() => setPoints([]));
   }
 
   useEffect(charger, [client]);
@@ -134,6 +146,7 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
       telephone: saisieDepuisTelephone(utilisateur.telephone),
       email: utilisateur.email ?? "",
       motDePasse: "",
+      pointDeVenteId: utilisateur.pointDeVenteId ?? "",
     });
     setErreurEdition(null);
   }
@@ -157,7 +170,8 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
     if (telephone !== edition.telephone) donnees.telephone = telephone;
     if (email !== (edition.email ?? "")) donnees.email = email;
     if (motDePasse) donnees.motDePasse = motDePasse;
-    if (donnees.nom === undefined && donnees.telephone === undefined && donnees.email === undefined && !donnees.motDePasse) {
+    if (formEdition.pointDeVenteId && formEdition.pointDeVenteId !== (edition.pointDeVenteId ?? "")) donnees.pointDeVenteId = formEdition.pointDeVenteId;
+    if (donnees.nom === undefined && donnees.telephone === undefined && donnees.email === undefined && !donnees.motDePasse && donnees.pointDeVenteId === undefined) {
       setEdition(null);
       return;
     }
@@ -180,6 +194,10 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
       setErreurFormulaire("Nom, numéro de téléphone valide et mot de passe (8 caractères minimum) sont obligatoires.");
       return;
     }
+    if (formulaire.role === Role.CAFETARIA && pointsCreation.length > 1 && !formulaire.pointDeVenteId) {
+      setErreurFormulaire("Choisissez le comptoir où travaillera ce vendeur.");
+      return;
+    }
     setEnEnvoi(true);
     setErreurFormulaire(null);
     try {
@@ -189,6 +207,8 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
         email: formulaire.email.trim() || undefined,
         motDePasse: formulaire.motDePasse,
         role: formulaire.role,
+        // Un seul point possible : le serveur le choisit lui-même.
+        pointDeVenteId: pointsCreation.length > 1 && formulaire.pointDeVenteId ? formulaire.pointDeVenteId : undefined,
       });
       setFormulaire(FORMULAIRE_VIDE);
       setFormulaireOuvert(false);
@@ -319,7 +339,7 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
                   className="puce"
                   aria-pressed={formulaire.role === r}
                   disabled={pris}
-                  onClick={() => setFormulaire((f) => ({ ...f, role: r }))}
+                  onClick={() => setFormulaire((f) => ({ ...f, role: r, pointDeVenteId: "" }))}
                 >
                   {LIBELLE_ROLE[r]}
                   {pris ? " · déjà créé" : ""}
@@ -327,11 +347,28 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
               );
             })}
           </div>
-          {ROLES.every((r) => rolesPris.has(r)) && (
-            <p className="hc-text-caption texte-discret">
-              Un seul compte par rôle est autorisé. Modifiez un compte existant pour le transmettre à un nouvel
-              employé.
-            </p>
+          <p className="hc-text-caption texte-discret">{DESCRIPTION_ROLE[formulaire.role]}</p>
+          {pointsCreation.length > 1 && (
+            <div className="champ" style={{ marginTop: "var(--hc-space-2)" }}>
+              <label className="hc-text-label" htmlFor="champ-point-utilisateur">
+                {formulaire.role === Role.RESTAURANT ? "Restaurant" : "Comptoir"}
+              </label>
+              <select
+                id="champ-point-utilisateur"
+                value={formulaire.pointDeVenteId}
+                onChange={(e) => setFormulaire((f) => ({ ...f, pointDeVenteId: e.target.value }))}
+              >
+                <option value="">— Choisir —</option>
+                {pointsCreation.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.nom}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {pointsCreation.length === 1 && (
+            <p className="hc-text-caption texte-discret">Point de vente : {pointsCreation[0].nom}</p>
           )}
         </PanneauFormulaire>
       )}
@@ -339,7 +376,7 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
       {edition && (
         <PanneauFormulaire
           titre={`Modifier — ${LIBELLE_ROLE[edition.role]}`}
-          sousTitre="Changez le nom, le numéro ou le mot de passe pour transmettre le compte à un nouvel employé."
+          sousTitre="Changez le nom, le numéro, le mot de passe ou le point de vente de ce compte."
           onFermer={() => !enEnvoi && setEdition(null)}
           erreur={erreurEdition}
           actions={
@@ -397,9 +434,30 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
                 placeholder="Laisser vide pour ne pas changer"
               />
             </div>
+            {pointsPourRole(points, edition.role).length > 1 && (
+              <div className="champ">
+                <label className="hc-text-label" htmlFor="edit-point-utilisateur">
+                  {edition.role === Role.RESTAURANT ? "Restaurant" : "Comptoir"}
+                </label>
+                <select
+                  id="edit-point-utilisateur"
+                  value={formEdition.pointDeVenteId}
+                  onChange={(e) => setFormEdition((f) => ({ ...f, pointDeVenteId: e.target.value }))}
+                >
+                  {!formEdition.pointDeVenteId && <option value="">— Choisir —</option>}
+                  {pointsPourRole(points, edition.role).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nom}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         </PanneauFormulaire>
       )}
+
+      {points.length > 0 && <GestionPointsDeVente client={client} points={points} onChange={charger} />}
 
       {utilisateurs === null && !erreur && <p className="hc-text-body texte-discret">Chargement…</p>}
 
@@ -419,6 +477,7 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
                 <th>Téléphone</th>
                 <th>Email</th>
                 <th>Rôle</th>
+                {points.length > 1 && <th>Point de vente</th>}
                 <th>Statut</th>
                 <th aria-label="Actions" />
               </tr>
@@ -430,6 +489,7 @@ export function EcranUtilisateurs({ client }: EcranUtilisateursProps) {
                   <td className="texte-discret">{u.telephone ? formaterTelephoneRdc(u.telephone) : "À compléter"}</td>
                   <td className="texte-discret">{u.email ?? "—"}</td>
                   <td className="texte-discret">{LIBELLE_ROLE[u.role]}</td>
+                  {points.length > 1 && <td className="texte-discret">{nomPoint(u.pointDeVenteId) ?? "—"}</td>}
                   <td>
                     <StatusBadge tone={u.actif ? "success" : "danger"} label={u.actif ? "Actif" : "Désactivé"} />
                   </td>

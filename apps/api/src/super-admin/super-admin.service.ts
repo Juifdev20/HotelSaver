@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { NOM_POINT_DE_VENTE_DEFAUT } from "../points-de-vente/points-de-vente.service";
 import { Prisma, PrismaClient } from "@hotel-chicago/database";
 import { Role } from "@hotel-chicago/types";
 import { PRISMA } from "../prisma/prisma.module";
@@ -86,6 +87,7 @@ export class SuperAdminService {
           telephoneContact: dto.telephoneContact,
           adresse: dto.adresse,
           branding: { create: { palette, logoUrl: dto.logoUrl } },
+          pointsDeVente: { create: [{ nom: NOM_POINT_DE_VENTE_DEFAUT, type: "COMPTOIR" }] },
         },
         include: { branding: true },
       });

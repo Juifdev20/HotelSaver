@@ -18,7 +18,7 @@ describe("ReglagesHotelService", () => {
     expect(prisma.hotel.update).toHaveBeenCalledWith({
       where: { id: "hotel-A" },
       data: { patronPeutOperer: true },
-      select: { patronPeutOperer: true, cuisineActivee: true, commandeWebActivee: true },
+      select: expect.objectContaining({ patronPeutOperer: true, cuisineActivee: true, commandeWebActivee: true, magasinActive: true }),
     });
     expect(prisma.ligneCommande.updateMany).not.toHaveBeenCalled();
   });
@@ -32,7 +32,7 @@ describe("ReglagesHotelService", () => {
     expect(prisma.hotel.update).toHaveBeenCalledWith({
       where: { id: "hotel-A" },
       data: { cuisineActivee: true },
-      select: { patronPeutOperer: true, cuisineActivee: true, commandeWebActivee: true },
+      select: expect.objectContaining({ patronPeutOperer: true, cuisineActivee: true, commandeWebActivee: true, magasinActive: true }),
     });
   });
 
@@ -46,5 +46,17 @@ describe("ReglagesHotelService", () => {
       where: { hotelId: "hotel-A", statut: { in: ["EN_ATTENTE", "EN_PREPARATION", "PRET"] } },
       data: { statut: "SERVI" },
     });
+  });
+
+  it("activer le magasin crée le magasin central (une seule fois, par le service des points de vente)", async () => {
+    const prisma = prismaFactice();
+    const pointsDeVente = { assurerMagasin: jest.fn().mockResolvedValue(undefined) };
+    const service = new ReglagesHotelService(prisma, pointsDeVente as any);
+
+    await service.modifier("hotel-A", { magasinActive: true });
+    expect(pointsDeVente.assurerMagasin).toHaveBeenCalledWith("hotel-A");
+
+    await service.modifier("hotel-A", { caisseCentraleActive: true });
+    expect(pointsDeVente.assurerMagasin).toHaveBeenCalledTimes(1);
   });
 });

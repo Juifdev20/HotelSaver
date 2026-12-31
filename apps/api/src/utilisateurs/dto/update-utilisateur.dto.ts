@@ -28,4 +28,10 @@ export class UpdateUtilisateurDto {
   @IsOptional()
   @IsBoolean()
   actif?: boolean;
+
+  /** Point de vente où travaille le compte (vendeur : son comptoir ; cuisine : son restaurant). Ignoré pour les autres postes.
+   * `null` en modification : refusé pour un vendeur (il doit rester affecté). */
+  @IsOptional()
+  @IsString({ message: "Le point de vente est invalide." })
+  pointDeVenteId?: string | null;
 }

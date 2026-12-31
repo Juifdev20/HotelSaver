@@ -78,7 +78,9 @@ describe("Matrice de permissions (RolesGuard / SupabaseAuthGuard)", () => {
   };
 
   const prismaMock = {
+    pointDeVente: { findFirst: jest.fn().mockResolvedValue(null) },
     utilisateur: {
+      groupBy: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn(({ where: { supabaseAuthId } }: { where: { supabaseAuthId: string } }) =>
         Promise.resolve(utilisateurs[supabaseAuthId] ?? null)
       ),

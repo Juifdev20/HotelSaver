@@ -9,7 +9,9 @@ import {
   Role,
   ProfilConnecte,
   VentesRecentes,
+  estRoleHistorique,
 } from "@hotel-chicago/types";
+import { EspaceEnPreparation } from "./EspaceEnPreparation";
 import { DashboardStat, Donut, formatMontant } from "@hotel-chicago/ui";
 import {
   Banknote,
@@ -114,7 +116,13 @@ const SLOGAN_PAR_DEFAUT = "Gestion simple. Séjour exceptionnel.";
 const REPARTITION_LIMITE_INITIALE = 6;
 const REPARTITION_LIMITE_ETENDUE = 20;
 
-export function EcranTableauDeBord({ client, utilisateur, onNaviguer }: EcranTableauDeBordProps) {
+/** Accueil : le tableau de bord des postes d'origine ; les postes des grands hôtels (31/12/2026) voient leur espace en préparation. */
+export function EcranTableauDeBord(props: EcranTableauDeBordProps) {
+  if (!estRoleHistorique(props.utilisateur.role)) return <EspaceEnPreparation utilisateur={props.utilisateur} />;
+  return <TableauDeBordHistorique {...props} />;
+}
+
+function TableauDeBordHistorique({ client, utilisateur, onNaviguer }: EcranTableauDeBordProps) {
   // Ce que la formule de l'hôtel n'ouvre pas n'est ni montré ni demandé au serveur (sinon : erreurs inutiles).
   const receptionOuverte = fonctionOuverte(utilisateur, "RECEPTION");
   const cafeteriaOuverte = fonctionOuverte(utilisateur, "CAFETERIA");

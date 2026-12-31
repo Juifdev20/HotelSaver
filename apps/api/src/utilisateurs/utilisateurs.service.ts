@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, PrismaClient } from "@hotel-chicago/database";
-import { Role, UtilisateurAuthentifie } from "@hotel-chicago/types";
+import { LIBELLE_ROLE, LIBELLE_TYPE_POINT_DE_VENTE, Role, UtilisateurAuthentifie } from "@hotel-chicago/types";
+import { roleUnique, typePointDeVenteDuRole } from "@hotel-chicago/regles";
 import { PRISMA } from "../prisma/prisma.module";
 import { SupabaseAdminService } from "../common/supabase-admin/supabase-admin.service";
 import {
@@ -25,11 +26,10 @@ const SELECTION = {
   telephone: true,
   role: true,
   actif: true,
+  pointDeVenteId: true,
   createdAt: true,
 } satisfies Prisma.UtilisateurSelect;
 
-/** Libellé métier d'un rôle, utilisé dans le message « un seul compte par
- * rôle » (règle validée avec le patron, Phase 16). */
 /** 409 lisible pour une contrainte d'unicité Prisma (numéro ou e-mail déjà pris). */
 function conflitUnicite(error: Prisma.PrismaClientKnownRequestError): ConflictException {
   const cible = String((error.meta as { target?: unknown } | undefined)?.target ?? "");
@@ -40,11 +40,6 @@ function conflitUnicite(error: Prisma.PrismaClientKnownRequestError): ConflictEx
   );
 }
 
-const LIBELLE_ROLE: Record<Role, string> = {
-  [Role.PATRON]: "Patron",
-  [Role.RECEPTIONNISTE]: "Réception",
-  [Role.CAFETARIA]: "Cafétaria",
-};
 
 @Injectable()
 export class UtilisateursService {
@@ -70,22 +65,22 @@ export class UtilisateursService {
    * même principe que creer-utilisateur.js et PublicService.inscrireHotel :
    * jamais de compte Supabase orphelin.
    *
-   * Un hôtel n'a qu'UN compte par rôle (règle validée avec le patron,
-   * Phase 16 : un compte de rôle partagé, dont on fait tourner les
-   * identifiants via update quand l'employé change). Le contrôle est posé
-   * AVANT l'appel Supabase pour ne pas créer de compte orphelin, compté
-   * sans filtre `actif` — un compte désactivé se réactive/modifie, il ne
-   * se remplace pas.
+   * Plusieurs comptes par poste (31/12/2026, grands hôtels : un vendeur par comptoir, chacun son compte, donc la trace de CHAQUE
+   * personne). Seul le PATRON reste unique (`roleUnique`) : contrôle posé AVANT l'appel Supabase pour ne pas créer de compte orphelin,
+   * compté sans filtre `actif` (un compte désactivé se réactive, il ne se remplace pas). Un vendeur est affecté à un comptoir actif
+   * (choisi d'office s'il n'y en a qu'un : les petits hôtels ne voient aucune question de plus).
    */
   async create(dto: CreateUtilisateurDto, hotelId: string) {
-    const existant = await this.prisma.utilisateur.count({ where: { hotelId, role: dto.role } });
-    if (existant > 0) {
-      throw new ConflictException(
-        `Cet hôtel a déjà un compte ${LIBELLE_ROLE[dto.role]}. ` +
-          `Un seul compte par rôle est autorisé — modifiez le compte existant ` +
-          `(nom, numéro ou mot de passe) pour le transmettre à un nouvel employé.`
-      );
+    if (roleUnique(dto.role)) {
+      const existant = await this.prisma.utilisateur.count({ where: { hotelId, role: dto.role } });
+      if (existant > 0) {
+        throw new ConflictException(
+          `Cet hôtel a déjà un compte ${LIBELLE_ROLE[dto.role]}. Il n'y a qu'un compte ${LIBELLE_ROLE[dto.role]} par hôtel — ` +
+            `modifiez le compte existant (nom, numéro ou mot de passe).`
+        );
+      }
     }
+    const pointDeVenteId = await this.pointDeVentePour(hotelId, dto.role, dto.pointDeVenteId);
 
     // Connexion par numéro (15/10/2026) : numéro obligatoire, e-mail optionnel.
     const telephone = telephoneObligatoire(dto.telephone);
@@ -96,7 +91,7 @@ export class UtilisateursService {
 
     try {
       return await this.prisma.utilisateur.create({
-        data: { nom: dto.nom, telephone, email, role: dto.role, actif: true, supabaseAuthId: compteAuth.id, hotelId },
+        data: { nom: dto.nom, telephone, email, role: dto.role, actif: true, supabaseAuthId: compteAuth.id, hotelId, pointDeVenteId },
         select: SELECTION,
       });
     } catch (error) {
@@ -104,6 +99,35 @@ export class UtilisateursService {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw conflitUnicite(error);
       throw error;
     }
+  }
+
+  /**
+   * Point de vente d'un compte. Rôles qui ne travaillent pas à un point de vente (patron, comptable, caisse, magasin, réception) : toujours
+   * null. Vendeur : un comptoir ACTIF de l'hôtel — celui demandé, ou le seul qui existe. Cuisine : un restaurant actif, ou aucun tant que
+   * l'hôtel n'en a pas créé. `exige` (modification) : la demande doit être explicite et valide.
+   */
+  private async pointDeVentePour(hotelId: string, role: Role, demande: string | null | undefined, exige = false): Promise<string | null> {
+    const type = typePointDeVenteDuRole(role);
+    if (!type) {
+      if (exige && demande) throw new BadRequestException(`Un compte ${LIBELLE_ROLE[role]} n'est pas affecté à un point de vente.`);
+      return null;
+    }
+    const points = await this.prisma.pointDeVente.findMany({ where: { hotelId, type, actif: true }, select: { id: true } });
+    const nomType = LIBELLE_TYPE_POINT_DE_VENTE[type].toLowerCase();
+    if (demande) {
+      if (!points.some((p) => p.id === demande)) throw new BadRequestException(`Ce point de vente n'est pas un ${nomType} actif de votre hôtel.`);
+      return demande;
+    }
+    if (exige) {
+      if (type === "COMPTOIR") throw new BadRequestException("Un vendeur doit rester affecté à un comptoir.");
+      return null;
+    }
+    if (points.length === 1) return points[0].id;
+    if (points.length === 0) {
+      if (type === "RESTAURANT") return null;
+      throw new BadRequestException("Votre hôtel n'a aucun comptoir actif : créez-en un (Utilisateurs → Points de vente) avant d'ajouter un vendeur.");
+    }
+    throw new BadRequestException(`Choisissez le ${nomType} où travaillera ce compte.`);
   }
 
   /** Historique des mots de passe réinitialisés de l'hôtel (les 100 dernières), pour le patron. Jamais le mot de passe. */
@@ -129,7 +153,8 @@ export class UtilisateursService {
       dto.nom === undefined &&
       dto.telephone === undefined &&
       dto.email === undefined &&
-      dto.motDePasse === undefined
+      dto.motDePasse === undefined &&
+      dto.pointDeVenteId === undefined
     ) {
       throw new BadRequestException("Aucun champ à modifier.");
     }
@@ -158,6 +183,10 @@ export class UtilisateursService {
       if (telephone && telephone !== utilisateur.telephone) await verifierTelephoneLibre(this.prisma, telephone, id);
     }
 
+    // Changement de point de vente : seulement pour un poste qui travaille à un point de vente, et vers un point actif de CET hôtel.
+    const pointDeVenteId =
+      dto.pointDeVenteId !== undefined ? await this.pointDeVentePour(utilisateur.hotelId, utilisateur.role as unknown as Role, dto.pointDeVenteId, true) : undefined;
+
     if (identifiantsChangent || dto.motDePasse !== undefined) {
       await this.supabaseAdmin.mettreAJourCompte(utilisateur.supabaseAuthId, {
         email: identifiantsChangent ? emailDuCompte(telephone, email) : undefined,
@@ -172,6 +201,7 @@ export class UtilisateursService {
           ...(dto.nom !== undefined && { nom: dto.nom }),
           ...(identifiantsChangent && { telephone, email }),
           ...(dto.actif !== undefined && { actif: dto.actif }),
+          ...(pointDeVenteId !== undefined && { pointDeVenteId }),
         },
         select: SELECTION,
       });

@@ -17,4 +17,21 @@ export class ModifierReglagesDto {
   @IsBoolean({ message: "commandeWebActivee doit être vrai ou faux." })
   @IsOptional()
   commandeWebActivee?: boolean;
+
+  /** Organisation de l'hôtel (31/12/2026) : modules des grands hôtels. Activer le magasin crée le « Magasin central ». */
+  @IsBoolean({ message: "magasinActive doit être vrai ou faux." })
+  @IsOptional()
+  magasinActive?: boolean;
+
+  @IsBoolean({ message: "caisseCentraleActive doit être vrai ou faux." })
+  @IsOptional()
+  caisseCentraleActive?: boolean;
+
+  @IsBoolean({ message: "tablesServeursActive doit être vrai ou faux." })
+  @IsOptional()
+  tablesServeursActive?: boolean;
+
+  @IsBoolean({ message: "locationEspacesActive doit être vrai ou faux." })
+  @IsOptional()
+  locationEspacesActive?: boolean;
 }

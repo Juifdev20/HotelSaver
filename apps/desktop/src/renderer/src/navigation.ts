@@ -50,7 +50,8 @@ const CAFETARIA = [Role.CAFETARIA, Role.PATRON];
 export const SECTIONS: SectionNavigation[] = [
   {
     titre: null,
-    entrees: [{ id: "tableau-de-bord", libelle: "Tableau de bord", libelleCourt: "Accueil", roles: TOUS, disponible: true }],
+    // Tous les postes, y compris ceux des grands hôtels (31/12/2026) : leur accueil annonce l'espace qui arrive.
+    entrees: [{ id: "tableau-de-bord", libelle: "Tableau de bord", libelleCourt: "Accueil", roles: Object.values(Role), disponible: true }],
   },
   {
     titre: "Réception",

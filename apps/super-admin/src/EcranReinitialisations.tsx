@@ -15,7 +15,7 @@ const LIBELLE_SOURCE: Record<ReinitialisationMotDePasseAdmin["source"], string> 
   SUPER_ADMIN: "Par le support HotelSaver",
   LIEN_EMAIL: "Par la personne, lien reçu par e-mail",
 };
-const LIBELLE_ROLE: Record<string, string> = { PATRON: "Patron", RECEPTIONNISTE: "Réceptionniste", CAFETARIA: "Cafétaria" };
+const LIBELLE_ROLE: Record<string, string> = { PATRON: "Patron", RECEPTIONNISTE: "Réceptionniste", CAFETARIA: "Cafétaria", COMPTABLE: "Comptable", CAISSIER: "Caisse", MAGASINIER: "Magasin", RESTAURANT: "Restaurant" };
 const formatDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short", timeZone: "Africa/Lubumbashi" });
 
 /**

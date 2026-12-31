@@ -18,6 +18,9 @@ export const DESCRIPTION_FONCTION: Record<CodeFonction, string> = {
   SITE_PUBLIC: "Le site de l'hôtel",
   DOMAINE_PERSONNALISE: "Le nom de site personnalisé",
   ACOMPTE_EN_LIGNE: "Le paiement de l'acompte en ligne",
+  MAGASIN: "Le magasin central (stock, fournisseurs, approvisionnement)",
+  CAISSE_CENTRALE: "La caisse centrale (versements, bons d'entrée et de sortie)",
+  COMPTABILITE: "La comptabilité (contrôle des journées, dépenses, rapports)",
 };
 
 /** Le serveur a refusé : la formule de l'hôtel n'ouvre pas cette fonction (403, code FONCTION_NON_INCLUSE). */

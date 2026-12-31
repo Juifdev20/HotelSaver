@@ -12,12 +12,15 @@ import {
   Role,
   ProfilConnecte,
   VentesRecentes,
+  estRoleHistorique,
 } from "@hotel-chicago/types";
 import {
   Banknote,
   BedDouble,
   Building2,
+  Calculator,
   Calendar,
+  ChefHat,
   ChevronRight,
   Clock,
   Coffee,
@@ -29,6 +32,7 @@ import {
   ReceiptText,
   UtensilsCrossed,
   Wallet,
+  Warehouse,
 } from "lucide-react-native";
 import { couleurs, espacements, rayons } from "../tokens";
 import { formatMontant } from "../formatMontant";
@@ -36,6 +40,7 @@ import { Donut } from "../composants/Donut";
 import { EnteteMobile } from "../composants/EnteteMobile";
 import { AvatarUtilisateur } from "../composants/AvatarUtilisateur";
 import { LIBELLE_ROLE } from "../navigation";
+import { EspaceEnPreparation } from "./EspaceEnPreparation";
 import { useNotifications } from "../notifications/ContexteNotifications";
 import { useDonnee } from "../hooks/useDonnee";
 import { useRemboursementsAFaire } from "../hooks/useRemboursementsAFaire";
@@ -96,6 +101,10 @@ const ICONE_ROLE: Record<Role, typeof Crown> = {
   [Role.PATRON]: Crown,
   [Role.RECEPTIONNISTE]: ConciergeBell,
   [Role.CAFETARIA]: UtensilsCrossed,
+  [Role.COMPTABLE]: Calculator,
+  [Role.CAISSIER]: Wallet,
+  [Role.MAGASINIER]: Warehouse,
+  [Role.RESTAURANT]: ChefHat,
 };
 
 /** « Bonjour, {nom} » + puce du rôle + nom de l'hôtel connecté — jamais en
@@ -124,7 +133,13 @@ function CarteAccueil({ utilisateur }: { utilisateur: ProfilConnecte }) {
   );
 }
 
-export function EcranTableauDeBord({ client, utilisateur, onAllerAuxChambres }: EcranTableauDeBordProps) {
+/** Accueil : le tableau de bord des postes d'origine ; les postes des grands hôtels (31/12/2026) voient leur espace en préparation. */
+export function EcranTableauDeBord(props: EcranTableauDeBordProps) {
+  if (!estRoleHistorique(props.utilisateur.role)) return <EspaceEnPreparation utilisateur={props.utilisateur} />;
+  return <TableauDeBordHistorique {...props} />;
+}
+
+function TableauDeBordHistorique({ client, utilisateur, onAllerAuxChambres }: EcranTableauDeBordProps) {
   // Ce que la formule de l'hôtel n'ouvre pas n'est ni affiché ni demandé au serveur (il répondrait 403 FONCTION_NON_INCLUSE).
   const receptionOuverte = fonctionOuverte(utilisateur.fonctions, "RECEPTION");
   const cafeteriaOuverte = fonctionOuverte(utilisateur.fonctions, "CAFETERIA");

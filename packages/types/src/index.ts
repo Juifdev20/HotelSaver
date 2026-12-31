@@ -7,6 +7,68 @@ export enum Role {
   RECEPTIONNISTE = "RECEPTIONNISTE",
   CAFETARIA = "CAFETARIA",
   PATRON = "PATRON",
+  /** Grands hôtels (lot 1, 31/12/2026). Un hôtel qui n'a pas ces postes confie leurs tâches au patron (`responsableDe`, packages/regles). */
+  COMPTABLE = "COMPTABLE",
+  CAISSIER = "CAISSIER",
+  MAGASINIER = "MAGASINIER",
+  RESTAURANT = "RESTAURANT",
+}
+
+/** Rôles d'origine, dont les écrans existent depuis le début. Les autres n'ont pour l'instant qu'un accueil « espace en préparation ». */
+export const ROLES_HISTORIQUES: readonly Role[] = [Role.PATRON, Role.RECEPTIONNISTE, Role.CAFETARIA];
+
+export function estRoleHistorique(role: Role): boolean {
+  return ROLES_HISTORIQUES.includes(role);
+}
+
+/** Libellé d'un rôle, le même partout (écran Utilisateurs, profil, messages du serveur). */
+export const LIBELLE_ROLE: Record<Role, string> = {
+  [Role.PATRON]: "Patron",
+  [Role.RECEPTIONNISTE]: "Réception",
+  [Role.CAFETARIA]: "Cafétaria / Comptoir",
+  [Role.COMPTABLE]: "Comptable",
+  [Role.CAISSIER]: "Caisse",
+  [Role.MAGASINIER]: "Magasin",
+  [Role.RESTAURANT]: "Restaurant / Cuisine",
+};
+
+/** Ce que fait chaque rôle, en une phrase simple (écran de création d'un compte). */
+export const DESCRIPTION_ROLE: Record<Role, string> = {
+  [Role.PATRON]: "Voit tout, règle l'hôtel et approuve.",
+  [Role.RECEPTIONNISTE]: "Chambres, séjours, clients et encaissement des séjours.",
+  [Role.CAFETARIA]: "Vend au comptoir auquel il est affecté.",
+  [Role.COMPTABLE]: "Fixe les prix, contrôle les journées et valide les dépenses.",
+  [Role.CAISSIER]: "Reçoit les versements des services et paie les dépenses validées.",
+  [Role.MAGASINIER]: "Reçoit les livraisons et approvisionne les comptoirs.",
+  [Role.RESTAURANT]: "Reçoit les commandes de plats et les prépare.",
+};
+
+/** Doit rester synchronisé avec l'enum `TypePointDeVente` de schema.prisma. */
+export type TypePointDeVente = "COMPTOIR" | "RESTAURANT" | "MAGASIN";
+
+export const LIBELLE_TYPE_POINT_DE_VENTE: Record<TypePointDeVente, string> = {
+  COMPTOIR: "Comptoir",
+  RESTAURANT: "Restaurant",
+  MAGASIN: "Magasin",
+};
+
+/** Un point de vente de l'hôtel (GET /points-de-vente). */
+export interface PointDeVente {
+  id: string;
+  nom: string;
+  type: TypePointDeVente;
+  actif: boolean;
+  ordre: number;
+  /** Nombre de comptes actifs affectés à ce point de vente. */
+  nombreEmployes: number;
+}
+
+/** Réglages d'organisation de l'hôtel (lot 1, 31/12/2026) : modules des grands hôtels. Tous à false = petit hôtel. */
+export interface OrganisationHotel {
+  magasinActive: boolean;
+  caisseCentraleActive: boolean;
+  tablesServeursActive: boolean;
+  locationEspacesActive: boolean;
 }
 
 /** Doit rester synchronisé avec l'enum `Devise` de packages/database/prisma/schema.prisma */
@@ -43,6 +105,13 @@ export interface UtilisateurAuthentifie {
   /** Fonctions ouvertes à l'hôtel (RECEPTION, CAFETERIA, SITE_PUBLIC, DOMAINE_PERSONNALISE, ACOMPTE_EN_LIGNE) selon sa formule : les
    * applications masquent les écrans des autres, le serveur les refuse de toute façon (403 FONCTION_NON_INCLUSE). Absent = tout (anciens profils). */
   fonctions?: string[];
+  /** Point de vente auquel l'employé est affecté (un vendeur = un comptoir). Null/absent = aucun (patron, comptable, caisse…). */
+  pointDeVenteId?: string | null;
+  pointDeVenteNom?: string | null;
+  /** Organisation de l'hôtel (modules des grands hôtels). Absent = ancien serveur : tout à false. */
+  organisation?: OrganisationHotel;
+  /** Rôles qui ont au moins un compte actif dans l'hôtel : décide qui remplace un poste absent (`responsableDe`). */
+  rolesPresents?: Role[];
 }
 
 /**
@@ -968,6 +1037,11 @@ export const GUIDES_PAR_ROLE: Record<Role, TypeGuide[]> = {
   [Role.PATRON]: ["COMPLET", "PATRON", "RECEPTION", "CAFETERIA"],
   [Role.RECEPTIONNISTE]: ["RECEPTION"],
   [Role.CAFETARIA]: ["CAFETERIA"],
+  // Nouveaux rôles (31/12/2026) : leur guide viendra avec leurs écrans (le guide complet décrit aussi le travail du patron).
+  [Role.COMPTABLE]: [],
+  [Role.CAISSIER]: [],
+  [Role.MAGASINIER]: [],
+  [Role.RESTAURANT]: [],
 };
 
 export const LIBELLE_GUIDE: Record<TypeGuide, string> = {
@@ -1438,7 +1512,7 @@ export interface TraiterRemboursement {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Administration des formules par le super-admin
 
-export type CodeFonction = "RECEPTION" | "CAFETERIA" | "SITE_PUBLIC" | "DOMAINE_PERSONNALISE" | "ACOMPTE_EN_LIGNE";
+export type CodeFonction = "RECEPTION" | "CAFETERIA" | "SITE_PUBLIC" | "DOMAINE_PERSONNALISE" | "ACOMPTE_EN_LIGNE" | "MAGASIN" | "CAISSE_CENTRALE" | "COMPTABILITE";
 
 /** Une formule telle que le super-admin la gère. */
 export interface FormuleAdminVue {

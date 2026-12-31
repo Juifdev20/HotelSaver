@@ -18,3 +18,4 @@ export * from "./mise-a-jour";
 export * from "./cible-encaissement";
 export * from "./anti-double-scan";
 export * from "./acomptes-encaisses";
+export * from "./organisation";

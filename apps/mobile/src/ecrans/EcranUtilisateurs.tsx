@@ -2,7 +2,8 @@ import * as React from "react";
 import { useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import type { ClientApi, DonneesModificationUtilisateur, ReinitialisationMotDePasse, Utilisateur } from "@hotel-chicago/api-client";
-import { Role, formaterSaisieRdc, formaterTelephoneRdc } from "@hotel-chicago/types";
+import { DESCRIPTION_ROLE, Role, formaterSaisieRdc, formaterTelephoneRdc, type PointDeVente } from "@hotel-chicago/types";
+import { roleUnique, typePointDeVenteDuRole } from "@hotel-chicago/regles";
 import { UserRound } from "lucide-react-native";
 import { BoutonAjouterFlottant } from "../composants/BoutonAjouterFlottant";
 import { couleurs, espacements, rayons } from "../tokens";
@@ -14,13 +15,21 @@ import { useDonnee } from "../hooks/useDonnee";
 import { confirmerAction } from "../confirmer";
 import { messageErreur } from "../messagesErreur";
 import { ChampTelephone, telephoneDepuisSaisie } from "../composants/ChampTelephone";
+import { GestionPointsDeVente } from "../composants/GestionPointsDeVente";
 
 export interface EcranUtilisateursProps {
   client: ClientApi;
   onRetour: () => void;
 }
 
-const ROLES: Role[] = [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.PATRON];
+/** Postes proposés à la création : ceux de tous les hôtels d'abord, puis ceux des grands hôtels (31/12/2026). */
+const ROLES: Role[] = [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.COMPTABLE, Role.CAISSIER, Role.MAGASINIER, Role.RESTAURANT, Role.PATRON];
+
+/** Points de vente actifs qui conviennent à un poste (vendeur : les comptoirs ; cuisine : les restaurants). */
+function pointsPourRole(points: PointDeVente[], role: Role): PointDeVente[] {
+  const type = typePointDeVenteDuRole(role);
+  return type ? points.filter((p) => p.actif && p.type === type) : [];
+}
 
 const LIBELLE_SOURCE: Record<ReinitialisationMotDePasse["source"], string> = {
   PATRON: "Par le patron",
@@ -62,6 +71,8 @@ interface FormulaireCreation {
   email: string;
   motDePasse: string;
   role: Role;
+  /** Comptoir du vendeur ("" = pas encore choisi). */
+  pointDeVenteId: string;
 }
 
 interface FormulaireEdition {
@@ -69,9 +80,10 @@ interface FormulaireEdition {
   telephone: string;
   email: string;
   motDePasse: string;
+  pointDeVenteId: string;
 }
 
-const FORMULAIRE_VIDE: FormulaireCreation = { nom: "", telephone: "", email: "", motDePasse: "", role: Role.CAFETARIA };
+const FORMULAIRE_VIDE: FormulaireCreation = { nom: "", telephone: "", email: "", motDePasse: "", role: Role.CAFETARIA, pointDeVenteId: "" };
 
 /**
  * Création et gestion des comptes du personnel (Phase 15) — PATRON
@@ -83,6 +95,14 @@ const FORMULAIRE_VIDE: FormulaireCreation = { nom: "", telephone: "", email: "",
  */
 export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) {
   const { donnee: utilisateurs, erreur, enCours, recharger } = useDonnee(() => client.listerUtilisateurs(), client);
+  // Serveur d'avant les points de vente : liste vide, l'écran reste celui d'avant.
+  const { donnee: pointsLus, recharger: rechargerPoints } = useDonnee(() => client.listerPointsDeVente().catch(() => [] as PointDeVente[]), client);
+  const points = pointsLus ?? [];
+  const nomPoint = (id: string | null | undefined) => points.find((p) => p.id === id)?.nom ?? null;
+  const toutRecharger = () => {
+    recharger();
+    rechargerPoints();
+  };
 
   const [modaleOuverte, setModaleOuverte] = useState(false);
   const [formulaire, setFormulaire] = useState<FormulaireCreation>(FORMULAIRE_VIDE);
@@ -92,14 +112,14 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
   // Compte en cours d'édition (Phase 16 : rotation des identifiants quand
   // un employé part — le compte de rôle est unique, on le modifie).
   const [edition, setEdition] = useState<Utilisateur | null>(null);
-  const [formEdition, setFormEdition] = useState<FormulaireEdition>({ nom: "", telephone: "", email: "", motDePasse: "" });
+  const [formEdition, setFormEdition] = useState<FormulaireEdition>({ nom: "", telephone: "", email: "", motDePasse: "", pointDeVenteId: "" });
   const [erreurEdition, setErreurEdition] = useState<string | null>(null);
   // Erreur d'un changement d'état (désactiver / réactiver) : affichée en haut de la liste, jamais derrière une modale (retour U7).
   const [erreurListe, setErreurListe] = useState<string | null>(null);
 
-  /** Rôles déjà dotés d'un compte — un seul compte par rôle par hôtel
-   * (règle API, UtilisateursService.create). */
-  const rolesPris = new Set((utilisateurs ?? []).map((u) => u.role));
+  /** Postes uniques déjà pourvus (le patron seulement depuis le 31/12/2026 : les autres postes peuvent avoir plusieurs personnes). */
+  const rolesPris = new Set((utilisateurs ?? []).map((u) => u.role).filter((r) => roleUnique(r)));
+  const pointsCreation = pointsPourRole(points, formulaire.role);
 
   function ouvrirCreation() {
     setFormulaire(FORMULAIRE_VIDE);
@@ -114,6 +134,7 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
       telephone: utilisateur.telephone ? formaterSaisieRdc(utilisateur.telephone.slice("+243".length)) : "",
       email: utilisateur.email ?? "",
       motDePasse: "",
+      pointDeVenteId: utilisateur.pointDeVenteId ?? "",
     });
     setErreurEdition(null);
   }
@@ -122,6 +143,10 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
     const telephone = telephoneDepuisSaisie(formulaire.telephone);
     if (!formulaire.nom.trim() || !telephone || formulaire.motDePasse.length < 8) {
       setErreurFormulaire("Nom, numéro de téléphone valide et mot de passe (8 caractères minimum) sont obligatoires.");
+      return;
+    }
+    if (formulaire.role === Role.CAFETARIA && pointsCreation.length > 1 && !formulaire.pointDeVenteId) {
+      setErreurFormulaire("Choisissez le comptoir où travaillera ce vendeur.");
       return;
     }
     setEnEnvoi(true);
@@ -133,9 +158,11 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
         email: formulaire.email.trim() || undefined,
         motDePasse: formulaire.motDePasse,
         role: formulaire.role,
+        // Un seul point possible : le serveur le choisit lui-même.
+        pointDeVenteId: pointsCreation.length > 1 && formulaire.pointDeVenteId ? formulaire.pointDeVenteId : undefined,
       });
       setModaleOuverte(false);
-      recharger();
+      toutRecharger();
     } catch (e) {
       setErreurFormulaire(messageErreur(e, "Le compte n'a pas pu être créé. Réessayez."));
     } finally {
@@ -162,7 +189,8 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
     if (telephone !== edition.telephone) donnees.telephone = telephone;
     if (email !== (edition.email ?? "")) donnees.email = email;
     if (motDePasse) donnees.motDePasse = motDePasse;
-    if (donnees.nom === undefined && donnees.telephone === undefined && donnees.email === undefined && !donnees.motDePasse) {
+    if (formEdition.pointDeVenteId && formEdition.pointDeVenteId !== (edition.pointDeVenteId ?? "")) donnees.pointDeVenteId = formEdition.pointDeVenteId;
+    if (donnees.nom === undefined && donnees.telephone === undefined && donnees.email === undefined && !donnees.motDePasse && donnees.pointDeVenteId === undefined) {
       setEdition(null);
       return;
     }
@@ -171,7 +199,7 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
     try {
       await client.modifierUtilisateur(edition.id, donnees);
       setEdition(null);
-      recharger();
+      toutRecharger();
     } catch (e) {
       setErreurEdition(messageErreur(e, "Le compte n'a pas pu être modifié. Réessayez."));
     } finally {
@@ -239,7 +267,8 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
         data={utilisateurs ?? []}
         keyExtractor={(u) => u.id}
         contentContainerStyle={styles.liste}
-        refreshControl={<RefreshControl refreshing={enCours} onRefresh={recharger} />}
+        refreshControl={<RefreshControl refreshing={enCours} onRefresh={toutRecharger} />}
+        ListHeaderComponent={points.length > 0 ? <GestionPointsDeVente client={client} points={points} onChange={toutRecharger} /> : null}
         ListFooterComponent={<HistoriqueReinitialisations client={client} version={utilisateurs} />}
         renderItem={({ item }) => (
           <View style={styles.carte}>
@@ -248,6 +277,7 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
                 <Text style={styles.nom}>{item.nom}</Text>
                 <Text style={styles.email}>{item.telephone ? formaterTelephoneRdc(item.telephone) : "Sans numéro — à compléter"}</Text>
                 {item.email && <Text style={styles.email}>{item.email}</Text>}
+                {points.length > 1 && nomPoint(item.pointDeVenteId) && <Text style={styles.email}>Point de vente : {nomPoint(item.pointDeVenteId)}</Text>}
               </View>
               <View style={styles.badgeRole}>
                 <Text style={styles.badgeRoleTexte}>{LIBELLE_ROLE[item.role]}</Text>
@@ -334,7 +364,7 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
                 key={r}
                 style={[styles.optionRole, formulaire.role === r && styles.optionRoleActive, pris && styles.optionRoleDesactive]}
                 disabled={pris}
-                onPress={() => setFormulaire((f) => ({ ...f, role: r }))}
+                onPress={() => setFormulaire((f) => ({ ...f, role: r, pointDeVenteId: "" }))}
                 accessibilityRole="radio"
                 accessibilityLabel={`Rôle ${LIBELLE_ROLE[r]}${pris ? ", déjà créé" : ""}`}
                 accessibilityState={{ checked: formulaire.role === r, disabled: pris }}
@@ -347,12 +377,26 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
             );
           })}
         </View>
-        {ROLES.every((r) => rolesPris.has(r)) && (
-          <Text style={styles.aide}>
-            Un seul compte par rôle est autorisé. Modifiez un compte existant pour le transmettre à un nouvel
-            employé.
-          </Text>
+        <Text style={styles.aide}>{DESCRIPTION_ROLE[formulaire.role]}</Text>
+        {pointsCreation.length > 1 && (
+          <>
+            <Text style={styles.label}>{formulaire.role === Role.RESTAURANT ? "Restaurant" : "Comptoir"}</Text>
+            <View style={styles.selecteurRole}>
+              {pointsCreation.map((p) => (
+                <Pressable
+                  key={p.id}
+                  style={[styles.optionRole, formulaire.pointDeVenteId === p.id && styles.optionRoleActive]}
+                  onPress={() => setFormulaire((f) => ({ ...f, pointDeVenteId: p.id }))}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: formulaire.pointDeVenteId === p.id }}
+                >
+                  <Text style={[styles.optionRoleTexte, formulaire.pointDeVenteId === p.id && styles.optionRoleTexteActif]}>{p.nom}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
         )}
+        {pointsCreation.length === 1 && <Text style={styles.aide}>Point de vente : {pointsCreation[0].nom}</Text>}
 
         {erreurFormulaire && (
           <Text style={styles.erreurFormulaire} accessibilityRole="alert">
@@ -371,12 +415,15 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
         titre={edition ? `Modifier — ${LIBELLE_ROLE[edition.role]}` : "Modifier"}
         modifie={
           edition !== null &&
-          (formEdition.nom !== edition.nom || formEdition.email !== (edition.email ?? "") || formEdition.motDePasse !== "")
+          (formEdition.nom !== edition.nom ||
+            formEdition.email !== (edition.email ?? "") ||
+            formEdition.motDePasse !== "" ||
+            formEdition.pointDeVenteId !== (edition.pointDeVenteId ?? ""))
         }
         enCours={enEnvoi}
       >
         <Text style={styles.aide}>
-          Changez le nom, le numéro ou le mot de passe pour transmettre le compte à un nouvel employé.
+          Changez le nom, le numéro, le mot de passe ou le point de vente de ce compte.
         </Text>
 
         <Text style={styles.label}>Nom</Text>
@@ -419,6 +466,25 @@ export function EcranUtilisateurs({ client, onRetour }: EcranUtilisateursProps) 
           placeholderTextColor={couleurs.encreFaible}
           secureTextEntry
         />
+
+        {edition && pointsPourRole(points, edition.role).length > 1 && (
+          <>
+            <Text style={styles.label}>{edition.role === Role.RESTAURANT ? "Restaurant" : "Comptoir"}</Text>
+            <View style={styles.selecteurRole}>
+              {pointsPourRole(points, edition.role).map((p) => (
+                <Pressable
+                  key={p.id}
+                  style={[styles.optionRole, formEdition.pointDeVenteId === p.id && styles.optionRoleActive]}
+                  onPress={() => setFormEdition((f) => ({ ...f, pointDeVenteId: p.id }))}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: formEdition.pointDeVenteId === p.id }}
+                >
+                  <Text style={[styles.optionRoleTexte, formEdition.pointDeVenteId === p.id && styles.optionRoleTexteActif]}>{p.nom}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        )}
 
         {erreurEdition && (
           <Text style={styles.erreurFormulaire} accessibilityRole="alert">
@@ -478,9 +544,12 @@ const styles = StyleSheet.create({
     color: couleurs.encre,
     backgroundColor: couleurs.surface100,
   },
-  selecteurRole: { flexDirection: "row", gap: espacements.s2 },
+  // 7 postes depuis le 31/12/2026 : ils passent à la ligne, trois par ligne.
+  selecteurRole: { flexDirection: "row", flexWrap: "wrap", gap: espacements.s2 },
   optionRole: {
-    flex: 1,
+    flexBasis: "31%",
+    flexGrow: 1,
+    paddingHorizontal: espacements.s1,
     minHeight: 44,
     borderRadius: rayons.sm,
     borderWidth: 1,

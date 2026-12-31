@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, UnauthorizedException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { NOM_POINT_DE_VENTE_DEFAUT } from "../points-de-vente/points-de-vente.service";
 import { Prisma, PrismaClient, StatutLigne, TypeProduit } from "@hotel-chicago/database";
 import { StatutChambre } from "@hotel-chicago/database";
 import { CommandeWebCreee, Role, StatutSuiviPublic, SuiviReservationPublic, codeSuivi, normaliserTelephoneRdc } from "@hotel-chicago/types";
@@ -778,6 +779,8 @@ export class PublicService {
           adresse: dto.adresse,
           emailContact: email,
           branding: { create: { palette, logoUrl: dto.logoUrl } },
+          // Chaque hôtel a au moins un point de vente (31/12/2026) : là où vend la cafétaria. Le patron en ajoute d'autres s'il veut.
+          pointsDeVente: { create: [{ nom: NOM_POINT_DE_VENTE_DEFAUT, type: "COMPTOIR" }] },
           utilisateurs: {
             create: [
               { nom: dto.nomProprietaire, role: "PATRON", actif: true, supabaseAuthId: compteAuth.id, telephone, email },

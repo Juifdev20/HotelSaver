@@ -7,6 +7,9 @@ export const LIBELLE_COURT_FONCTION: Record<Fonction, string> = {
   SITE_PUBLIC: "Site public",
   DOMAINE_PERSONNALISE: "Domaine personnalisé",
   ACOMPTE_EN_LIGNE: "Acompte en ligne",
+  MAGASIN: "Magasin",
+  CAISSE_CENTRALE: "Caisse centrale",
+  COMPTABILITE: "Comptabilité",
 };
 
 export { FONCTIONS, LIBELLE_FONCTION };

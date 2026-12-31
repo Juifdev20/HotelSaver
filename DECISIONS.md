@@ -4262,3 +4262,24 @@ l'application : c'est le moment de séparer.
 - Un seul secret à créer par l'utilisateur lui-même (Settings › Secrets and variables › Actions) : `TEST_SUPABASE_ANON_KEY` (clé « anon » du projet de TEST). Le workflow refuse
   une clé de production ou inconnue. Le téléphone est signé avec la clé de debug (jamais celle de production).
 - Limite : workflow jamais exécuté avant son premier lancement ; un échec de construction se lit dans les journaux de l'exécution.
+
+## 31/12/2026 — Grands hôtels, lot 1 : points de vente, nouveaux rôles, plusieurs comptes par rôle
+
+Cahier des charges « grands hôtels » validé avec l'utilisateur (9 lots) ; ce lot pose seulement les fondations, sans changer la vie d'un petit hôtel.
+
+- **Points de vente** (`PointDeVente` : COMPTOIR, RESTAURANT, MAGASIN ; nom libre, unique par hôtel). Chaque hôtel en a au moins un : la migration
+  `20261231120000_points_de_vente_roles` crée « Cafétéria » pour chaque hôtel existant et y affecte les comptes CAFETARIA ; la création d'un hôtel
+  (public, super-admin) le crée aussi. Un seul MAGASIN, créé/réactivé quand le patron active `magasinActive`. Interdit de désactiver le dernier comptoir
+  actif ou un point qui a des employés actifs. Gestion : patron seul (`/points-de-vente`), écran dans Utilisateurs (bureau et mobile).
+  Pas encore synchronisés hors ligne (lot 2, avec le stock par emplacement).
+- **Rôles** : + COMPTABLE, CAISSIER, MAGASINIER, RESTAURANT. Libellés et descriptions partagés dans `@hotel-chicago/types` (`LIBELLE_ROLE`). Tout nouveau
+  rôle est refusé par défaut côté serveur (`@Roles` explicites, `ROLES_LECTURE` de la synchronisation) : ils ne voient pour l'instant qu'un écran
+  « Espace en préparation ». Guides : aucun pour eux (le guide complet est celui du patron).
+- **Plusieurs comptes par rôle** : seul le PATRON reste unique (`roleUnique`). Un vendeur (CAFETARIA, RESTAURANT) est affecté à UN point de vente du bon
+  type : automatique s'il n'y en a qu'un, sinon il faut le choisir (« Choisissez le comptoir… »). La traçabilité se fera par personne.
+- **Remplaçants** : `responsableDe(tâche, rolesPresents)` dans `packages/regles/organisation.ts` (pas de caissier → comptable → patron, etc.) ;
+  `/auth/me` renvoie `rolesPresents`, `organisation` et `pointDeVenteNom`.
+- **Organisation de l'hôtel** : `magasinActive`, `caisseCentraleActive`, `tablesServeursActive`, `locationEspacesActive` (faux par défaut) dans les réglages de
+  l'hôtel (API seulement pour l'instant). Nouvelles fonctions d'abonnement MAGASIN, CAISSE_CENTRALE, COMPTABILITE : à cocher dans les formules du super-admin.
+- Vérifié : tests API, regles, api-client, miroir-local, sync-engine ; typecheck API, bureau, mobile, super-admin. NON vérifié : `isolation.e2e-spec.ts`
+  (pas de PostgreSQL local sur ce poste) et les écrans à l'usage.

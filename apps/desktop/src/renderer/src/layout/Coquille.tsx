@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useEffect, useRef, useState } from "react";
-import { Role, UtilisateurAuthentifie, peutOperer, type NotificationApp } from "@hotel-chicago/types";
+import { LIBELLE_ROLE as LIBELLE_ROLE_PARTAGE, Role, UtilisateurAuthentifie, peutOperer, type NotificationApp } from "@hotel-chicago/types";
 import {
   Bell,
   BedDouble,
@@ -99,11 +99,7 @@ const ICONES: Record<IdPage, LucideIcon> = {
   "taux-de-change": Coins,
 };
 
-const LIBELLE_ROLE: Record<Role, string> = {
-  [Role.PATRON]: "Patron",
-  [Role.RECEPTIONNISTE]: "Réceptionniste",
-  [Role.CAFETARIA]: "Cafétaria",
-};
+const LIBELLE_ROLE: Record<Role, string> = { ...LIBELLE_ROLE_PARTAGE, [Role.RECEPTIONNISTE]: "Réceptionniste" };
 
 function initiales(nom: string): string {
   return nom

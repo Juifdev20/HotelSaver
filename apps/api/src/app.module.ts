@@ -29,6 +29,7 @@ import { GuidesModule } from "./guides/guides.module";
 import { DepensesModule } from "./depenses/depenses.module";
 import { AbonnementModule } from "./abonnement/abonnement.module";
 import { AcompteModule } from "./acompte/acompte.module";
+import { PointsDeVenteModule } from "./points-de-vente/points-de-vente.module";
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { AcompteModule } from "./acompte/acompte.module";
     SuperAdminModule,
     UtilisateursModule,
     ClientsModule,
+    PointsDeVenteModule,
     TauxChangeModule,
     MediaModule,
     HotelSiteModule,

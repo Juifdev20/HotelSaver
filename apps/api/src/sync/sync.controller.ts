@@ -16,7 +16,8 @@ import { SyncPullQueryDto } from "./dto/sync-pull.query.dto";
  */
 @Controller("sync")
 @UseGuards(SupabaseAuthGuard, RolesGuard)
-@Roles(Role.RECEPTIONNISTE, Role.CAFETARIA, Role.PATRON)
+// Les nouveaux postes (31/12/2026) peuvent synchroniser : ils ne reçoivent que les entités que ROLES_LECTURE leur ouvre (aucune pour l'instant).
+@Roles(Role.RECEPTIONNISTE, Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.CAISSIER, Role.MAGASINIER, Role.RESTAURANT)
 export class SyncController {
   constructor(private readonly syncService: SyncService) {}
 

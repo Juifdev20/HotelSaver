@@ -9,7 +9,7 @@ const UTILISATEUR = {
 } as any;
 
 function creer(hotel: unknown) {
-  const prisma = { hotel: { findUnique: jest.fn().mockResolvedValue(hotel) } } as any;
+  const prisma = { hotel: { findUnique: jest.fn().mockResolvedValue(hotel) }, utilisateur: { groupBy: jest.fn().mockResolvedValue([]) }, pointDeVente: { findFirst: jest.fn().mockResolvedValue(null) } } as any;
   return { prisma, controleur: new AuthController(prisma) };
 }
 
@@ -57,7 +57,20 @@ describe("AuthController.moi", () => {
       statutLicence: "ACTIF",
       licenceValideJusquau: "2026-12-31T00:00:00.000Z",
       abonnement: expect.objectContaining({ valideJusquau: "2026-12-31T00:00:00.000Z", renouvelable: true }),
+      pointDeVenteNom: null,
+      rolesPresents: [],
     });
+  });
+
+  it("organisation : nom du point de vente de l'employé (dans SON hôtel) et postes pourvus", async () => {
+    const { controleur, prisma } = creer({ nom: "Hôtel Test", sousDomaine: "test", domainePersonnalise: null, domaineVerifie: false, statutLicence: "ACTIF", createdAt: new Date(), site: null, paiementsLicence: [] });
+    prisma.pointDeVente.findFirst.mockResolvedValue({ nom: "Salle VIP" });
+    prisma.utilisateur.groupBy.mockResolvedValue([{ role: "PATRON" }, { role: "CAFETARIA" }, { role: "COMPTABLE" }]);
+    const profil = await controleur.moi({ ...UTILISATEUR, role: "CAFETARIA", pointDeVenteId: "pdv-vip" } as any);
+    expect(prisma.pointDeVente.findFirst).toHaveBeenCalledWith({ where: { id: "pdv-vip", hotelId: UTILISATEUR.hotelId }, select: { nom: true } });
+    expect(prisma.utilisateur.groupBy).toHaveBeenCalledWith({ by: ["role"], where: { hotelId: UTILISATEUR.hotelId, actif: true } });
+    expect(profil.pointDeVenteNom).toBe("Salle VIP");
+    expect(profil.rolesPresents).toEqual(["PATRON", "CAFETARIA", "COMPTABLE"]);
   });
 
   it("hotelUrlSite : domaine personnalisé seulement une fois vérifié", () => {

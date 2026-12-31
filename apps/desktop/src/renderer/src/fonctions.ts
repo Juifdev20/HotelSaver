@@ -34,6 +34,9 @@ export const NOM_FONCTION: Record<Fonction, string> = {
   SITE_PUBLIC: "le site de réservation de l'hôtel",
   DOMAINE_PERSONNALISE: "le nom de domaine personnalisé",
   ACOMPTE_EN_LIGNE: "le paiement de l'acompte en ligne",
+  MAGASIN: "le magasin central (stock, fournisseurs, approvisionnement des comptoirs)",
+  CAISSE_CENTRALE: "la caisse centrale (versements, bons d'entrée et de sortie)",
+  COMPTABILITE: "la comptabilité (contrôle des journées, dépenses, rapports)",
 };
 
 export function pageOuverte(profil: { fonctions?: string[] } | null | undefined, page: string): boolean {

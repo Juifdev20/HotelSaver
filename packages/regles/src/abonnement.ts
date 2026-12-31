@@ -10,7 +10,8 @@ import type { EtatAbonnement } from "@hotel-chicago/types";
 export type CodeFormule = string;
 
 /** Ce qu'une formule peut ouvrir. Le super-admin coche celles de chaque formule. */
-export const FONCTIONS = ["RECEPTION", "CAFETERIA", "SITE_PUBLIC", "DOMAINE_PERSONNALISE", "ACOMPTE_EN_LIGNE"] as const;
+/** MAGASIN, CAISSE_CENTRALE, COMPTABILITE (31/12/2026) : modules des grands hôtels, à cocher dans les formules qui les vendent. */
+export const FONCTIONS = ["RECEPTION", "CAFETERIA", "SITE_PUBLIC", "DOMAINE_PERSONNALISE", "ACOMPTE_EN_LIGNE", "MAGASIN", "CAISSE_CENTRALE", "COMPTABILITE"] as const;
 export type Fonction = (typeof FONCTIONS)[number];
 
 export const LIBELLE_FONCTION: Record<Fonction, string> = {
@@ -19,6 +20,9 @@ export const LIBELLE_FONCTION: Record<Fonction, string> = {
   SITE_PUBLIC: "Site public de réservation à vos couleurs",
   DOMAINE_PERSONNALISE: "Domaine personnalisé (votre-hotel.com)",
   ACOMPTE_EN_LIGNE: "Acompte payé en ligne (Mobile Money et carte) sur le site",
+  MAGASIN: "Magasin : stock central, fournisseurs, approvisionnement des comptoirs",
+  CAISSE_CENTRALE: "Caisse centrale : versements des services, bons d'entrée et de sortie",
+  COMPTABILITE: "Comptabilité : contrôle des journées, dépenses validées, rapports",
 };
 
 export function estFonction(valeur: unknown): valeur is Fonction {

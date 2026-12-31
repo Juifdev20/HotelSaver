@@ -15,6 +15,7 @@ export type {
   DonneesModificationClient,
   DonneesModificationReservation,
   DonneesModificationUtilisateur,
+  ReglagesHotel,
   DonneesReservation,
   EnfantCree,
   FiltresChambres,

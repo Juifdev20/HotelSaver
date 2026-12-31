@@ -1,4 +1,4 @@
-import { Role } from "@hotel-chicago/types";
+import { LIBELLE_ROLE as LIBELLE_ROLE_PARTAGE, Role } from "@hotel-chicago/types";
 import { fonctionOuverte, type CodeFonction } from "./fonctions";
 
 /** Onglets du bas, filtrés par rôle — même matrice 9.3 que le desktop
@@ -20,9 +20,11 @@ export interface OngletNavigation {
 
 const TOUS = [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.PATRON];
 const RECEPTION = [Role.RECEPTIONNISTE, Role.PATRON];
+/** Tous les postes, y compris ceux des grands hôtels (31/12/2026) : Accueil et Plus ne manquent jamais, même à un poste dont les écrans arrivent. */
+const TOUS_LES_POSTES = Object.values(Role);
 
 export const ONGLETS: OngletNavigation[] = [
-  { id: "tableau-de-bord", libelle: "Accueil", roles: TOUS, disponible: true },
+  { id: "tableau-de-bord", libelle: "Accueil", roles: TOUS_LES_POSTES, disponible: true },
   { id: "chambres", libelle: "Chambres", roles: RECEPTION, disponible: true },
   { id: "reservations", libelle: "Séjours", roles: RECEPTION, disponible: true },
   { id: "caisse", libelle: "Vente", roles: [Role.CAFETARIA], disponible: true },
@@ -30,7 +32,7 @@ export const ONGLETS: OngletNavigation[] = [
   // Dépenses (07/10/2026) : saisies par la réception et la cafétaria ; le
   // patron, qui ne les saisit pas, les consulte depuis « Plus ».
   { id: "depenses", libelle: "Dépenses", roles: [Role.RECEPTIONNISTE, Role.CAFETARIA], disponible: true },
-  { id: "plus", libelle: "Plus", roles: TOUS, disponible: true },
+  { id: "plus", libelle: "Plus", roles: TOUS_LES_POSTES, disponible: true },
 ];
 
 /** Fonction d'abonnement dont dépend chaque écran (onglet, entrée de « Plus » ou vue). Absent = toujours disponible. « AU_MOINS_UNE » = écran partagé
@@ -60,7 +62,10 @@ const FONCTION_PAR_ECRAN: Record<string, CodeFonction | "AU_MOINS_UNE"> = {
 
 /** Fonctions qui font le travail d'un rôle (le patron suit les deux services). */
 export function fonctionsDuRole(role: Role): CodeFonction[] {
-  return role === Role.PATRON ? ["RECEPTION", "CAFETERIA"] : role === Role.CAFETARIA ? ["CAFETERIA"] : ["RECEPTION"];
+  if (role === Role.PATRON) return ["RECEPTION", "CAFETERIA"];
+  if (role === Role.CAFETARIA) return ["CAFETERIA"];
+  if (role === Role.RECEPTIONNISTE) return ["RECEPTION"];
+  return [];
 }
 
 /** La fonction d'abonnement qui manque pour ouvrir cet écran (`null` = il est ouvert, ou ne dépend d'aucune fonction). `fonctions` absent = tout est ouvert. */
@@ -83,11 +88,7 @@ export function libelleOnglet(id: IdOnglet): string {
   return ONGLETS.find((o) => o.id === id)?.libelle ?? "";
 }
 
-export const LIBELLE_ROLE: Record<Role, string> = {
-  [Role.PATRON]: "Patron",
-  [Role.RECEPTIONNISTE]: "Réceptionniste",
-  [Role.CAFETARIA]: "Cafétaria",
-};
+export const LIBELLE_ROLE: Record<Role, string> = { ...LIBELLE_ROLE_PARTAGE, [Role.RECEPTIONNISTE]: "Réceptionniste" };
 
 /** Entrées qui n'ont pas leur propre onglet en bas (contrairement à Accueil,
  * Chambres, Réserv.) — affichées dans l'onglet "Plus", même répartition par

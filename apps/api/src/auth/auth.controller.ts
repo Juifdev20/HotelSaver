@@ -8,6 +8,7 @@ import { calculerFinValidite } from "../super-admin/calculer-validite";
 import { etatDeHotel, inclureValidite } from "../common/abonnement/validite";
 import { lireCatalogue } from "../common/abonnement/catalogue";
 import { SansLicence } from "../common/decorators/sans-licence.decorator";
+import type { Role } from "@hotel-chicago/types";
 
 /**
  * Toute app cliente (Electron, mobile, futur tableau de bord) s'authentifie
@@ -58,8 +59,17 @@ export class AuthController {
       },
     });
     const catalogue = await lireCatalogue(this.prisma);
+    // Organisation (31/12/2026) : nom du point de vente de l'employé, et postes réellement pourvus (qui remplace un poste absent).
+    const [pointDeVente, postes] = await Promise.all([
+      currentUser.pointDeVenteId
+        ? this.prisma.pointDeVente.findFirst({ where: { id: currentUser.pointDeVenteId, hotelId: currentUser.hotelId }, select: { nom: true } })
+        : null,
+      this.prisma.utilisateur.groupBy({ by: ["role"], where: { hotelId: currentUser.hotelId, actif: true } }),
+    ]);
     return {
       ...currentUser,
+      pointDeVenteNom: pointDeVente?.nom ?? null,
+      rolesPresents: postes.map((p) => p.role as unknown as Role),
       hotelNom: hotel?.nom ?? "",
       hotelSlogan: hotel?.site?.slogan?.trim() || null,
       hotelAdresse: hotel?.adresse?.trim() || null,

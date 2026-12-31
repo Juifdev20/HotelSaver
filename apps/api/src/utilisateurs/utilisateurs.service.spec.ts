@@ -21,6 +21,8 @@ function creerPrismaMock() {
       create: jest.fn(),
       update: jest.fn(),
     },
+    // Petit hôtel par défaut : un seul comptoir, choisi d'office pour un vendeur.
+    pointDeVente: { findMany: jest.fn().mockResolvedValue([{ id: "pdv-cafeteria" }]) },
     sessionUtilisateur: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
     superAdmin: { findUnique: jest.fn().mockResolvedValue(null) },
     reinitialisationMotDePasse: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
@@ -76,13 +78,37 @@ describe("UtilisateursService", () => {
       role: Role.CAFETARIA,
     };
 
-    it("refuse un deuxième compte pour un rôle déjà pris — avant tout appel Supabase", async () => {
+    it("refuse un deuxième compte PATRON — avant tout appel Supabase", async () => {
       prisma.utilisateur.count.mockResolvedValue(1);
-      await expect(service.create(dto as any, HOTEL_ID)).rejects.toThrow(ConflictException);
-      await expect(service.create(dto as any, HOTEL_ID)).rejects.toThrow(/déjà un compte Cafétaria/);
-      expect(prisma.utilisateur.count).toHaveBeenCalledWith({ where: { hotelId: HOTEL_ID, role: Role.CAFETARIA } });
+      const patron = { ...dto, role: Role.PATRON };
+      await expect(service.create(patron as any, HOTEL_ID)).rejects.toThrow(ConflictException);
+      await expect(service.create(patron as any, HOTEL_ID)).rejects.toThrow(/déjà un compte Patron/);
+      expect(prisma.utilisateur.count).toHaveBeenCalledWith({ where: { hotelId: HOTEL_ID, role: Role.PATRON } });
       expect(supabaseAdmin.creerCompte).not.toHaveBeenCalled();
       expect(prisma.utilisateur.create).not.toHaveBeenCalled();
+    });
+
+    it("plusieurs vendeurs (grands hôtels) : un deuxième compte cafétaria est permis, affecté au comptoir choisi", async () => {
+      prisma.pointDeVente.findMany.mockResolvedValue([{ id: "pdv-vip" }, { id: "pdv-terrasse" }]);
+      prisma.utilisateur.create.mockResolvedValue({ id: "u-2" });
+      await service.create({ ...dto, pointDeVenteId: "pdv-terrasse" } as any, HOTEL_ID);
+      expect(prisma.utilisateur.count).not.toHaveBeenCalled();
+      expect(prisma.pointDeVente.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { hotelId: HOTEL_ID, type: "COMPTOIR", actif: true } }));
+      expect(prisma.utilisateur.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ pointDeVenteId: "pdv-terrasse" }) }));
+    });
+
+    it("plusieurs comptoirs sans choix : on demande lequel ; un comptoir d'un autre hôtel est refusé", async () => {
+      prisma.pointDeVente.findMany.mockResolvedValue([{ id: "pdv-vip" }, { id: "pdv-terrasse" }]);
+      await expect(service.create(dto as any, HOTEL_ID)).rejects.toThrow(/Choisissez le comptoir/);
+      await expect(service.create({ ...dto, pointDeVenteId: "pdv-autre-hotel" } as any, HOTEL_ID)).rejects.toThrow(/pas un comptoir actif de votre hôtel/);
+      expect(supabaseAdmin.creerCompte).not.toHaveBeenCalled();
+    });
+
+    it("un comptable n'est affecté à aucun point de vente, même si on en envoie un", async () => {
+      prisma.utilisateur.create.mockResolvedValue({ id: "u-3" });
+      await service.create({ ...dto, role: Role.COMPTABLE, pointDeVenteId: "pdv-vip" } as any, HOTEL_ID);
+      expect(prisma.pointDeVente.findMany).not.toHaveBeenCalled();
+      expect(prisma.utilisateur.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ role: Role.COMPTABLE, pointDeVenteId: null }) }));
     });
 
     it("crée le compte Supabase puis la ligne Utilisateur", async () => {

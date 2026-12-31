@@ -49,6 +49,9 @@ import {
   StatutReservation,
   UsageImage,
   UtilisateurAuthentifie,
+  OrganisationHotel,
+  PointDeVente,
+  TypePointDeVente,
   VenteCafeteria,
   VentesRecentes,
 } from "@hotel-chicago/types";
@@ -299,6 +302,8 @@ export interface Utilisateur {
   telephone: string | null;
   role: Role;
   actif: boolean;
+  /** Point de vente où travaille le compte (vendeur : son comptoir). Null pour les autres postes. Absent : ancien serveur. */
+  pointDeVenteId?: string | null;
   createdAt: string;
 }
 
@@ -322,6 +327,8 @@ export interface DonneesCreationUtilisateur {
   email?: string;
   motDePasse: string;
   role: Role;
+  /** Comptoir du vendeur (obligatoire si l'hôtel en a plusieurs ; choisi d'office s'il n'y en a qu'un). */
+  pointDeVenteId?: string;
 }
 
 /** Champs de apps/api/src/utilisateurs/dto/update-utilisateur.dto.ts —
@@ -331,7 +338,12 @@ export type DonneesModificationUtilisateur = Partial<
   Pick<DonneesCreationUtilisateur, "nom" | "telephone" | "email" | "motDePasse">
 > & {
   actif?: boolean;
+  /** Nouveau point de vente du compte (vendeur : un autre comptoir). */
+  pointDeVenteId?: string | null;
 };
+
+/** Réglages de l'hôtel modifiables par le patron (PATCH /hotel/reglages). */
+export type ReglagesHotel = { patronPeutOperer: boolean; cuisineActivee: boolean; commandeWebActivee: boolean } & OrganisationHotel;
 
 // ---------------------------------------------------------------------
 // Synchronisation hors-ligne (apps/api/src/sync/)
@@ -721,8 +733,23 @@ export class ClientApi {
   }
 
   /** PATRON : autorise (ou non) le patron à réaliser lui-même les opérations du quotidien (séparation des tâches). */
-  async modifierReglagesHotel(donnees: { patronPeutOperer?: boolean; cuisineActivee?: boolean; commandeWebActivee?: boolean }): Promise<{ patronPeutOperer: boolean; cuisineActivee: boolean; commandeWebActivee: boolean }> {
-    return this.requete<{ patronPeutOperer: boolean; cuisineActivee: boolean; commandeWebActivee: boolean }>("/hotel/reglages", { method: "PATCH", body: JSON.stringify(donnees) });
+  async modifierReglagesHotel(donnees: Partial<ReglagesHotel>): Promise<ReglagesHotel> {
+    return this.requete<ReglagesHotel>("/hotel/reglages", { method: "PATCH", body: JSON.stringify(donnees) });
+  }
+
+  /** Points de vente de l'hôtel (comptoirs, restaurant, magasin) — lecture par tout le personnel. */
+  async listerPointsDeVente(): Promise<PointDeVente[]> {
+    return this.requete<PointDeVente[]>("/points-de-vente");
+  }
+
+  /** PATRON : nouveau point de vente (comptoir par défaut). */
+  async creerPointDeVente(donnees: { nom: string; type?: TypePointDeVente }): Promise<PointDeVente> {
+    return this.requete<PointDeVente>("/points-de-vente", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  /** PATRON : renommer, réordonner, désactiver ou réactiver un point de vente (jamais de suppression). */
+  async modifierPointDeVente(id: string, donnees: { nom?: string; actif?: boolean; ordre?: number }): Promise<PointDeVente> {
+    return this.requete<PointDeVente>(`/points-de-vente/${id}`, { method: "PATCH", body: JSON.stringify(donnees) });
   }
 
   /** Suppression du compte du patron et de son hôtel (PATRON) : ce qui reste à faire avant — liste vide = possible maintenant. */

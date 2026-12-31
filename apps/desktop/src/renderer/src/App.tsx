@@ -4,7 +4,7 @@ import { ErreurApi, demanderReinitialisationMotDePasse, inscrireHotel, lireCondi
 import type { ClientApi } from "@hotel-chicago/api-client";
 import { ouvrirMiroir, supprimerBaseIndexedDb, type GestionnaireSession, type Miroir } from "@hotel-chicago/miroir-local";
 import type { EtatSync } from "@hotel-chicago/sync-engine";
-import { Role, peutOperer } from "@hotel-chicago/types";
+import { LIBELLE_ROLE, Role, peutOperer } from "@hotel-chicago/types";
 import type { InscriptionHotelPayload, LienNotification, NotificationApp, ProfilConnecte } from "@hotel-chicago/types";
 import type { ConfigurationApp } from "../../main/config-store";
 import { IdPage, libellePage, sectionsPourRole } from "./navigation";
@@ -73,7 +73,7 @@ function messageErreurProfil(erreur: Error): string {
   return erreur.message;
 }
 
-const LIBELLE_ROLE_COMPTE: Record<Role, string> = { [Role.PATRON]: "Patron", [Role.RECEPTIONNISTE]: "Réception", [Role.CAFETARIA]: "Cafétaria" };
+const LIBELLE_ROLE_COMPTE: Record<Role, string> = LIBELLE_ROLE;
 
 export function App() {
   const [configuration, setConfiguration] = useState<ConfigurationApp | null>(null);

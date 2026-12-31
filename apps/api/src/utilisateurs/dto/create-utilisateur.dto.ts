@@ -24,6 +24,12 @@ export class CreateUtilisateurDto {
   @MinLength(8, { message: "Le mot de passe doit contenir au moins 8 caractères." })
   motDePasse!: string;
 
-  @IsEnum(Role, { message: "Le rôle doit être RECEPTIONNISTE, CAFETARIA ou PATRON." })
+  @IsEnum(Role, { message: "Le rôle demandé n'existe pas." })
   role!: Role;
+
+  /** Point de vente où travaille le compte (vendeur : son comptoir ; cuisine : son restaurant). Ignoré pour les autres postes.
+   * `null` en modification : refusé pour un vendeur (il doit rester affecté). */
+  @IsOptional()
+  @IsString({ message: "Le point de vente est invalide." })
+  pointDeVenteId?: string | null;
 }
