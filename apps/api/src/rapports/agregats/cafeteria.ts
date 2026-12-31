@@ -45,6 +45,7 @@ export function signeMouvement(type: string): number {
   if (type === "AJUSTEMENT") return 1; // la quantité porte déjà son signe
   if (type === "RETOUR_VENTE") return 1;
   if (type === "TRANSFERT") return 1; // envoi entre deux points (lot 2.3) : signé, comme un ajustement
+  if (type === "COMPTAGE") return 1; // écart de comptage d'une fermeture de journée (lot 3) : signé
   return -1; // SORTIE_VENTE, PERTE
 }
 
@@ -231,7 +232,7 @@ export async function agregatCafeteria(
       else if (m.type === "RETOUR_VENTE") sortiesVentes -= q;
       else if (m.type === "PERTE") pertes += q;
       else ajustements += q;
-      if (m.type === "PERTE" || m.type === "AJUSTEMENT") {
+      if (m.type === "PERTE" || m.type === "AJUSTEMENT" || m.type === "COMPTAGE") {
         pertesAjustements.push({
           produit: p.nom,
           type: m.type,

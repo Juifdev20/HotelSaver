@@ -28,7 +28,8 @@ export type IdPage =
   | "taux-de-change"
   | "fournisseurs"
   | "approvisionnement"
-  | "magasin";
+  | "magasin"
+  | "fermeture";
 
 export interface EntreeNavigation {
   id: IdPage;
@@ -80,6 +81,8 @@ export const SECTIONS: SectionNavigation[] = [
       { id: "menu", libelle: "Produits", libelleCourt: "Produits", roles: [...CAFETARIA, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
       // Stock : aussi le comptable et le magasin (lot 2.2 : stock par comptoir).
       { id: "stock", libelle: "Stock", libelleCourt: "Stock", roles: [...CAFETARIA, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
+      // Fermer la journée (lot 3) : chaque vendeur ferme son point ; le comptable et la caisse reçoivent les fermetures.
+      { id: "fermeture", libelle: "Fermer la journée", libelleCourt: "Fermeture", roles: [...CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER], disponible: true },
     ],
   },
   {

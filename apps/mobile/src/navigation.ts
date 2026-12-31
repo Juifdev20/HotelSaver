@@ -62,6 +62,8 @@ const FONCTION_PAR_ECRAN: Record<string, CodeFonction | "AU_MOINS_UNE"> = {
   fournisseurs: "MAGASIN",
   approvisionnement: "MAGASIN",
   magasin: "MAGASIN",
+  // Fermer la journée (lot 3)
+  fermeture: "CAFETERIA",
 };
 
 /** Fonctions qui font le travail d'un rôle (le patron suit les deux services). */
@@ -140,6 +142,8 @@ export const SECTIONS_PLUS: SectionMenuPlus[] = [
       { id: "menu", libelle: "Produits", roles: [...CAFETARIA_ROLES, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
       // Stock : aussi le comptable et le magasin (lot 2.2 : stock par comptoir).
       { id: "stock", libelle: "Stock", roles: [...CAFETARIA_ROLES, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
+      // Fermer la journée (lot 3) : chaque vendeur ferme son point ; le comptable et la caisse reçoivent les fermetures.
+      { id: "fermeture", libelle: "Fermer la journée", roles: [...CAFETARIA_ROLES, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER], disponible: true },
     ],
   },
   {

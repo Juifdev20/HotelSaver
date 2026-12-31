@@ -20,6 +20,7 @@ import {
   Wallet,
   LayoutDashboard,
   Warehouse,
+  MoonStar,
   LogOut,
   LucideIcon,
   Menu,
@@ -103,6 +104,7 @@ const ICONES: Record<IdPage, LucideIcon> = {
   fournisseurs: Truck,
   approvisionnement: PackageCheck,
   magasin: Warehouse,
+  fermeture: MoonStar,
 };
 
 const LIBELLE_ROLE: Record<Role, string> = { ...LIBELLE_ROLE_PARTAGE, [Role.RECEPTIONNISTE]: "Réceptionniste" };

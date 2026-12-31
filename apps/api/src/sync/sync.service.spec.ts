@@ -23,6 +23,7 @@ function creerPrismaMock() {
     transfertStock: { findMany: jest.fn().mockResolvedValue([]) },
     demandeStock: { findMany: jest.fn().mockResolvedValue([]) },
     livraisonStock: { findMany: jest.fn().mockResolvedValue([]) },
+    fermetureJournee: { findMany: jest.fn().mockResolvedValue([]) },
     fournisseur: { findMany: jest.fn().mockResolvedValue([]) },
     suppression: { findMany: jest.fn().mockResolvedValue([]) },
     syncCorrespondance: {
@@ -51,6 +52,7 @@ describe("SyncService", () => {
   let depensesService: any;
   let facturesService: any;
   let approvisionnement: any;
+  let fermetures: any;
   let service: SyncService;
 
   beforeEach(() => {
@@ -62,6 +64,7 @@ describe("SyncService", () => {
     cafeteriaService = { ouvrirCompte: jest.fn(), ajouterSousCompte: jest.fn(), ajouterLigne: jest.fn(), fermerCompte: jest.fn(), annulerCompte: jest.fn() };
     depensesService = { creer: jest.fn(), modifier: jest.fn() };
     facturesService = { create: jest.fn() };
+    fermetures = { fermer: jest.fn().mockResolvedValue({ id: "f-1", syncVersion: 1 }) };
     approvisionnement = {
       creerTransfert: jest.fn(),
       recevoirTransfert: jest.fn().mockResolvedValue({ syncVersion: 2 }),
@@ -73,7 +76,7 @@ describe("SyncService", () => {
     };
     service = new SyncService(
       prisma, chambresService, reservationsService, produitsService, stockService, cafeteriaService, depensesService, facturesService,
-      { update: jest.fn() } as any, { emettre: jest.fn() } as any, approvisionnement
+      { update: jest.fn() } as any, { emettre: jest.fn() } as any, approvisionnement, fermetures
     );
   });
 
@@ -120,6 +123,43 @@ describe("SyncService", () => {
       );
       expect(resultats[0].statut).toBe("ERROR");
       expect(approvisionnement.creerTransfert).not.toHaveBeenCalled();
+    });
+
+    it("lot 3 — une journée fermée sans connexion passe au service en mode hors ligne, l'article créé plus tôt remplacé par son vrai identifiant", async () => {
+      prisma.syncCorrespondance.findMany.mockResolvedValue([{ localId: "local-produit", remoteId: A }]);
+      const { resultats } = await service.push(
+        {
+          operations: [
+            {
+              entiteType: "FermetureJournee",
+              localId: "local-f",
+              operation: "CREATE",
+              payload: { pointDeVenteId: P1, comptages: [{ produitId: "local-produit", compte: 2, casse: 1 }], especesUSD: 6, especesCDF: 0, motif: "bouteille disparue" },
+            },
+          ],
+        } as any,
+        cafetaria
+      );
+      expect(resultats[0]).toMatchObject({ statut: "SYNCED", remoteId: "f-1" });
+      const [dto, user, options] = fermetures.fermer.mock.calls[0];
+      expect(dto).toMatchObject({ pointDeVenteId: P1, especesUSD: 6, motif: "bouteille disparue" });
+      expect(dto.comptages[0]).toMatchObject({ produitId: A, compte: 2, casse: 1 });
+      expect(user).toBe(cafetaria);
+      expect(options).toEqual({ horsLigne: true });
+    });
+
+    it("lot 3 — un magasinier ne peut pas fermer la journée d'un comptoir", async () => {
+      const { resultats } = await service.push(
+        { operations: [{ entiteType: "FermetureJournee", localId: "x", operation: "CREATE", payload: { pointDeVenteId: P1, comptages: [], especesUSD: 0, especesCDF: 0 } }] } as any,
+        magasinier
+      );
+      expect(resultats[0].statut).toBe("ERROR");
+      expect(fermetures.fermer).not.toHaveBeenCalled();
+    });
+
+    it("lot 3 — un vendeur ne reçoit que les fermetures de son point de vente", async () => {
+      await service.pull({ depuis: "2026-01-01T00:00:00.000Z", entites: "FermetureJournee" } as any, { ...cafetaria, pointDeVenteId: "vip" } as any);
+      expect(prisma.fermetureJournee.findMany.mock.calls[0][0].where).toMatchObject({ pointDeVenteId: "vip" });
     });
 
     it("un vendeur ne reçoit que les envois et demandes de son point de vente", async () => {
@@ -386,6 +426,7 @@ describe("SyncService", () => {
           "TransfertStock",
           "DemandeStock",
           "LivraisonStock",
+          "FermetureJournee",
           "Fournisseur",
           "_meta",
         ].sort()

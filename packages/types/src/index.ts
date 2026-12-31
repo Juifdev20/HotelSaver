@@ -169,6 +169,86 @@ export interface LivraisonStock {
   syncVersion: number;
 }
 
+/** Une ligne de la fiche de fermeture (lot 3), au format de la fiche papier : SI + entrée = ST ; ST − vente − moisie − casse … = SF. */
+export interface LigneFermeture {
+  produitId: string;
+  nom: string;
+  prix: number;
+  devise: "USD" | "CDF";
+  /** Stock initial (début de journée). */
+  si: number;
+  /** Entrées : livraisons, réceptions d'envois, entrées manuelles. */
+  entree: number;
+  /** Stock total = SI + entrée. */
+  st: number;
+  /** Vendu (ventes − retours de ventes annulées). */
+  vente: number;
+  /** Envoyé à un autre point de vente. */
+  envoye: number;
+  /** Pertes de la journée, puis celles déclarées à la fermeture. */
+  moisie: number;
+  casse: number;
+  autresPertes: number;
+  /** Ajustements de la journée (positifs ou négatifs). */
+  ajustement: number;
+  /** Stock final attendu par l'application, avant le comptage. */
+  sfAttendu: number;
+  /** Stock final compté par le vendeur. */
+  sfCompte: number;
+  /** Écart inexpliqué : compté − (attendu − moisie et casse déclarées). Négatif = manquant. */
+  ecart: number;
+  /** Valeur de la vente au prix du produit (colonne « Observation » du papier). */
+  valeurVente: number;
+}
+
+/** Montants d'une devise dans une fermeture. Jamais additionnés entre devises. */
+export interface ArgentFermetureDevise {
+  /** Tous les reçus de la journée (espèces, mobile money, chambres). */
+  ventes: number;
+  /** Espèces qui doivent être dans la caisse (monnaie rendue déduite). */
+  especes: number;
+  mobileMoney: number;
+  /** Mis sur la note d'une chambre : rien à remettre au comptoir. */
+  chambres: number;
+  /** Valeur des articles manquants au comptage (prix de vente). */
+  manquants: number;
+  /** Total dû = espèces + mobile money + manquants. */
+  du: number;
+  /** Espèces remises par le vendeur. */
+  especesRemises: number;
+  /** Remis = espèces remises + mobile money. */
+  remis: number;
+  /** Remis − dû : négatif = il manque de l'argent. */
+  difference: number;
+}
+
+export interface ArgentFermeture {
+  USD: ArgentFermetureDevise;
+  CDF: ArgentFermetureDevise;
+  /** Reçus comptés dans la journée. */
+  nombreRecus: number;
+}
+
+/** Fermeture de la journée d'un point de vente (lot 3), entité synchronisée. */
+export interface FermetureJournee {
+  id: string;
+  pointDeVenteId: string;
+  debut: string | null;
+  fin: string;
+  statut: "FERMEE" | "ROUVERTE";
+  fermeeParId: string;
+  fermeeParNom: string;
+  lignes: LigneFermeture[];
+  argent: ArgentFermeture;
+  motifDifference: string | null;
+  rouverteParNom: string | null;
+  rouverteLe: string | null;
+  motifReouverture: string | null;
+  createdAt: string;
+  updatedAt: string;
+  syncVersion: number;
+}
+
 /** Un fournisseur de l'hôtel (GET /fournisseurs, lot 2). */
 export interface Fournisseur {
   id: string;
@@ -561,6 +641,10 @@ export interface MouvementStock {
   motif: string | null;
   /** Emplacement (lot 2.2) ; null = comptoir principal. */
   pointDeVenteId?: string | null;
+  /** Lot 3 : MOISIE, CASSE ou null. */
+  categorie?: string | null;
+  /** Lot 3 : fermeture qui a compté ce mouvement ; null = journée en cours. */
+  fermetureId?: string | null;
   createdBy: string;
   createdAt: string;
   produit: Produit;
@@ -1032,6 +1116,10 @@ export const TYPES_NOTIFICATION = [
   "ENVOI_STOCK",
   "ECART_RECEPTION",
   "LIVRAISON_A_VALIDER",
+  // Lot 3 : fermeture de journée.
+  "FERMETURE_JOURNEE",
+  "ECART_FERMETURE",
+  "FERMETURE_ROUVERTE",
 ] as const;
 export type TypeNotification = (typeof TYPES_NOTIFICATION)[number];
 
@@ -1068,6 +1156,9 @@ export const CATEGORIE_PAR_TYPE: Record<TypeNotification, CategorieNotification>
   ENVOI_STOCK: "stock",
   ECART_RECEPTION: "securite",
   LIVRAISON_A_VALIDER: "stock",
+  FERMETURE_JOURNEE: "quotidien",
+  ECART_FERMETURE: "securite",
+  FERMETURE_ROUVERTE: "securite",
 };
 
 /** GET /notifications/push/etat — où en sont les notifications « téléphone fermé » pour CET utilisateur. */
@@ -1091,7 +1182,7 @@ export interface ResultatTestPush {
 }
 
 /** Écrans que le clic sur une notification peut ouvrir (mêmes ids que la navigation des apps). */
-export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement";
+export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement" | "fermeture";
 
 export interface LienNotification {
   ecran: EcranNotification;

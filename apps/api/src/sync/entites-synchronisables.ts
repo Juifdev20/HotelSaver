@@ -23,6 +23,8 @@ export const ENTITES_PUSH = [
   "TransfertStock",
   "DemandeStock",
   "LivraisonStock",
+  // Fermeture de journée (lot 3) : l'appareil envoie le comptage et les espèces remises ; le serveur refait toute la fiche.
+  "FermetureJournee",
 ] as const;
 export type EntitePush = (typeof ENTITES_PUSH)[number];
 
@@ -64,5 +66,6 @@ export const ACCESSEUR_PRISMA: Record<EntitePull, string> = {
   TransfertStock: "transfertStock",
   DemandeStock: "demandeStock",
   LivraisonStock: "livraisonStock",
+  FermetureJournee: "fermetureJournee",
   Fournisseur: "fournisseur",
 };

@@ -11,6 +11,8 @@ export type {
   DonneesTransfert,
   DonneesDemandeStock,
   DonneesLivraison,
+  DonneesFermeture,
+  PreparationFermeture,
   DonneesOuvrirCompte,
   DonneesProduit,
   FiltresProduits,

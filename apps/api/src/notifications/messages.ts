@@ -313,4 +313,33 @@ export const messages = {
       lien: { ecran: "approvisionnement", id: p.livraisonId },
     };
   },
+
+  // ── Lot 3 : fermeture de journée ──
+  fermetureJournee(p: { point: string; vendeur: string; du: string; remis: string; fermetureId: string }): MessageNotification {
+    return {
+      type: "FERMETURE_JOURNEE",
+      titre: `Journée fermée : ${p.point}`,
+      corps: `${p.vendeur} a fermé la journée. Dû ${p.du} · remis ${p.remis}.`,
+      lien: { ecran: "fermeture", id: p.fermetureId },
+    };
+  },
+
+  ecartFermeture(p: { point: string; vendeur: string; difference: string; manquants: string; motif: string; fermetureId: string }): MessageNotification {
+    const morceaux = [p.difference ? `différence ${p.difference}` : "", p.manquants ? `manquants : ${p.manquants}` : ""].filter(Boolean).join(" ; ");
+    return {
+      type: "ECART_FERMETURE",
+      titre: `Écart à la fermeture : ${p.point}`,
+      corps: `${p.vendeur} : ${morceaux}.${p.motif ? ` Motif : ${p.motif}` : ""}`,
+      lien: { ecran: "fermeture", id: p.fermetureId },
+    };
+  },
+
+  fermetureRouverte(p: { point: string; par: string; motif: string; fermetureId: string }): MessageNotification {
+    return {
+      type: "FERMETURE_ROUVERTE",
+      titre: `Journée rouverte : ${p.point}`,
+      corps: `${p.par} a rouvert la journée. Motif : ${p.motif}. Comptez à nouveau et refermez.`,
+      lien: { ecran: "fermeture", id: p.fermetureId },
+    };
+  },
 };

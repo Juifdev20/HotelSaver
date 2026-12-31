@@ -1,4 +1,4 @@
-import { acomptesEncaisses, emplacementSepare, repartitionDuStock, idStockEmplacement, pointDuVendeur, roleAffecteAUnPointDeVente } from "@hotel-chicago/regles";
+import { acomptesEncaisses, argentDeLaJournee, emplacementSepare, repartitionDuStock, idStockEmplacement, pointDuVendeur, roleAffecteAUnPointDeVente } from "@hotel-chicago/regles";
 import {
   ClientApi,
   ErreurApi,
@@ -12,6 +12,8 @@ import {
   type DonneesMouvementStock,
   type DonneesDemandeStock,
   type DonneesLivraison,
+  type DonneesFermeture,
+  type PreparationFermeture,
   type DonneesTransfert,
   type DonneesOuvrirCompte,
   type DonneesProduit,
@@ -29,6 +31,7 @@ import type {
   DemandeStock,
   Fournisseur,
   LivraisonStock,
+  FermetureJournee,
   PointDeVente,
   TransfertStock,
   Chambre,
@@ -468,6 +471,38 @@ export class ClientHorsLigne extends ClientApi {
     const livraison = await super.validerLivraison(this.exigerEnregistre(id, "Cette livraison"));
     await this.s.appliquerLignesServeur("LivraisonStock", [livraison]);
     return livraison;
+  }
+
+  // ================================================================== Fermeture de journée (lot 3)
+
+  override async listerFermetures(pointDeVenteId?: string): Promise<FermetureJournee[]> {
+    if (!this.local()) return super.listerFermetures(pointDeVenteId);
+    const vendeur = this.pointSiVendeur();
+    const point = vendeur !== undefined ? (vendeur ?? "__aucun__") : pointDeVenteId;
+    return this.s
+      .lister("FermetureJournee")
+      .filter((f) => !point || f.pointDeVenteId === point)
+      .sort((a, b) => String(b.fin).localeCompare(String(a.fin)))
+      .slice(0, 200) as unknown as FermetureJournee[];
+  }
+
+  /** La fiche de la journée en cours, calculée sur l'appareil (aussi sans connexion). */
+  override async preparerFermeture(pointDeVenteId: string): Promise<PreparationFermeture> {
+    if (!this.local()) return super.preparerFermeture(pointDeVenteId);
+    const etat = this.ecritures.journeeDuPoint(pointDeVenteId);
+    return { pointDeVenteId, debut: etat.debut, lignes: etat.lignes, argent: argentDeLaJournee(etat.ventes as never, [], {}), comptesOuverts: etat.comptesOuverts };
+  }
+
+  override async fermerJournee(donnees: DonneesFermeture): Promise<FermetureJournee> {
+    return (await this.ecritures.fermerJournee(donnees)) as unknown as FermetureJournee;
+  }
+
+  /** En ligne seulement (comptable, patron) : la journée rouverte et le stock rétabli arrivent ensuite par la synchronisation. */
+  override async rouvrirFermeture(id: string, motif: string): Promise<FermetureJournee> {
+    const f = await super.rouvrirFermeture(this.exigerEnregistre(id, "Cette fermeture"), motif);
+    await this.s.appliquerLignesServeur("FermetureJournee", [f]);
+    this.ctx.declencher();
+    return f;
   }
 
   override async stockBas(): Promise<Produit[]> {

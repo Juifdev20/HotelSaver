@@ -34,6 +34,8 @@ import { MajStatutLigneDto } from "../cafeteria/dto/maj-statut-ligne.dto";
 import { ConflitTransitoireException } from "../common/conflit-transitoire.exception";
 import { ApprovisionnementService } from "../approvisionnement/approvisionnement.service";
 import { ActionDemandeDto, ActionTransfertDto, CreerDemandeDto, CreerLivraisonDto, CreerTransfertDto } from "../approvisionnement/dto/approvisionnement.dto";
+import { FermeturesService } from "../fermetures/fermetures.service";
+import { FermerJourneeDto } from "../fermetures/dto/fermeture.dto";
 import { departementDuRole } from "../common/departement";
 import { ACCESSEUR_PRISMA, ACTIONS_RESERVATION, ENTITES_PULL, EntitePull, EntitePush, TypeOperationPush } from "./entites-synchronisables";
 import { SyncPushDto } from "./dto/sync-push.dto";
@@ -81,16 +83,19 @@ const ROLES_LECTURE: Record<EntitePull, Role[]> = {
   Client: [Role.RECEPTIONNISTE, Role.PATRON],
   Facture: [Role.RECEPTIONNISTE, Role.PATRON],
   Produit: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT],
-  MouvementStock: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
+  MouvementStock: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
   CompteCafeteria: [Role.CAFETARIA, Role.PATRON],
   SousCompte: [Role.CAFETARIA, Role.PATRON],
   LigneCommande: [Role.CAFETARIA, Role.PATRON],
-  VenteCafeteria: [Role.CAFETARIA, Role.PATRON],
+  // Lot 3 : le comptable et le restaurant lisent aussi les reçus (fiche de fermeture calculée sur l'appareil).
+  VenteCafeteria: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE],
   Depense: [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.PATRON],
   StockEmplacement: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT],
   TransfertStock: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
   DemandeStock: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
   LivraisonStock: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
+  // La caisse voit les fermetures (elle recevra les versements au lot 4).
+  FermetureJournee: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.CAISSIER],
   Fournisseur: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
 };
 
@@ -117,6 +122,8 @@ const FONCTION_PAR_ENTITE: Partial<Record<TypeOperationPush | EntitePull, string
   ActionTransfert: "MAGASIN",
   ActionDemande: "MAGASIN",
   Fournisseur: "MAGASIN",
+  // Fermeture de journée (lot 3) : fonction CAFETERIA, comme les routes /fermetures.
+  FermetureJournee: "CAFETERIA",
 };
 
 const ouverte = (currentUser: UtilisateurAuthentifie, entite: string): boolean => {
@@ -142,6 +149,10 @@ const FILTRE_LECTURE: Partial<Record<EntitePull, (user: UtilisateurAuthentifie) 
     return point ? { OR: [{ sourceId: point }, { destinationId: point }] } : {};
   },
   DemandeStock: (user) => {
+    const point = pointVendeur(user);
+    return point ? { pointDeVenteId: point } : {};
+  },
+  FermetureJournee: (user) => {
     const point = pointVendeur(user);
     return point ? { pointDeVenteId: point } : {};
   },
@@ -191,7 +202,8 @@ export class SyncService {
     private readonly facturesService: FacturesService,
     private readonly clientsService: ClientsService,
     private readonly notifications: NotificationsService,
-    private readonly approvisionnement: ApprovisionnementService
+    private readonly approvisionnement: ApprovisionnementService,
+    private readonly fermetures: FermeturesService
   ) {
     // Chaque entité délègue à son service métier existant plutôt qu'à un
     // passthrough Prisma générique : ça réutilise gratuitement toute la
@@ -360,6 +372,15 @@ export class SyncService {
         create: async (payload, currentUser) => {
           const l = await this.approvisionnement.creerLivraison(await this.valider(CreerLivraisonDto, payload), currentUser);
           return { id: l.id, syncVersion: l.syncVersion };
+        },
+      },
+      // Fermeture de journée (lot 3) : déjà faite sur l'appareil ; le serveur refait la fiche avec ses données et l'enregistre quoi qu'il voie.
+      FermetureJournee: {
+        rolesCreate: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const f = await this.fermetures.fermer(await this.valider(FermerJourneeDto, payload), currentUser, { horsLigne: true });
+          return { id: f.id, syncVersion: f.syncVersion };
         },
       },
       ActionTransfert: {
@@ -697,9 +718,10 @@ export class SyncService {
       const v = payload[cle];
       if (typeof v === "string" && vers.has(v)) payload[cle] = vers.get(v);
     }
-    // Lignes d'un document d'approvisionnement (lot 2.3) : un article créé plus tôt dans la même file.
-    if (Array.isArray(payload.lignes)) {
-      payload.lignes = payload.lignes.map((l: unknown) => {
+    // Lignes d'un document d'approvisionnement (lot 2.3), comptages d'une fermeture (lot 3) : un article créé plus tôt dans la même file.
+    for (const cle of ["lignes", "comptages"] as const) {
+      if (!Array.isArray(payload[cle])) continue;
+      payload[cle] = payload[cle].map((l: unknown) => {
         const ligne = l as { produitId?: unknown };
         return ligne && typeof ligne.produitId === "string" && vers.has(ligne.produitId) ? { ...ligne, produitId: vers.get(ligne.produitId) } : l;
       });
@@ -819,7 +841,9 @@ function referencesDe(operation: PushOperationDto): Set<string> {
     const v = operation.payload?.[cle];
     if (typeof v === "string") refs.add(v);
   }
-  const lignes = operation.payload?.lignes;
-  if (Array.isArray(lignes)) for (const l of lignes) if (l && typeof (l as { produitId?: unknown }).produitId === "string") refs.add((l as { produitId: string }).produitId);
+  for (const cle of ["lignes", "comptages"]) {
+    const lignes = operation.payload?.[cle];
+    if (Array.isArray(lignes)) for (const l of lignes) if (l && typeof (l as { produitId?: unknown }).produitId === "string") refs.add((l as { produitId: string }).produitId);
+  }
   return refs;
 }

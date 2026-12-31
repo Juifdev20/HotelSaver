@@ -4372,3 +4372,38 @@ l'appareil** par `packages/regles/src/tableau-magasin.ts`, depuis le miroir loca
 **Limites assumées.** Pas encore de seuil d'alerte par emplacement (le seuil reste celui du produit, sur le total) : « À envoyer » le remplace
 pour l'instant par « vide ici, disponible là ». Les boutons « Envoyer » ouvrent l'écran Approvisionnement sans pré-remplir l'envoi. Pas de
 migration à cette étape.
+
+## 31/12/2026 — Grands hôtels, lot 3, étape 1 : fermer la journée
+
+**Besoin.** Le comptable de l'hôtel visité compte tout chaque matin pour remplir la fiche papier (SI, entrée, ST, vente, moisie, casse, SF,
+valeur ; dû, remis, différence). Désormais la vente est enregistrée à chaque ticket : à la fermeture, l'application remplit seule la même fiche,
+et le comptage ne sert plus qu'à contrôler.
+
+**Choix.**
+- Nouvelle table `FermetureJournee` (par point de vente) qui garde la fiche (`lignes`), l'argent par devise (`argent`), le motif d'une
+  différence, et la liste des mouvements qu'elle a créés (`mouvementsCrees`). `MouvementStock` et `VenteCafeteria` reçoivent `fermetureId`
+  (la journée qui les a comptés) ; `MouvementStock.categorie` sépare la **moisie** et la **casse** (pertes `PERTE`) ; une vente garde son
+  `pointDeVenteId` (celui des lignes payées). Migration `20261231230000_fermeture_journee` (Test seulement).
+- **La journée** = tout ce qui, au point, n'est pas encore rattaché à une fermeture. La première fermeture ne compte que depuis le début de la
+  journée (heure de Lubumbashi ; avant 6 h, la veille) mais rattache aussi les lignes plus anciennes, pour repartir propre.
+- **Pointage** (`pointageDuJour`, `packages/regles`) : SI = SF − entrée + envoyé + vente + pertes − ajustements. Le vendeur ne corrige que ce
+  qui diffère (case vide = attendu). L'écart inexpliqué devient un mouvement `COMPTAGE` (signé), la moisie et la casse des `PERTE` ; tous
+  rattachés à la fermeture.
+- **Argent, par devise, jamais additionnées** : dû = espèces encaissées (rendu déduit) + mobile money + manquants × prix de vente ; remis =
+  espèces remises + mobile money ; différence = remis − dû, **motif obligatoire** si elle n'est pas nulle. Les notes de chambre sont montrées à
+  part, les reçus annulés exclus.
+- **Qui** : le vendeur pour SON point ; le comptable et le patron pour n'importe quel point (vendeur absent). Les comptes encore ouverts
+  bloquent la fermeture en ligne (409). **Rouvrir** : comptable ou patron, motif obligatoire, la dernière fermeture du point seulement, en
+  ligne ; les mouvements créés sont compensés (jamais effacés) et ventes et mouvements retournent dans la journée en cours.
+- **Hors ligne** : l'appareil calcule la fiche avec les mêmes fonctions (`Ecritures.fermerJournee`, ventes pas encore envoyées comprises) ;
+  l'opération `FermetureJournee` part dans la file et le **serveur refait la fiche** : sa version fait foi. Arrivée hors ligne, une fermeture
+  n'est jamais refusée pour un compte ouvert ; si le serveur trouve une différence que l'appareil n'avait pas, il met un motif automatique.
+- **Notifications** : fermeture → contrôle de la journée, caisse, patron ; différence → comptable et patron (sécurité) ; réouverture → vendeurs du
+  point, comptable, patron. La caisse lit les fermetures (préparation du lot 4).
+- Écrans « Fermer la journée » (bureau et mobile, section Cafétéria) ; l'écran Stock propose « Moisie / Casse / Autre perte » pour une perte.
+
+**Limites assumées.** La fiche de l'appareil peut différer de celle du serveur (livraison pas encore synchronisée, vente d'un autre poste) : celle
+du serveur fait foi et remplace la locale à la synchronisation. Les genres de perte sont fixes (moisie, casse) et pas encore réglables par hôtel.
+La réouverture exige la connexion. Un reçu annulé après la fermeture tombe dans la journée suivante. Suivi en direct (3.2) et fiche imprimable /
+Excel (3.3) viennent ensuite. Scénarios `appareil.e2e-spec.ts` (lot 3) et `isolation.e2e-spec.ts` (`/fermetures`) écrits, à lancer sur une
+machine avec PostgreSQL local.

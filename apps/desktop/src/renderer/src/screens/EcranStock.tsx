@@ -69,6 +69,8 @@ export function EcranStock({ client, role, interfaceImprimante = null, utilisate
   const [type,       setType]       = useState<(typeof TYPES)[number]["valeur"]>("ENTREE");
   const [quantite,   setQuantite]   = useState("");
   const [motif,      setMotif]      = useState("");
+  // Lot 3 : genre de la perte (colonnes Moisie et Casse de la fiche de fermeture).
+  const [categorie,  setCategorie]  = useState<"" | "MOISIE" | "CASSE">("");
   const [enEnvoi,    setEnEnvoi]    = useState(false);
   const [erreurForm, setErreurForm] = useState<string | null>(null);
   // Lot 2.2 : stock par comptoir (patron, comptable, magasin) et emplacement visé par une entrée. Un vendeur ne touche qu'à son comptoir.
@@ -92,6 +94,7 @@ export function EcranStock({ client, role, interfaceImprimante = null, utilisate
   function ouvrirFormulaire(pId?: string) {
     setProduitId(pId ?? "");
     setType("ENTREE");
+    setCategorie("");
     setQuantite("");
     setMotif("");
     setColis("");
@@ -121,6 +124,7 @@ export function EcranStock({ client, role, interfaceImprimante = null, utilisate
         quantite: qte,
         motif: motif.trim() || undefined,
         ...(plusieursEmplacements && emplacementId ? { pointDeVenteId: emplacementId } : {}),
+        ...(type === "PERTE" && categorie ? { categorie } : {}),
       });
       setFormulaireOuvert(false);
       charger();
@@ -300,6 +304,16 @@ export function EcranStock({ client, role, interfaceImprimante = null, utilisate
               {typesPermis.map((t) => (
                 <button key={t.valeur} type="button" className="puce" aria-pressed={type === t.valeur} onClick={() => setType(t.valeur)}>
                   {t.libelle}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {type === "PERTE" && (
+            <div className="puces" role="group" aria-label="Genre de perte">
+              {([["", "Autre perte"], ["MOISIE", "Moisie (abîmé, périmé)"], ["CASSE", "Casse"]] as const).map(([valeur, libelle]) => (
+                <button key={valeur || "autre"} type="button" className="puce" aria-pressed={categorie === valeur} onClick={() => setCategorie(valeur)}>
+                  {libelle}
                 </button>
               ))}
             </div>

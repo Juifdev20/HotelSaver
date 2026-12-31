@@ -34,10 +34,12 @@ export function reecrireReferences<T extends Record<string, any>>(objet: T, anci
       copie[cle] = nouveau;
     }
   }
-  // Lignes d'un document d'approvisionnement (lot 2.3) : un article créé sans connexion, enregistré entre-temps.
-  if (Array.isArray(objet.lignes) && objet.lignes.some((l: any) => l?.produitId === ancien)) {
-    copie ??= { ...objet };
-    copie.lignes = objet.lignes.map((l: any) => (l?.produitId === ancien ? { ...l, produitId: nouveau } : l));
+  // Lignes d'un document d'approvisionnement (lot 2.3), comptages d'une fermeture (lot 3) : un article créé sans connexion, enregistré entre-temps.
+  for (const liste of ["lignes", "comptages"]) {
+    if (Array.isArray(objet[liste]) && objet[liste].some((l: any) => l?.produitId === ancien)) {
+      copie ??= { ...objet };
+      copie[liste] = objet[liste].map((l: any) => (l?.produitId === ancien ? { ...l, produitId: nouveau } : l));
+    }
   }
   return copie as T | null;
 }

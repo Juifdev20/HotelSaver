@@ -21,7 +21,7 @@ import { messages } from "../notifications/messages";
 import { CreateMouvementDto } from "./dto/create-mouvement.dto";
 import { FindMouvementsQueryDto } from "./dto/find-mouvements.query.dto";
 import { LancerInventaireDto } from "./dto/lancer-inventaire.dto";
-import { TYPE_RETOUR_VENTE, TYPE_TRANSFERT, TypeMouvement } from "./types-mouvement";
+import { TYPE_COMPTAGE, TYPE_RETOUR_VENTE, TYPE_TRANSFERT, TypeMouvement } from "./types-mouvement";
 import { BrandingPdf } from "../rapports/pdf/commun";
 import { genererPdfInventaire } from "../rapports/pdf/inventaire";
 
@@ -36,6 +36,8 @@ export interface ParamsMouvement {
   createdBy: string;
   /** Emplacement SÉPARÉ (comptoir B, magasin…) ; absent/null = comptoir principal (lot 2.2). */
   pointDeVenteId?: string | null;
+  /** Lot 3 : genre d'une perte (MOISIE, CASSE). */
+  categorie?: string | null;
 }
 
 /** Exécute `fn` dans une transaction : la sienne si `client` en est déjà une, une nouvelle sinon (stock d'un emplacement + total ensemble). */
@@ -76,6 +78,7 @@ export class StockService {
       motif: dto.motif,
       createdBy,
       pointDeVenteId,
+      categorie: dto.type === "PERTE" ? (dto.categorie ?? null) : null,
     });
   }
 
@@ -281,7 +284,20 @@ export class StockService {
    */
   async mouvementAutomatique(
     client: ClientOuTransaction,
-    p: { hotelId: string; produitId: string; pointDeVenteId: string | null; type: "ENTREE" | "PERTE" | typeof TYPE_TRANSFERT; quantite: number; motif: string; createdBy: string; autoriserNegatif?: boolean }
+    p: {
+      hotelId: string;
+      produitId: string;
+      pointDeVenteId: string | null;
+      type: "ENTREE" | "PERTE" | typeof TYPE_TRANSFERT | typeof TYPE_COMPTAGE;
+      quantite: number;
+      motif: string;
+      createdBy: string;
+      autoriserNegatif?: boolean;
+      /** Lot 3 : MOISIE / CASSE pour une perte. */
+      categorie?: string | null;
+      /** Lot 3 : fermeture de journée à laquelle ce mouvement appartient déjà. */
+      fermetureId?: string | null;
+    }
   ) {
     const delta = p.type === "PERTE" ? -Math.abs(p.quantite) : p.type === "ENTREE" ? Math.abs(p.quantite) : p.quantite;
     if (delta === 0) return null;
@@ -301,11 +317,13 @@ export class StockService {
       data: {
         hotelId: p.hotelId,
         produitId: p.produitId,
-        quantite: p.type === TYPE_TRANSFERT ? delta : Math.abs(delta),
+        quantite: p.type === TYPE_TRANSFERT || p.type === TYPE_COMPTAGE ? delta : Math.abs(delta),
         type: p.type,
         motif: p.motif.slice(0, 300),
         createdBy: p.createdBy,
         pointDeVenteId: p.pointDeVenteId,
+        categorie: p.categorie ?? null,
+        fermetureId: p.fermetureId ?? null,
       },
     });
   }
@@ -391,7 +409,7 @@ export class StockService {
       let entrees = 0, sortiesVentes = 0, pertes = 0, ajustements = 0;
       for (const m of mouvs) {
         const q    = Number(m.quantite);
-        const signe = m.type === "ENTREE" || m.type === "AJUSTEMENT" || m.type === TYPE_RETOUR_VENTE || m.type === TYPE_TRANSFERT ? 1 : -1;
+        const signe = m.type === "ENTREE" || m.type === "AJUSTEMENT" || m.type === TYPE_RETOUR_VENTE || m.type === TYPE_TRANSFERT || m.type === TYPE_COMPTAGE ? 1 : -1;
         if (m.createdAt > fin) {
           apresFin += signe * q;
           continue;
@@ -547,6 +565,7 @@ export class StockService {
         motif: params.motif,
         createdBy: params.createdBy,
         pointDeVenteId: params.pointDeVenteId ?? null,
+        categorie: params.categorie ?? null,
       },
     });
   }

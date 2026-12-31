@@ -332,6 +332,82 @@ decrire("Appareils hors ligne face au vrai serveur", () => {
     await p.utilisateur.updateMany({ where: { id: { in: [mag.id, vend.id] } }, data: { actif: false } });
   });
 
+  it("lot 3 — vendeur sans connexion : il vend, compte (une casse, une bouteille manquante), remet l'argent et ferme ; le serveur refait la même fiche", async () => {
+    // « Bar-A » : un comptoir avec 6 bières (comptées aussi dans le total), et son vendeur.
+    await p.hotel.update({ where: { id: A.hotelId }, data: { pointDeVentePrincipalId: A.pointDeVenteId } });
+    const bar = await p.pointDeVente.create({ data: { hotelId: A.hotelId, nom: "Bar-A" } });
+    const vendeur = await p.utilisateur.create({
+      data: { hotelId: A.hotelId, nom: "Vendeur Bar A", role: "CAFETARIA", supabaseAuthId: "A-auth-bar", email: "A-auth-bar@exemple.test", pointDeVenteId: bar.id },
+    });
+    const idLigne = `${A.produitId}:${bar.id}`;
+    await p.stockEmplacement.create({ data: { id: idLigne, hotelId: A.hotelId, produitId: A.produitId, pointDeVenteId: bar.id, quantite: 6 } });
+    await p.produit.update({ where: { id: A.produitId }, data: { stockActuel: { increment: 6 }, syncVersion: { increment: 1 } } });
+    const prix = Number((await p.produit.findUnique({ where: { id: A.produitId } })).prix);
+
+    const profil = { userId: vendeur.id, hotelId: A.hotelId, role: "CAFETARIA" as const, nom: "Vendeur Bar A", pointDeVenteId: bar.id, pointDeVentePrincipalId: A.pointDeVenteId };
+    const miroir = await ouvrirMiroir({
+      persistance: new PersistanceMemoire(),
+      baseUrl: url,
+      getAccessToken: () => jwt.sign({ sub: "A-auth-bar", dev: "F1" }, SECRET),
+      utilisateur: () => profil,
+    });
+    appareils.push(miroir);
+    await synchroniser(miroir);
+
+    coupes.add("F1");
+    const compte = await miroir.client.ouvrirCompteCafeteria({ tableOuNom: "Bar table 1" });
+    await miroir.client.ajouterLigne(compte.id, { sousCompteId: compte.sousComptes[0].id, produitId: A.produitId, quantite: 2 });
+    // Un compte encore ouvert n'empêche pas la fermeture hors ligne… mais on encaisse d'abord, comme il se doit.
+    await miroir.client.encaisserCompte(compte.id, { mode: "GROUPE", modePaiement: "CASH" as any });
+
+    // La fiche se remplit seule sur l'appareil : 6 au début, 2 vendues, 4 attendues.
+    const prep = await miroir.client.preparerFermeture(bar.id);
+    const ligneFiche = prep.lignes.find((l) => l.produitId === A.produitId)!;
+    expect([ligneFiche.si, ligneFiche.vente, ligneFiche.sfAttendu]).toEqual([6, 2, 4]);
+    expect(prep.argent.USD.especes).toBe(2 * prix);
+
+    // Une bouteille cassée, 2 comptées (1 manquante) ; il remet l'argent des 2 ventes : il manque le prix d'une bouteille.
+    await expect(
+      miroir.client.fermerJournee({ pointDeVenteId: bar.id, comptages: [{ produitId: A.produitId, compte: 2, casse: 1 }], especesUSD: 2 * prix, especesCDF: 0 }),
+    ).rejects.toThrow(/différence/i);
+    const locale = await miroir.client.fermerJournee({
+      pointDeVenteId: bar.id,
+      comptages: [{ produitId: A.produitId, compte: 2, casse: 1 }],
+      especesUSD: 2 * prix,
+      especesCDF: 0,
+      motif: "bouteille disparue",
+    });
+    expect(locale.argent.USD.difference).toBe(-prix);
+    expect((await miroir.client.listerFermetures()).map((f) => f.id)).toContain(locale.id);
+
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(miroir);
+    expect(await miroir.actionsEnAttente()).toBe(0);
+
+    // Le serveur a refait la même fiche, étiqueté la vente et les mouvements, et le stock du comptoir est bien 2.
+    const f = await p.fermetureJournee.findFirst({ where: { hotelId: A.hotelId, pointDeVenteId: bar.id } });
+    expect(f.statut).toBe("FERMEE");
+    expect(f.motifDifference).toBe("bouteille disparue");
+    expect((f.argent as any).USD.difference).toBe(-prix);
+    const ligneServeur = (f.lignes as any[]).find((l) => l.produitId === A.produitId);
+    expect([ligneServeur.si, ligneServeur.vente, ligneServeur.casse, ligneServeur.sfCompte, ligneServeur.ecart]).toEqual([6, 2, 1, 2, -1]);
+    expect(Number((await p.stockEmplacement.findUnique({ where: { id: idLigne } })).quantite)).toBe(2);
+    const vente = await p.venteCafeteria.findFirst({ where: { hotelId: A.hotelId, pointDeVenteId: bar.id } });
+    expect(vente.fermetureId).toBe(f.id);
+    const crees = await p.mouvementStock.findMany({ where: { hotelId: A.hotelId, fermetureId: f.id, type: { in: ["PERTE", "COMPTAGE"] } } });
+    expect(crees.map((m: any) => [m.type, m.categorie, Number(m.quantite)]).sort()).toEqual([["COMPTAGE", null, -1], ["PERTE", "CASSE", 1]].sort());
+    expect((await miroir.client.listerFermetures()).filter((x) => x.pointDeVenteId === bar.id)).toHaveLength(1);
+
+    // Une fermeture dès le lendemain ne recompte pas la vente déjà fermée.
+    const suivante = await miroir.client.preparerFermeture(bar.id);
+    expect(suivante.lignes.find((l) => l.produitId === A.produitId)?.vente ?? 0).toBe(0);
+
+    // Remise en état pour les scénarios suivants.
+    await p.stockEmplacement.deleteMany({ where: { pointDeVenteId: bar.id } });
+    await p.utilisateur.update({ where: { id: vendeur.id }, data: { actif: false } });
+  });
+
   it("deux changements d'état d'une chambre faits hors ligne, l'un sur l'autre : aucun faux conflit", async () => {
     const recep = await creerAppareil("R6", A, "recep");
     await synchroniser(recep);

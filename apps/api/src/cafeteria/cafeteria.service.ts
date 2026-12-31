@@ -32,6 +32,11 @@ export interface OptionsEncaissement {
 type CompteComplet = Prisma.CompteCafeteriaGetPayload<{ include: typeof INCLUDE_COMPTE_COMPLET }>;
 type LigneAvecProduit = CompteComplet["sousComptes"][number]["lignes"][number];
 
+/** Lot 3 : le comptoir d'un reçu = celui des articles réglés (le premier qui en a un) ; null = comptoir principal. */
+function pointDesLignes(lignes: readonly { pointDeVenteId?: string | null }[]): string | null {
+  return lignes.find((l) => l.pointDeVenteId)?.pointDeVenteId ?? null;
+}
+
 @Injectable()
 export class CafeteriaService {
   constructor(
@@ -698,6 +703,7 @@ export class CafeteriaService {
         montantMonnaieRendue: encaissement.montantMonnaieRendue,
         reservationLieeId: dto.reservationLieeId,
         createdBy,
+        pointDeVenteId: pointDesLignes(lignes),
         numeroRecu: await this.genererNumeroRecu(tx, hotelId),
         numeroProvisoire,
       },
@@ -726,6 +732,7 @@ export class CafeteriaService {
             modePaiement: dto.modePaiement,
             reservationLieeId: dto.reservationLieeId,
             createdBy,
+            pointDeVenteId: pointDesLignes(sousComptesAvecLignes[i].lignes),
             numeroRecu: await this.genererNumeroRecu(tx, hotelId),
             numeroProvisoire: numerosProvisoires?.[i],
           },
@@ -765,6 +772,7 @@ export class CafeteriaService {
             reservationLieeId: dto.reservationLieeId,
             lotEncaissement,
             createdBy,
+            pointDeVenteId: pointDesLignes(lignes),
             numeroRecu: await this.genererNumeroRecu(tx, hotelId),
             numeroProvisoire: numerosProvisoires?.[i],
           },

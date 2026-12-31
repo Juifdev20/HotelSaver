@@ -12,3 +12,7 @@ export const TYPE_RETOUR_VENTE = "RETOUR_VENTE";
 /** Mouvement AUTOMATIQUE d'un envoi entre deux points de vente (lot 2.3) : quantité SIGNÉE comme un ajustement (− au départ, + à l'arrivée).
  * Ce qui manque à l'arrivée est une PERTE du point d'arrivée, enregistrée à part. */
 export const TYPE_TRANSFERT = "TRANSFERT";
+
+/** Mouvement AUTOMATIQUE d'une fermeture de journée (lot 3) : écart de comptage inexpliqué, SIGNÉ (− manquant, + surplus). La moisie et la
+ * casse déclarées sont des PERTE avec `categorie`. Même valeur que TYPE_COMPTAGE de packages/regles. */
+export const TYPE_COMPTAGE = "COMPTAGE";

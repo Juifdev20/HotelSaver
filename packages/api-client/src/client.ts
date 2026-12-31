@@ -58,6 +58,9 @@ import {
   TransfertStock,
   DemandeStock,
   LivraisonStock,
+  FermetureJournee,
+  ArgentFermeture,
+  LigneFermeture,
   VenteCafeteria,
   VentesRecentes,
 } from "@hotel-chicago/types";
@@ -164,6 +167,8 @@ export interface DonneesMouvementStock {
   motif?: string;
   /** Emplacement (lot 2.2) : absent = celui du vendeur, ou le comptoir principal. Un vendeur ne peut viser que le sien. */
   pointDeVenteId?: string;
+  /** Lot 3 : genre de perte (MOISIE, CASSE) ; absent = autre perte. */
+  categorie?: "MOISIE" | "CASSE";
 }
 
 export interface DonneesOuvrirCompte {
@@ -386,6 +391,26 @@ export interface DonneesLivraison {
   lignes: { produitId: string; quantite: number; colis?: number; prixAchatUnitaire?: number }[];
 }
 
+/** Fermer la journée d'un point de vente (lot 3) : comptage (vide = stock attendu confirmé), espèces remises, motif s'il y a une différence. */
+export interface DonneesFermeture {
+  pointDeVenteId: string;
+  comptages?: { produitId: string; compte?: number; moisie?: number; casse?: number }[];
+  especesUSD?: number;
+  especesCDF?: number;
+  motif?: string;
+}
+
+/** Fiche de la journée en cours, avant comptage (GET /fermetures/preparer, ou calculée sur l'appareil). */
+export interface PreparationFermeture {
+  pointDeVenteId: string;
+  debut: string | null;
+  lignes: Omit<LigneFermeture, "sfCompte" | "ecart">[];
+  /** Sans comptage ni espèces remises : ce que la journée a encaissé. */
+  argent: ArgentFermeture;
+  /** Tables encore ouvertes à ce point : la journée ne se ferme pas tant qu'elles le restent. */
+  comptesOuverts: string[];
+}
+
 /** Miroir exact de apps/api/src/sync/entites-synchronisables.ts. */
 export const ENTITES_PUSH = [
   "Chambre",
@@ -402,6 +427,7 @@ export const ENTITES_PUSH = [
   "TransfertStock",
   "DemandeStock",
   "LivraisonStock",
+  "FermetureJournee",
 ] as const;
 export type EntitePush = (typeof ENTITES_PUSH)[number];
 
@@ -951,6 +977,25 @@ export class ClientApi {
   /** Comptable ou patron : les prix d'achat saisis deviennent ceux des produits (historisés). En ligne seulement. */
   async validerLivraison(id: string): Promise<LivraisonStock> {
     return this.requete<LivraisonStock>(`/approvisionnement/livraisons/${id}/valider`, { method: "POST", body: JSON.stringify({}) });
+  }
+
+  // ── Fermeture de journée (lot 3)
+
+  async listerFermetures(pointDeVenteId?: string): Promise<FermetureJournee[]> {
+    return this.requete<FermetureJournee[]>(`/fermetures${pointDeVenteId ? `?pointDeVenteId=${encodeURIComponent(pointDeVenteId)}` : ""}`);
+  }
+
+  async preparerFermeture(pointDeVenteId: string): Promise<PreparationFermeture> {
+    return this.requete<PreparationFermeture>(`/fermetures/preparer?pointDeVenteId=${encodeURIComponent(pointDeVenteId)}`);
+  }
+
+  async fermerJournee(donnees: DonneesFermeture): Promise<FermetureJournee> {
+    return this.requete<FermetureJournee>("/fermetures", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  /** Comptable ou patron : rouvre la dernière fermeture d'un point (motif obligatoire). En ligne seulement. */
+  async rouvrirFermeture(id: string, motif: string): Promise<FermetureJournee> {
+    return this.requete<FermetureJournee>(`/fermetures/${id}/rouvrir`, { method: "POST", body: JSON.stringify({ motif }) });
   }
 
   async creerMouvementStock(donnees: DonneesMouvementStock): Promise<MouvementStock> {

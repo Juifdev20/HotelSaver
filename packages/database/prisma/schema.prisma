@@ -187,6 +187,7 @@ model Hotel {
   transfertsStock      TransfertStock[]
   demandesStock        DemandeStock[]
   livraisonsStock      LivraisonStock[]
+  fermeturesJournee    FermetureJournee[]
   historiquePrix       HistoriquePrix[]
   chambres             Chambre[]
   clients              Client[]
@@ -571,6 +572,7 @@ model PointDeVente {
   envoisEntrants  TransfertStock[] @relation("TransfertDestination")
   demandesStock   DemandeStock[]
   livraisonsStock LivraisonStock[]
+  fermetures      FermetureJournee[]
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
   syncVersion  Int              @default(1)
@@ -823,6 +825,39 @@ model TransfertStock {
 }
 
 /// Lot 2.3 : demande de stock d'un comptoir au magasin. `lignes` : [{ produitId, nom, quantite }].
+/// Fermeture de la journée d'un point de vente (lot 3, 31/12/2026). Le pointage (SI, entrées, ventes, moisie, casse, SF) et l'argent (dû,
+/// remis, différence) sont calculés par packages/regles, sur l'appareil puis refaits par le serveur, qui fait foi. Les ventes et mouvements
+/// comptés portent `fermetureId`. Rien ne s'efface : une fermeture faite par erreur est ROUVERTE (motif) par le comptable ou le patron.
+model FermetureJournee {
+  id               String       @id @default(uuid())
+  hotel            Hotel        @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId          String
+  pointDeVente     PointDeVente @relation(fields: [pointDeVenteId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  pointDeVenteId   String
+  /// Fin de la fermeture précédente de ce point (null = première fermeture).
+  debut            DateTime?
+  fin              DateTime     @default(now())
+  /// FERMEE | ROUVERTE
+  statut           String       @default("FERMEE")
+  fermeeParId      String
+  fermeeParNom     String
+  /// Fiche article par article (voir LigneFermeture dans packages/types).
+  lignes           Json
+  /// Argent par devise : ventes, espèces attendues, mobile money, chambres, manquants, dû, remis, différence.
+  argent           Json
+  motifDifference  String?
+  /// Mouvements créés par la fermeture (moisie, casse, écart de comptage) : annulés si elle est rouverte.
+  mouvementsCrees  Json         @default("[]")
+  rouverteParNom   String?
+  rouverteLe       DateTime?
+  motifReouverture String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  syncVersion      Int          @default(1)
+
+  @@index([hotelId, pointDeVenteId, fin])
+}
+
 model DemandeStock {
   id             String       @id @default(uuid())
   hotel          Hotel        @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
@@ -938,6 +973,10 @@ model MouvementStock {
   motif       String?
   /// Emplacement du mouvement (lot 2.2) ; null = comptoir principal (et tout mouvement d'avant le lot 2).
   pointDeVenteId String?
+  /// Lot 3 : genre de perte (MOISIE = abîmé ou périmé, CASSE) ; null = autre perte, ou pas une perte.
+  categorie   String?
+  /// Lot 3 : fermeture de journée qui a compté ce mouvement (null = journée encore ouverte).
+  fermetureId String?
   createdBy   String
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -945,6 +984,7 @@ model MouvementStock {
 
   @@index([produitId])
   @@index([hotelId])
+  @@index([hotelId, fermetureId])
 }
 
 model CompteCafeteria {
@@ -1062,11 +1102,16 @@ model VenteCafeteria {
   annuleLe              DateTime?
   motifAnnulation       String?
   createdBy             String
+  /// Lot 3 : comptoir où l'argent a été encaissé (celui des articles réglés) ; null = comptoir principal.
+  pointDeVenteId        String?
+  /// Lot 3 : fermeture de journée qui a compté ce reçu (null = journée encore ouverte).
+  fermetureId           String?
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
   syncVersion           Int             @default(1)
 
   @@unique([hotelId, numeroRecu])
+  @@index([hotelId, fermetureId])
   @@index([compteId])
   @@index([hotelId])
   @@index([hotelId, numeroProvisoire])

@@ -56,6 +56,18 @@ import {
   sommerParDevise,
   STATUTS_OCCUPANTS,
   totauxFactureSejour,
+  appliquerComptage,
+  argentDeLaJournee,
+  aUneDifference,
+  dansLaJournee,
+  debutPremiereJournee,
+  messageComptesOuverts,
+  pointageDuJour,
+  raisonRefusArgent,
+  raisonRefusComptage,
+  raisonRefusFermeture,
+  MESSAGE_POINT_FERMETURE_INCONNU,
+  type ComptageArticle,
 } from "@hotel-chicago/regles";
 import type { EntitePull, TypeOperationPush } from "@hotel-chicago/api-client";
 import type { LigneFileAttente } from "@hotel-chicago/sync-engine";
@@ -212,7 +224,7 @@ export class Ecritures {
     };
   }
 
-  async creerMouvementStock(d: { produitId: string; type: "ENTREE" | "PERTE" | "AJUSTEMENT"; quantite: number; motif?: string; pointDeVenteId?: string }) {
+  async creerMouvementStock(d: { produitId: string; type: "ENTREE" | "PERTE" | "AJUSTEMENT"; quantite: number; motif?: string; pointDeVenteId?: string; categorie?: "MOISIE" | "CASSE" }) {
     const u = this.ctx.utilisateur();
     exigerRole(u, "CAFETARIA", "PATRON", "COMPTABLE", "MAGASINIER");
     const refus = raisonRefusMouvementStock(u.role, d.type);
@@ -229,13 +241,14 @@ export class Ecritures {
     const emplacement = emplacementVise(vendeur ? undefined : d.pointDeVenteId, u);
     const variation = this.varierStock(produit, emplacement, delta);
     if (variation.avant + delta < 0) throw erreur(409, `Stock insuffisant pour "${produit.nom}" : ${variation.avant} en stock, ${Math.abs(delta)} demandé(s).`);
-    const mouvement = this.base({ id: uuid(), produitId: produit.id, quantite: String(quantite), type: d.type, motif: d.motif ?? null, createdBy: u.userId, pointDeVenteId: emplacement });
+    const categorie = d.type === "PERTE" && (d.categorie === "MOISIE" || d.categorie === "CASSE") ? d.categorie : null;
+    const mouvement = this.base({ id: uuid(), produitId: produit.id, quantite: String(quantite), type: d.type, motif: d.motif ?? null, createdBy: u.userId, pointDeVenteId: emplacement, categorie, fermetureId: null });
     await this.agir(
       [this.ecrire("MouvementStock", mouvement), ...variation.ecritures],
       this.creation(
         "MouvementStock",
         mouvement,
-        { produitId: d.produitId, type: d.type, quantite, motif: d.motif, ...(d.pointDeVenteId && !vendeur ? { pointDeVenteId: d.pointDeVenteId } : {}) },
+        { produitId: d.produitId, type: d.type, quantite, motif: d.motif, ...(d.pointDeVenteId && !vendeur ? { pointDeVenteId: d.pointDeVenteId } : {}), ...(categorie ? { categorie } : {}) },
         variation.touche
       )
     );
@@ -871,7 +884,9 @@ export class Ecritures {
       brouillons = Array.from({ length: n }, (_, i) => vente({ usd: usd[i], cdf: cdf[i] }, {}, ""));
     }
     const { numeros, ecriture } = this.numerosProvisoires(brouillons.length);
-    const ventes: Doc[] = brouillons.map((b, i) => ({ ...b, numeroRecu: numeros[i], numeroProvisoire: numeros[i] }));
+    // Lot 3 : le comptoir du reçu = celui des articles réglés, comme au serveur (null = principal) ; aucune fermeture encore.
+    const pointDuRecu = reglees.flatMap((sc) => sc.lignes).find((l: Doc) => l.pointDeVenteId)?.pointDeVenteId ?? null;
+    const ventes: Doc[] = brouillons.map((b, i) => ({ ...b, numeroRecu: numeros[i], numeroProvisoire: numeros[i], pointDeVenteId: pointDuRecu, fermetureId: null }));
 
     const ecritures: OperationMagasin[] = [...ventes.map((x) => this.ecrire("VenteCafeteria", x)), ecriture];
     const touche: Operation["touche"] = [{ entiteType: "CompteCafeteria", id: compte.id }];
@@ -894,6 +909,99 @@ export class Ecritures {
       },
     });
     return ventes;
+  }
+
+  // =============================================================== Fermeture de journée (lot 3)
+  // Mêmes calculs et mêmes messages que apps/api/src/fermetures (packages/regles). Le serveur refait la fiche à la synchronisation avec ses
+  // propres données ; sa version (tirée ensuite) remplace celle-ci. Ici : le document, et le stock corrigé par le comptage.
+
+  /** La journée en cours d'un point d'après le miroir : ce qui n'est dans aucune fermeture et qui est arrivé après la dernière. */
+  journeeDuPoint(pointDeVenteId: string) {
+    const emplacement = emplacementDuPoint(pointDeVenteId, this.principal());
+    const derniere = this.s
+      .lister("FermetureJournee")
+      .filter((f) => f.pointDeVenteId === pointDeVenteId && f.statut === "FERMEE")
+      .sort((a, b) => String(b.fin).localeCompare(String(a.fin)))[0];
+    const debut: string = derniere?.fin ?? iso(debutPremiereJournee(this.ctx.maintenant()));
+    const dedans = (x: Doc) => (x.pointDeVenteId ?? null) === emplacement && dansLaJournee(x, debut);
+    const lignes = pointageDuJour(
+      this.s.lister("Produit").filter((p) => p.typeProduit === "ARTICLE").map((p) => ({ id: p.id, nom: p.nom, prix: p.prix, devise: p.devise })),
+      (id) => {
+        const p = this.s.obtenir("Produit", id);
+        return p ? this.disponible(p, emplacement) : 0;
+      },
+      [
+        ...this.s.lister("MouvementStock").filter(dedans).map((m) => ({ produitId: m.produitId, type: m.type, quantite: m.quantite, categorie: m.categorie ?? null })),
+        // Une vente faite sur cet appareil et pas encore envoyée n'a pas encore son mouvement (le serveur l'écrit à la synchronisation) :
+        // sa ligne de commande en tient lieu jusque-là.
+        ...this.s
+          .lister("LigneCommande")
+          .filter((l) => dedans(l) && this.s.creationEnAttente(l.id))
+          .map((l) => ({ produitId: l.produitId, type: "SORTIE_VENTE", quantite: l.quantite, categorie: null })),
+      ],
+    );
+    const ventes = this.s.lister("VenteCafeteria").filter(dedans);
+    const comptesOuverts = this.s
+      .lister("CompteCafeteria")
+      .filter((c) => c.statut === "OUVERT")
+      .filter((c) => this.v.sousComptes(c.id).some((sc) => !sc.payeLe && sc.lignes.some((l: Doc) => (l.pointDeVenteId ?? null) === emplacement)))
+      .map((c) => String(c.tableOuNom));
+    return { debut, lignes, ventes, comptesOuverts };
+  }
+
+  async fermerJournee(d: { pointDeVenteId: string; comptages?: ComptageArticle[]; especesUSD?: number; especesCDF?: number; motif?: string }) {
+    const u = this.ctx.utilisateur();
+    const refus = raisonRefusFermeture(u.role, u, d.pointDeVenteId);
+    if (refus) throw erreur(403, refus);
+    if (!d.pointDeVenteId) throw erreur(400, MESSAGE_POINT_FERMETURE_INCONNU);
+    const comptages = (d.comptages ?? []).map((c) => ({
+      produitId: c.produitId,
+      ...(c.compte !== undefined && c.compte !== null ? { compte: Number(c.compte) } : {}),
+      ...(c.moisie ? { moisie: Number(c.moisie) } : {}),
+      ...(c.casse ? { casse: Number(c.casse) } : {}),
+    }));
+    const refusComptage = raisonRefusComptage(comptages);
+    if (refusComptage) throw erreur(400, refusComptage);
+    const etat = this.journeeDuPoint(d.pointDeVenteId);
+    if (etat.comptesOuverts.length > 0) throw erreur(409, messageComptesOuverts(etat.comptesOuverts));
+    const { lignes, corrections } = appliquerComptage(etat.lignes, comptages);
+    const especes = { USD: Number(d.especesUSD ?? 0), CDF: Number(d.especesCDF ?? 0) };
+    const argent = argentDeLaJournee(etat.ventes as never, lignes, especes);
+    const motif = texte(d.motif);
+    const refusArgent = raisonRefusArgent(argent, especes, motif);
+    if (refusArgent) throw erreur(400, refusArgent);
+
+    const emplacement = emplacementDuPoint(d.pointDeVenteId, this.principal());
+    const { ecritures, touche } = this.variations(
+      corrections.flatMap((c) => {
+        const produit = this.v.produit(c.produitId);
+        return produit ? [{ produit, emplacement, delta: arrondiQuantite(c.ecart - c.moisie - c.casse) }] : [];
+      })
+    );
+    const fermeture = this.base({
+      id: uuid(),
+      pointDeVenteId: d.pointDeVenteId,
+      debut: etat.debut,
+      fin: iso(this.ctx.maintenant()),
+      statut: "FERMEE",
+      fermeeParId: u.userId,
+      fermeeParNom: u.nom,
+      lignes,
+      argent,
+      motifDifference: aUneDifference(argent) ? motif : null,
+      rouverteParNom: null,
+      rouverteLe: null,
+      motifReouverture: null,
+    });
+    const payload = {
+      pointDeVenteId: d.pointDeVenteId,
+      ...(comptages.length ? { comptages } : {}),
+      especesUSD: especes.USD,
+      especesCDF: especes.CDF,
+      ...(motif ? { motif } : {}),
+    };
+    await this.agir([this.ecrire("FermetureJournee", fermeture), ...ecritures], this.creation("FermetureJournee", fermeture, payload, touche));
+    return fermeture;
   }
 
   // =============================================================== Dépenses

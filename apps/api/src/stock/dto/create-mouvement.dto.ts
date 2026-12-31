@@ -29,4 +29,9 @@ export class CreateMouvementDto {
   @IsOptional()
   @IsUUID(undefined, { message: "pointDeVenteId doit être un identifiant valide." })
   pointDeVenteId?: string;
+
+  /** Lot 3 : genre d'une perte, pour les colonnes Moisie et Casse de la fiche de fermeture. */
+  @IsOptional()
+  @IsIn(["MOISIE", "CASSE"], { message: "Le genre de perte doit être MOISIE ou CASSE." })
+  categorie?: "MOISIE" | "CASSE";
 }
