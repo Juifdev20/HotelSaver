@@ -4407,3 +4407,19 @@ du serveur fait foi et remplace la locale à la synchronisation. Les genres de p
 La réouverture exige la connexion. Un reçu annulé après la fermeture tombe dans la journée suivante. Suivi en direct (3.2) et fiche imprimable /
 Excel (3.3) viennent ensuite. Scénarios `appareil.e2e-spec.ts` (lot 3) et `isolation.e2e-spec.ts` (`/fermetures`) écrits, à lancer sur une
 machine avec PostgreSQL local.
+
+## 31/12/2026 — Grands hôtels, lot 3, étape 2 : suivi en direct des comptoirs
+
+**Besoin.** Le comptable veut voir, avant la fermeture, ce que chaque comptoir a déjà vendu et encaissé, et l'évolution sur plusieurs jours.
+
+**Choix.** Écran « Suivi des comptoirs » (comptable et patron, bureau et mobile, fonction CAFETERIA). Calcul pur dans
+`packages/regles/suivi-comptoirs.ts`, sur l'appareil, à partir des reçus du miroir local (aucune route ni charge de plus sur le serveur ;
+marche sans connexion) : `suiviEnDirect` (journée en cours de chaque point = depuis la fin de sa dernière fermeture FERMEE, sinon le début
+du jour ; mêmes règles d'argent que la fermeture via `argentDeLaJournee`), `ventesParJour` (jours du calendrier de Lubumbashi, jours vides
+à 0) et `moyenneDesJoursPasses`. L'écran relit toutes les 30 s. Graphique : une barre par jour, une seule série (une devise, tous les
+comptoirs ou un seul), aujourd'hui hachuré (journée pas finie), ligne de moyenne, détail au survol / au toucher, tableau des chiffres.
+
+**Limites assumées.** « En direct » = au rythme de la synchronisation des postes vendeurs : une vente faite hors ligne apparaît quand son poste
+retrouve le réseau. Les comptes encore ouverts (pas encaissés) ne sont pas comptés. Pas de comparaison comptoir par comptoir sur un même
+graphique (une série à la fois, volontairement simple). Les jours suivent le calendrier, pas les fermetures (un comptoir qui ferme à 1 h
+voit ses ventes d'après minuit sur le jour suivant).

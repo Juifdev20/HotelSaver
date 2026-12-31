@@ -29,7 +29,8 @@ export type IdPage =
   | "fournisseurs"
   | "approvisionnement"
   | "magasin"
-  | "fermeture";
+  | "fermeture"
+  | "suivi-comptoirs";
 
 export interface EntreeNavigation {
   id: IdPage;
@@ -82,6 +83,8 @@ export const SECTIONS: SectionNavigation[] = [
       // Stock : aussi le comptable et le magasin (lot 2.2 : stock par comptoir).
       { id: "stock", libelle: "Stock", libelleCourt: "Stock", roles: [...CAFETARIA, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
       // Fermer la journée (lot 3) : chaque vendeur ferme son point ; le comptable et la caisse reçoivent les fermetures.
+      // Suivi en direct (lot 3.2) : ce que chaque comptoir a vendu avant de fermer, et les derniers jours.
+      { id: "suivi-comptoirs", libelle: "Suivi des comptoirs", libelleCourt: "Suivi", roles: [Role.PATRON, Role.COMPTABLE], disponible: true },
       { id: "fermeture", libelle: "Fermer la journée", libelleCourt: "Fermeture", roles: [...CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER], disponible: true },
     ],
   },

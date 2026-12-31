@@ -24,3 +24,4 @@ export * from "./stock-emplacement";
 export * from "./approvisionnement";
 export * from "./tableau-magasin";
 export * from "./fermeture-journee";
+export * from "./suivi-comptoirs";

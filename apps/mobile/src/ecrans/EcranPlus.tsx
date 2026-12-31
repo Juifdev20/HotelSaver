@@ -26,7 +26,7 @@ import {
   HandCoins,
   Users,
   UtensilsCrossed,
-  Volume2, Download, Truck, Warehouse, MoonStar } from "lucide-react-native";
+  Volume2, Download, Truck, Warehouse, MoonStar, Activity } from "lucide-react-native";
 import { couleurs, espacements, rayons } from "../tokens";
 import { consommerRetourReglages, retourReglagesDemande } from "../theme/theme";
 import { LIBELLE_ROLE, fonctionManquante, sectionsPlusPourRole } from "../navigation";
@@ -61,6 +61,7 @@ import { EcranFournisseurs } from "./EcranFournisseurs";
 import { EcranApprovisionnement } from "./EcranApprovisionnement";
 import { EcranTableauMagasin } from "./EcranTableauMagasin";
 import { EcranFermetureJournee } from "./EcranFermetureJournee";
+import { EcranSuiviComptoirs } from "./EcranSuiviComptoirs";
 import { EcranJournalRecus } from "./EcranJournalRecus";
 import { EcranRapports } from "./EcranRapports";
 import { AvatarUtilisateur } from "../composants/AvatarUtilisateur";
@@ -103,6 +104,7 @@ type VuePlus =
   | { id: "approvisionnement" }
   | { id: "magasin" }
   | { id: "fermeture" }
+  | { id: "suivi-comptoirs" }
   | { id: "journal-recus" }
   | { id: "rapports" }
   | { id: "depenses" }
@@ -132,6 +134,7 @@ const ICONES_MENU: Record<string, LucideIcon> = {
   fournisseurs: Truck,
   magasin: Warehouse,
   fermeture: MoonStar,
+  "suivi-comptoirs": Activity,
   rapports: FileText,
   depenses: Wallet,
   abonnement: CreditCard,
@@ -331,6 +334,9 @@ export function EcranPlus() {
   if (vue.id === "fournisseurs") {
     return <EcranFournisseurs onRetour={() => setVue(VUE_LISTE)} />;
   }
+  if (vue.id === "suivi-comptoirs") {
+    return <EcranSuiviComptoirs onRetour={() => setVue(VUE_LISTE)} />;
+  }
   if (vue.id === "fermeture") {
     return <EcranFermetureJournee onRetour={() => setVue(VUE_LISTE)} />;
   }
@@ -419,7 +425,7 @@ export function EcranPlus() {
                         </View>
                       ) : undefined
                     }
-                    onPress={() => setVue({ id: entree.id as "caisse" | "comptes-ouverts" | "menu" | "stock" | "utilisateurs" | "remboursements" | "site-hotel" | "planning" | "journal-journee" | "clients" | "taux-de-change" | "fournisseurs" | "approvisionnement" | "magasin" | "fermeture" | "journal-recus" | "rapports" | "depenses" })}
+                    onPress={() => setVue({ id: entree.id as "caisse" | "comptes-ouverts" | "menu" | "stock" | "utilisateurs" | "remboursements" | "site-hotel" | "planning" | "journal-journee" | "clients" | "taux-de-change" | "fournisseurs" | "approvisionnement" | "magasin" | "fermeture" | "suivi-comptoirs" | "journal-recus" | "rapports" | "depenses" })}
                   />
                 );
               })}

@@ -36,6 +36,7 @@ import { EcranFournisseurs } from "./screens/EcranFournisseurs";
 import { EcranApprovisionnement } from "./screens/EcranApprovisionnement";
 import { EcranTableauMagasin } from "./screens/EcranTableauMagasin";
 import { EcranFermetureJournee } from "./screens/EcranFermetureJournee";
+import { EcranSuiviComptoirs } from "./screens/EcranSuiviComptoirs";
 import { EcranMenu } from "./screens/EcranMenu";
 import { EcranStock } from "./screens/EcranStock";
 import { EcranRapports } from "./screens/EcranRapports";
@@ -794,6 +795,8 @@ export function App() {
       );
     } else if (page === "fournisseurs") {
       contenu = <EcranFournisseurs client={client} />;
+    } else if (page === "suivi-comptoirs") {
+      contenu = <EcranSuiviComptoirs client={client} utilisateur={utilisateur} onOuvrirFermetures={() => naviguer("fermeture")} />;
     } else if (page === "fermeture") {
       contenu = <EcranFermetureJournee client={client} utilisateur={utilisateur} />;
     } else if (page === "magasin") {

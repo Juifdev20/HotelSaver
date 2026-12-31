@@ -605,6 +605,10 @@ export interface VenteCafeteria {
   annuleLe: string | null;
   motifAnnulation: string | null;
   createdAt: string;
+  /** Point de vente des lignes payées (lot 3) ; null = point principal (petits hôtels, reçus d'avant). */
+  pointDeVenteId?: string | null;
+  /** Fermeture de journée qui a compté ce reçu (lot 3) ; null = journée en cours. */
+  fermetureId?: string | null;
 }
 
 /** Forme JSON d'un CompteCafeteria, avec sous-comptes/lignes/ventes inclus
