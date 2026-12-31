@@ -20,3 +20,4 @@ export * from "./anti-double-scan";
 export * from "./acomptes-encaisses";
 export * from "./organisation";
 export * from "./conditionnement";
+export * from "./stock-emplacement";

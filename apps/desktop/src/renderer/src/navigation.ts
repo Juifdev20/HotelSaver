@@ -76,7 +76,8 @@ export const SECTIONS: SectionNavigation[] = [
       { id: "comptes-ouverts", libelle: "En cours", libelleCourt: "En cours", roles: CAFETARIA, disponible: true },
       // Produits : aussi le comptable (il fixe les prix) et le magasin (lecture) — lot 2, 31/12/2026.
       { id: "menu", libelle: "Produits", libelleCourt: "Produits", roles: [...CAFETARIA, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
-      { id: "stock", libelle: "Stock", libelleCourt: "Stock", roles: CAFETARIA, disponible: true },
+      // Stock : aussi le comptable et le magasin (lot 2.2 : stock par comptoir).
+      { id: "stock", libelle: "Stock", libelleCourt: "Stock", roles: [...CAFETARIA, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
     ],
   },
   {

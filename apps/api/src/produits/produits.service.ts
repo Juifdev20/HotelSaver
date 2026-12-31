@@ -4,7 +4,7 @@ import { PRISMA } from "../prisma/prisma.module";
 import { CreateProduitDto } from "./dto/create-produit.dto";
 import { UpdateProduitDto } from "./dto/update-produit.dto";
 import { FindProduitsQueryDto } from "./dto/find-produits.query.dto";
-import { messagePlafondEssai, raisonRefusConditionnement } from "@hotel-chicago/regles";
+import { emplacementSepare, messagePlafondEssai, raisonRefusConditionnement, type PosteDeVente } from "@hotel-chicago/regles";
 import { plafondsEssaiDe } from "../common/abonnement/plafonds-essai";
 
 /** Auteur d'un changement de prix (historique). */
@@ -29,19 +29,32 @@ function conditionnementNormalise(
 export class ProduitsService {
   constructor(@Inject(PRISMA) private readonly prisma: PrismaClient) {}
 
-  findAll(query: FindProduitsQueryDto, hotelId: string) {
-    return this.prisma.produit.findMany({
+  async findAll(query: FindProduitsQueryDto, hotelId: string, poste: PosteDeVente = {}) {
+    const produits = await this.prisma.produit.findMany({
       where: { hotelId, categorie: query.categorie, actif: query.actif },
       orderBy: [{ categorie: "asc" }, { nom: "asc" }],
     });
+    return this.stockDuPoste(produits, hotelId, poste);
   }
 
-  async findOne(id: string, hotelId: string) {
+  async findOne(id: string, hotelId: string, poste: PosteDeVente = {}) {
     const produit = await this.prisma.produit.findUnique({ where: { id, hotelId } });
     if (!produit) {
       throw new NotFoundException(`Aucun produit trouvé avec l'identifiant ${id}.`);
     }
-    return produit;
+    return poste.pointDeVenteId ? (await this.stockDuPoste([produit], hotelId, poste))[0] : produit;
+  }
+
+  /**
+   * Lot 2.2 : un vendeur d'un comptoir autre que le principal voit le stock de SON comptoir dans `stockActuel` (c'est là qu'il vend). Les
+   * autres postes (patron, comptable…) et le comptoir principal voient le total, comme avant.
+   */
+  private async stockDuPoste<T extends { id: string; stockActuel: Prisma.Decimal }>(produits: T[], hotelId: string, poste: PosteDeVente): Promise<T[]> {
+    const emplacement = emplacementSepare(poste);
+    if (!emplacement || produits.length === 0) return produits;
+    const lignes = await this.prisma.stockEmplacement.findMany({ where: { hotelId, pointDeVenteId: emplacement }, select: { produitId: true, quantite: true } });
+    const parProduit = new Map(lignes.map((l) => [l.produitId, l.quantite]));
+    return produits.map((p) => ({ ...p, stockActuel: parProduit.get(p.id) ?? new Prisma.Decimal(0) }));
   }
 
   /** « 6 001 234 » → « 6001234 » ; chaîne vide → null (pas de code). */

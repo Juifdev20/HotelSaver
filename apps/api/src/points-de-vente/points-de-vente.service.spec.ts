@@ -15,6 +15,8 @@ function prismaFactice() {
       update: jest.fn(({ data }: { data: { nom?: string; actif?: boolean } }) => Promise.resolve(ligne("p1", data.nom ?? "Salle VIP", "COMPTOIR", data.actif ?? true))),
     },
     utilisateur: { findMany: jest.fn().mockResolvedValue([]) },
+    hotel: { findUnique: jest.fn().mockResolvedValue({ pointDeVentePrincipalId: "p-principal" }) },
+    stockEmplacement: { count: jest.fn().mockResolvedValue(0) },
   } as any;
 }
 
@@ -24,7 +26,7 @@ describe("PointsDeVenteService", () => {
     prisma.pointDeVente.findMany.mockResolvedValue([ligne("p1", "Salle VIP", "COMPTOIR", true, 2)]);
     const liste = await new PointsDeVenteService(prisma).lister(HOTEL);
     expect(prisma.pointDeVente.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { hotelId: HOTEL } }));
-    expect(liste).toEqual([{ id: "p1", nom: "Salle VIP", type: "COMPTOIR", actif: true, ordre: 1, nombreEmployes: 2 }]);
+    expect(liste).toEqual([{ id: "p1", nom: "Salle VIP", type: "COMPTOIR", actif: true, ordre: 1, nombreEmployes: 2, principal: false }]);
   });
 
   it("crée un comptoir dans l'hôtel du jeton, nom nettoyé, placé à la fin", async () => {
@@ -80,5 +82,18 @@ describe("PointsDeVenteService", () => {
     await new PointsDeVenteService(prisma).assurerMagasin(HOTEL);
     expect(prisma.pointDeVente.create).not.toHaveBeenCalled();
     expect(prisma.pointDeVente.update).toHaveBeenCalledWith({ where: { id: "m1" }, data: { actif: true, syncVersion: { increment: 1 } } });
+  });
+});
+
+describe("PointsDeVenteService — comptoir principal (lot 2.2)", () => {
+  it("refuse de désactiver le comptoir principal ou un point qui a encore du stock", async () => {
+    const prisma = prismaFactice();
+    prisma.pointDeVente.findFirst.mockResolvedValue({ id: "p-principal", type: "COMPTOIR", actif: true });
+    prisma.pointDeVente.count.mockResolvedValue(2);
+    await expect(new PointsDeVenteService(prisma).modifier(HOTEL, "p-principal", { actif: false })).rejects.toThrow(/comptoir principal/);
+    prisma.pointDeVente.findFirst.mockResolvedValue({ id: "p-vip", type: "COMPTOIR", actif: true });
+    prisma.stockEmplacement.count.mockResolvedValue(3);
+    await expect(new PointsDeVenteService(prisma).modifier(HOTEL, "p-vip", { actif: false })).rejects.toThrow(/encore du stock \(3 produits\)/);
+    expect(prisma.pointDeVente.update).not.toHaveBeenCalled();
   });
 });

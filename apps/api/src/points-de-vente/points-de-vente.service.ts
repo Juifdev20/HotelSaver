@@ -13,9 +13,11 @@ export const MAX_POINTS_DE_VENTE = 30;
 
 type LignePointDeVente = { id: string; nom: string; type: TypePointDeVente; actif: boolean; ordre: number; _count: { utilisateurs: number } };
 
-function versPointDeVente(p: LignePointDeVente): PointDeVente {
-  return { id: p.id, nom: p.nom, type: p.type, actif: p.actif, ordre: p.ordre, nombreEmployes: p._count.utilisateurs };
+function versPointDeVente(p: LignePointDeVente, principalId?: string | null): PointDeVente {
+  return { id: p.id, nom: p.nom, type: p.type, actif: p.actif, ordre: p.ordre, nombreEmployes: p._count.utilisateurs, principal: !!principalId && p.id === principalId };
 }
+
+export const MESSAGE_PRINCIPAL_INDESACTIVABLE = "Le comptoir principal ne peut pas être désactivé : il garde le stock de départ de l'hôtel. Vous pouvez le renommer.";
 
 const SELECTION = {
   id: true,
@@ -35,8 +37,17 @@ export class PointsDeVenteService {
   constructor(@Inject(PRISMA) private readonly prisma: PrismaClient) {}
 
   async lister(hotelId: string): Promise<PointDeVente[]> {
-    const lignes = await this.prisma.pointDeVente.findMany({ where: { hotelId }, select: SELECTION, orderBy: [{ ordre: "asc" }, { createdAt: "asc" }] });
-    return lignes.map(versPointDeVente);
+    const [lignes, principalId] = await Promise.all([
+      this.prisma.pointDeVente.findMany({ where: { hotelId }, select: SELECTION, orderBy: [{ ordre: "asc" }, { createdAt: "asc" }] }),
+      this.principalDe(hotelId),
+    ]);
+    return lignes.map((l) => versPointDeVente(l, principalId));
+  }
+
+  /** Comptoir principal de l'hôtel (lot 2.2) : celui qui garde le stock de départ. */
+  async principalDe(hotelId: string): Promise<string | null> {
+    const hotel = await this.prisma.hotel.findUnique({ where: { id: hotelId }, select: { pointDeVentePrincipalId: true } });
+    return hotel?.pointDeVentePrincipalId ?? null;
   }
 
   async creer(hotelId: string, dto: CreerPointDeVenteDto): Promise<PointDeVente> {
@@ -64,6 +75,14 @@ export class PointsDeVenteService {
     if (!point) throw new NotFoundException("Ce point de vente n'existe pas dans votre hôtel.");
 
     if (dto.actif === false && point.actif) {
+      if ((await this.principalDe(hotelId)) === id) throw new BadRequestException(MESSAGE_PRINCIPAL_INDESACTIVABLE);
+      // Du stock rangé là disparaîtrait des ventes : il faut d'abord le déplacer ou le corriger (lot 2.2).
+      const avecStock = await this.prisma.stockEmplacement.count({ where: { hotelId, pointDeVenteId: id, quantite: { not: 0 } } });
+      if (avecStock > 0) {
+        throw new BadRequestException(
+          `Ce point de vente a encore du stock (${avecStock} produit${avecStock > 1 ? "s" : ""}). Déplacez-le ou corrigez-le d'abord (Stock).`
+        );
+      }
       // Toujours au moins un comptoir actif : c'est là que vendent les petits hôtels.
       if (point.type === "COMPTOIR") {
         const autres = await this.prisma.pointDeVente.count({ where: { hotelId, type: "COMPTOIR", actif: true, id: { not: id } } });
@@ -85,7 +104,7 @@ export class PointsDeVenteService {
         data: { ...(nom !== undefined && { nom }), ...(dto.actif !== undefined && { actif: dto.actif }), ...(dto.ordre !== undefined && { ordre: dto.ordre }), syncVersion: { increment: 1 } },
         select: SELECTION,
       });
-      return versPointDeVente(modifie);
+      return versPointDeVente(modifie, await this.principalDe(hotelId));
     } catch (error) {
       throw this.conflitNom(error, nom ?? "");
     }

@@ -61,7 +61,7 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     ["/sync/pull?depuis=1970-01-01T00:00:00.000Z", "recep", true], ["/sync/pull?depuis=1970-01-01T00:00:00.000Z", "caf", true],
     ["/sync/pull?depuis=1970-01-01T00:00:00.000Z", "patron", true],
     // Lot 2 (31/12/2026)
-    ["/fournisseurs", "patron", true], ["/points-de-vente", "caf", true],
+    ["/fournisseurs", "patron", true], ["/points-de-vente", "caf", true], ["/stock/emplacements", "patron", true],
   ];
 
   describe("une liste ne contient jamais un identifiant de l'autre hôtel", () => {
@@ -101,6 +101,7 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     { nom: "historique des prix d'un produit", methode: "get", chemin: (o) => `/produits/${o.produitId}/historique-prix`, role: "patron" },
     { nom: "modifier le prix d'un produit (patron)", methode: "patch", chemin: (o) => `/produits/${o.produitId}`, role: "patron", corps: () => ({ prix: 999 }) },
     { nom: "modifier un fournisseur", methode: "patch", chemin: (o) => `/fournisseurs/${o.fournisseurId}`, role: "patron", corps: () => ({ nom: "Piraté" }) },
+    { nom: "entrée de stock dans le comptoir d'un autre hôtel", methode: "post", chemin: () => `/stock`, role: "patron", corps: (o, moi) => ({ produitId: moi.produitId, type: "ENTREE", quantite: 3, pointDeVenteId: o.pointDeVenteId }) },
     { nom: "modifier un point de vente", methode: "patch", chemin: (o) => `/points-de-vente/${o.pointDeVenteId}`, role: "patron", corps: () => ({ actif: false }) },
     { nom: "lire un compte cafétaria", methode: "get", chemin: (o) => `/cafeteria/comptes/${o.compteId}`, role: "caf" },
     { nom: "compte par référence", methode: "get", chemin: (o) => `/cafeteria/comptes/par-reference/${o.compteReference}`, role: "caf" },

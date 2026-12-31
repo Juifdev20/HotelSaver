@@ -24,4 +24,9 @@ export class CreateMouvementDto {
   @IsString()
   @IsNotEmpty()
   motif?: string;
+
+  /** Emplacement (lot 2.2) : comptoir, restaurant ou magasin. Absent = celui du vendeur, ou le comptoir principal. */
+  @IsOptional()
+  @IsUUID(undefined, { message: "pointDeVenteId doit être un identifiant valide." })
+  pointDeVenteId?: string;
 }

@@ -15,7 +15,8 @@ import { SelecteurProduit } from "../composants/SelecteurProduit";
 import { FeuilleEtiquettes } from "../composants/FeuilleEtiquettes";
 import { useSession } from "../contexteSession";
 import { useDonnee } from "../hooks/useDonnee";
-import { lireQuantite, typesMouvementAutorises } from "@hotel-chicago/regles";
+import { lireQuantite, roleAffecteAUnPointDeVente, typesMouvementAutorises } from "@hotel-chicago/regles";
+import type { RepartitionStock } from "@hotel-chicago/types";
 import { messageErreur } from "../messagesErreur";
 
 export interface EcranStockProps {
@@ -45,7 +46,7 @@ export function EcranStock({ client, onRetour }: EcranStockProps) {
   const { donnee: produits, erreur: erreurProduits, recharger: rechargerProduits } = useDonnee(() => client.listerProduits(), client);
 
   // 12/11/2026 : « Stock » s'ouvre sur ce qu'il reste en rayon ; l'historique et l'inventaire sont des onglets.
-  const [onglet, setOnglet] = useState<"stock" | "historique" | "inventaire">("stock");
+  const [onglet, setOnglet] = useState<"stock" | "historique" | "inventaire" | "comptoirs">("stock");
   const [inventaireOuvert, setInventaireOuvert] = useState(false);
   const [filtre, setFiltre] = useState<"tous" | "bas" | "epuises">("tous");
   const [recherche, setRecherche] = useState("");
@@ -60,6 +61,14 @@ export function EcranStock({ client, onRetour }: EcranStockProps) {
   // Caisse : ENTRÉES seulement ; perte et ajustement réservés au patron (même règle que le serveur, 18/10/2026).
   const { utilisateur } = useSession();
   const typesPermis = TYPES.filter((t) => typesMouvementAutorises(utilisateur.role).includes(t.valeur));
+  // Lot 2.2 : stock par comptoir (patron, comptable, magasin ; en ligne seulement) et emplacement visé par une entrée.
+  const vendeur = roleAffecteAUnPointDeVente(utilisateur.role);
+  const { donnee: repartition } = useDonnee<{ pointsDeVente: { id: string; nom: string; principal: boolean }[]; produits: RepartitionStock[] } | null>(
+    () => (vendeur ? Promise.resolve(null) : client.repartitionStock().catch(() => null)),
+    client
+  );
+  const plusieursEmplacements = !vendeur && (repartition?.pointsDeVente.length ?? 0) > 1;
+  const [emplacementId, setEmplacementId] = useState("");
   // Après une entrée : feuille « Étiquettes de prix », une par article entré.
   const [etiquettes, setEtiquettes] = useState<{ produit: Produit; nombre: number; entete?: string } | null>(null);
 
@@ -72,6 +81,7 @@ export function EcranStock({ client, onRetour }: EcranStockProps) {
     setType("ENTREE");
     setQuantite("");
     setMotif("");
+    setEmplacementId(repartition?.pointsDeVente.find((x) => x.principal)?.id ?? "");
     setErreurFormulaire(null);
     setModaleOuverte(true);
   }
@@ -97,6 +107,7 @@ export function EcranStock({ client, onRetour }: EcranStockProps) {
         type,
         quantite: quantiteNombre,
         motif: motif.trim() || undefined,
+        ...(plusieursEmplacements && emplacementId ? { pointDeVenteId: emplacementId } : {}),
       });
       setModaleOuverte(false);
       recharger();
@@ -153,12 +164,38 @@ export function EcranStock({ client, onRetour }: EcranStockProps) {
       )}
 
       <View style={styles.onglets} accessibilityRole="tablist">
-        {([["stock", "En stock"], ["historique", "Historique"], ["inventaire", "Inventaire"]] as const).map(([id, nom]) => (
+        {([["stock", "En stock"], ["historique", "Historique"], ["inventaire", "Inventaire"], ...(plusieursEmplacements ? ([["comptoirs", "Par comptoir"]] as const) : [])] as const).map(([id, nom]) => (
           <Pressable key={id} style={[styles.onglet, onglet === id && styles.ongletActif]} onPress={() => setOnglet(id)} accessibilityRole="tab" accessibilityLabel={nom} accessibilityState={{ selected: onglet === id }}>
             <Text style={[styles.ongletTexte, onglet === id && styles.ongletTexteActif]}>{nom}</Text>
           </Pressable>
         ))}
       </View>
+
+      {onglet === "comptoirs" && repartition && (
+        <ScrollView contentContainerStyle={styles.liste}>
+          <Text style={styles.type}>Chaque comptoir vend dans son propre stock. Le principal garde le stock de départ.</Text>
+          {repartition.produits
+            .filter((p) => !recherche.trim() || p.nom.toLowerCase().includes(recherche.trim().toLowerCase()))
+            .map((p) => (
+              <View key={p.produitId} style={styles.champProduit}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.champProduitTexte}>
+                    {p.nom} · total {p.total}
+                  </Text>
+                  {p.parEmplacement.map((e) => {
+                    const pt = repartition.pointsDeVente.find((x) => x.id === e.pointDeVenteId);
+                    return (
+                      <Text key={e.pointDeVenteId} style={[styles.type, e.quantite < 0 && { color: couleurs.danger }]}>
+                        {pt?.nom ?? "?"}
+                        {pt?.principal ? " (principal)" : ""} : {e.quantite}
+                      </Text>
+                    );
+                  })}
+                </View>
+              </View>
+            ))}
+        </ScrollView>
+      )}
 
       {onglet === "stock" && (
         <ScrollView contentContainerStyle={styles.liste} refreshControl={<RefreshControl refreshing={enCours} onRefresh={recharger} />} keyboardShouldPersistTaps="handled">
@@ -330,7 +367,41 @@ export function EcranStock({ client, onRetour }: EcranStockProps) {
           <Text style={styles.changer}>{produit ? "Changer" : "Choisir"}</Text>
         </Pressable>
 
+        {plusieursEmplacements && repartition && (
+          <>
+            <Text style={styles.label}>OÙ ?</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: espacements.s2 }}>
+              {repartition.pointsDeVente.map((pt) => (
+                <Pressable
+                  key={pt.id}
+                  style={[styles.chip, emplacementId === pt.id && styles.chipActif]}
+                  onPress={() => setEmplacementId(pt.id)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: emplacementId === pt.id }}
+                >
+                  <Text style={[styles.chipTexte, emplacementId === pt.id && styles.chipTexteActif]}>
+                    {pt.nom}
+                    {pt.principal ? " (principal)" : ""}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        )}
+
         <Text style={styles.label}>{type === "ENTREE" ? "QUANTITÉ REÇUE" : type === "PERTE" ? "QUANTITÉ PERDUE" : "QUANTITÉ (− pour retirer)"}</Text>
+        {type === "ENTREE" && produit?.piecesParColis ? (
+          <Pressable
+            style={[styles.chip, { alignSelf: "flex-start" }]}
+            onPress={() => setQuantite(String((Number.isFinite(quantiteSaisie) ? quantiteSaisie : 0) + (produit.piecesParColis ?? 0)))}
+            accessibilityRole="button"
+            accessibilityLabel={`Ajouter un ${produit.nomColis ?? "colis"} de ${produit.piecesParColis} pièces`}
+          >
+            <Text style={styles.chipTexte}>
+              + 1 {(produit.nomColis ?? "colis").toLowerCase()} ({produit.piecesParColis} pièces)
+            </Text>
+          </Pressable>
+        ) : null}
         <View style={styles.stepper}>
           <Pressable style={styles.stepperBouton} onPress={() => setQuantite(String(Math.max(type === "AJUSTEMENT" ? -1_000_000 : 0, (Number.isFinite(quantiteSaisie) ? quantiteSaisie : 0) - 1)))} accessibilityRole="button" accessibilityLabel="Un de moins">
             <Minus size={22} color={couleurs.encre} />

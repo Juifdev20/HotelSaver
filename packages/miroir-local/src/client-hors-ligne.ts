@@ -1,4 +1,4 @@
-import { acomptesEncaisses } from "@hotel-chicago/regles";
+import { acomptesEncaisses, emplacementSepare, idStockEmplacement } from "@hotel-chicago/regles";
 import {
   ClientApi,
   ErreurApi,
@@ -334,9 +334,12 @@ export class ClientHorsLigne extends ClientApi {
 
   override async listerProduits(filtres: FiltresProduits = {}): Promise<Produit[]> {
     if (!this.local()) return super.listerProduits(filtres);
+    // Lot 2.2 : un vendeur d'un comptoir autre que le principal voit le stock de SON comptoir (comme GET /produits au serveur).
+    const emplacement = emplacementSepare(this.ctx.utilisateur());
     return this.s
       .lister("Produit")
       .filter((p) => (!filtres.categorie || p.categorie === filtres.categorie) && (filtres.actif === undefined || p.actif === filtres.actif))
+      .map((p) => (emplacement ? { ...p, stockActuel: String(this.s.obtenir("StockEmplacement", idStockEmplacement(p.id, emplacement))?.quantite ?? "0") } : p))
       .sort((a, b) => String(a.categorie).localeCompare(String(b.categorie)) || String(a.nom).localeCompare(String(b.nom)));
   }
 

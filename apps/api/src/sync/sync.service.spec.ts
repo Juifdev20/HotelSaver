@@ -19,6 +19,7 @@ function creerPrismaMock() {
     facture: { findMany: jest.fn().mockResolvedValue([]) },
     venteCafeteria: { findMany: jest.fn().mockResolvedValue([]) },
     depense: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+    stockEmplacement: { findMany: jest.fn().mockResolvedValue([]) },
     suppression: { findMany: jest.fn().mockResolvedValue([]) },
     syncCorrespondance: {
       create: jest.fn().mockResolvedValue({ id: "corr-1" }),
@@ -312,6 +313,7 @@ describe("SyncService", () => {
           "Facture",
           "VenteCafeteria",
           "Depense",
+          "StockEmplacement",
           "_meta",
         ].sort()
       );

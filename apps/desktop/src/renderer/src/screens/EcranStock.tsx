@@ -4,7 +4,8 @@ import { Devise, MouvementStock, Produit } from "@hotel-chicago/types";
 import { Button, formatMontant } from "@hotel-chicago/ui";
 import { AlertTriangle, ArrowDown, ArrowUp, BarChart2, Package, RefreshCw, Search, X } from "lucide-react";
 import { lireQuantite } from "@hotel-chicago/miroir-local";
-import { typesMouvementAutorises } from "@hotel-chicago/regles";
+import { piecesDepuisColis, roleAffecteAUnPointDeVente, typesMouvementAutorises } from "@hotel-chicago/regles";
+import { RepartitionStock, type DonneesRepartition } from "../components/RepartitionStock";
 import { CarteEtiquettes } from "../components/CarteEtiquettes";
 import { PanneauFormulaire } from "../components/PanneauFormulaire";
 import { useTri } from "../components/useTri";
@@ -37,7 +38,7 @@ const LIBELLE_TYPE: Record<string, string> = {
   AJUSTEMENT:  "Correction",
 };
 
-type Vue = "inventaire" | "mouvements" | "comptage";
+type Vue = "inventaire" | "mouvements" | "comptage" | "emplacements";
 
 function niveauStock(produit: Produit): "epuise" | "bas" | "ok" {
   const stock = Number(produit.stockActuel);
@@ -70,12 +71,20 @@ export function EcranStock({ client, role, interfaceImprimante = null, utilisate
   const [motif,      setMotif]      = useState("");
   const [enEnvoi,    setEnEnvoi]    = useState(false);
   const [erreurForm, setErreurForm] = useState<string | null>(null);
+  // Lot 2.2 : stock par comptoir (patron, comptable, magasin) et emplacement visé par une entrée. Un vendeur ne touche qu'à son comptoir.
+  const vendeur = roleAffecteAUnPointDeVente(role);
+  const [repartition, setRepartition] = useState<DonneesRepartition | null>(null);
+  const [emplacementId, setEmplacementId] = useState("");
+  const [colis, setColis] = useState("");
+  const plusieursEmplacements = !vendeur && (repartition?.pointsDeVente.length ?? 0) > 1;
 
   function charger() {
     // Les plats n'ont pas de stock compté (préparés à la commande) : hors de
     // la gestion de stock, comme côté mobile et dans l'inventaire.
     client.listerProduits().then((liste) => setProduits(liste.filter((p) => p.typeProduit !== "PLAT"))).catch((e: Error) => setErreur(e.message));
     client.listerMouvementsStock().then(setMouvements).catch((e: Error) => setErreur(e.message));
+    // En ligne seulement : sans connexion, l'écran reste celui d'avant (stock total).
+    if (!vendeur) client.repartitionStock().then(setRepartition).catch(() => setRepartition(null));
   }
 
   useEffect(charger, [client]);
@@ -85,6 +94,8 @@ export function EcranStock({ client, role, interfaceImprimante = null, utilisate
     setType("ENTREE");
     setQuantite("");
     setMotif("");
+    setColis("");
+    setEmplacementId(repartition?.pointsDeVente.find((p) => p.principal)?.id ?? "");
     setErreurForm(null);
     setFormulaireOuvert(true);
   }
@@ -104,7 +115,13 @@ export function EcranStock({ client, role, interfaceImprimante = null, utilisate
     setEnEnvoi(true);
     setErreurForm(null);
     try {
-      await client.creerMouvementStock({ produitId, type, quantite: qte, motif: motif.trim() || undefined });
+      await client.creerMouvementStock({
+        produitId,
+        type,
+        quantite: qte,
+        motif: motif.trim() || undefined,
+        ...(plusieursEmplacements && emplacementId ? { pointDeVenteId: emplacementId } : {}),
+      });
       setFormulaireOuvert(false);
       charger();
       const produit = produits.find((p) => p.id === produitId);
@@ -241,6 +258,11 @@ export function EcranStock({ client, role, interfaceImprimante = null, utilisate
             Inventaire
           </button>
         )}
+        {plusieursEmplacements && (
+          <button type="button" className="puce" aria-pressed={vue === "emplacements"} onClick={() => setVue("emplacements")}>
+            Par comptoir
+          </button>
+        )}
       </div>
 
       {/* Formulaire nouveau mouvement */}
@@ -283,6 +305,47 @@ export function EcranStock({ client, role, interfaceImprimante = null, utilisate
             </div>
           )}
 
+          {plusieursEmplacements && repartition && (
+            <div className="champ">
+              <label className="hc-text-label" htmlFor="champ-emplacement-stock">Où ?</label>
+              <select id="champ-emplacement-stock" value={emplacementId} onChange={(e) => setEmplacementId(e.target.value)}>
+                {repartition.pointsDeVente.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.nom}
+                    {p.principal ? " (comptoir principal)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {(() => {
+            const choisi = produits.find((p) => p.id === produitId);
+            if (!choisi?.piecesParColis || type !== "ENTREE") return null;
+            const nom = (choisi.nomColis ?? "colis").toLowerCase();
+            return (
+              <div className="champ">
+                <label className="hc-text-label" htmlFor="champ-colis-stock">
+                  Nombre de {nom}s ({choisi.piecesParColis} pièces chacun)
+                </label>
+                <input
+                  id="champ-colis-stock"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={colis}
+                  onChange={(e) => {
+                    setColis(e.target.value);
+                    const n = Number(e.target.value);
+                    if (n > 0) setQuantite(String(piecesDepuisColis(n, 0, choisi.piecesParColis)));
+                  }}
+                  placeholder="0"
+                />
+                <span className="hc-text-caption texte-discret">Remplit la quantité en pièces (modifiable).</span>
+              </div>
+            );
+          })()}
+
           <div className="champs-grille">
             <div className="champ">
               <label className="hc-text-label" htmlFor="champ-quantite-stock">Quantité</label>
@@ -307,6 +370,8 @@ export function EcranStock({ client, role, interfaceImprimante = null, utilisate
           onProduitMisAJour={charger}
         />
       )}
+
+      {vue === "emplacements" && repartition && <RepartitionStock donnees={repartition} recherche={recherche} />}
 
       {/* ── VUE INVENTAIRE ── */}
       {vue === "inventaire" && (

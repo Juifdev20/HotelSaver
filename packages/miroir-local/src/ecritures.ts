@@ -14,6 +14,12 @@ import {
   raisonRefusFermetureCompte,
   raisonRefusMouvementStock,
   raisonRefusConditionnement,
+  arrondiQuantite,
+  emplacementSepare,
+  emplacementVise,
+  idStockEmplacement,
+  MESSAGE_EMPLACEMENT_VENDEUR,
+  roleAffecteAUnPointDeVente,
   ErreurRegle,
   numeroRecuProvisoire,
   jourCompact,
@@ -151,9 +157,36 @@ export class Ecritures {
     return maj;
   }
 
-  async creerMouvementStock(d: { produitId: string; type: "ENTREE" | "PERTE" | "AJUSTEMENT"; quantite: number; motif?: string }) {
+  /**
+   * Variation du stock d'un produit à un emplacement (lot 2.2), comme le serveur (stock.service.ts) : comptoir principal (null) = le total
+   * seul ; autre emplacement = sa ligne StockEmplacement (créée à 0 si absente, même identifiant que le serveur) ET le total.
+   */
+  private varierStock(
+    produit: Doc,
+    emplacement: string | null,
+    delta: number
+  ): { avant: number; produitMaj: Doc; ecritures: OperationMagasin[]; touche: NonNullable<Operation["touche"]> } {
+    const total = this.touche("Produit", { ...produit, stockActuel: String(arrondiQuantite(Number(produit.stockActuel) + delta)) });
+    if (emplacement === null) {
+      return { avant: Number(produit.stockActuel), produitMaj: total, ecritures: [this.ecrire("Produit", total)], touche: [{ entiteType: "Produit", id: produit.id }] };
+    }
+    const id = idStockEmplacement(produit.id, emplacement);
+    const ligne = this.s.obtenir("StockEmplacement", id);
+    const avant = ligne ? Number(ligne.quantite) : 0;
+    const maj = ligne
+      ? this.touche("StockEmplacement", { ...ligne, quantite: String(arrondiQuantite(avant + delta)) })
+      : this.base({ id, produitId: produit.id, pointDeVenteId: emplacement, quantite: String(arrondiQuantite(delta)) });
+    return {
+      avant,
+      produitMaj: total,
+      ecritures: [this.ecrire("StockEmplacement", maj), this.ecrire("Produit", total)],
+      touche: [{ entiteType: "StockEmplacement", id }, { entiteType: "Produit", id: produit.id }],
+    };
+  }
+
+  async creerMouvementStock(d: { produitId: string; type: "ENTREE" | "PERTE" | "AJUSTEMENT"; quantite: number; motif?: string; pointDeVenteId?: string }) {
     const u = this.ctx.utilisateur();
-    exigerRole(u, "CAFETARIA", "PATRON");
+    exigerRole(u, "CAFETARIA", "PATRON", "COMPTABLE", "MAGASINIER");
     const refus = raisonRefusMouvementStock(u.role, d.type);
     if (refus) throw erreur(403, refus);
     const produit = this.v.produit(d.produitId);
@@ -162,15 +195,23 @@ export class Ecritures {
     if (!Number.isFinite(quantite)) throw erreur(400, "La quantité est invalide.");
     if ((d.type === "ENTREE" || d.type === "PERTE") && quantite <= 0) throw erreur(400, `La quantité doit être positive pour ${d.type === "ENTREE" ? "une entrée de stock" : "un mouvement PERTE (le sens est déjà porté par le type)"}.`);
     const delta = d.type === "ENTREE" ? quantite : d.type === "PERTE" ? -quantite : quantite;
-    const nouveau = Number(produit.stockActuel) + delta;
-    if (nouveau < 0) throw erreur(409, `Stock insuffisant pour "${produit.nom}" : ${produit.stockActuel} en stock, ${Math.abs(delta)} demandé(s).`);
-    const mouvement = this.base({ id: uuid(), produitId: produit.id, quantite: String(quantite), type: d.type, motif: d.motif ?? null, createdBy: u.userId });
-    const maj = this.touche("Produit", { ...produit, stockActuel: String(nouveau) });
+    // Emplacement : un vendeur ne touche qu'à SON comptoir (même message que le serveur) ; les autres choisissent, défaut = principal.
+    const vendeur = roleAffecteAUnPointDeVente(u.role);
+    if (vendeur && d.pointDeVenteId && d.pointDeVenteId !== (u.pointDeVenteId ?? u.pointDeVentePrincipalId)) throw erreur(403, MESSAGE_EMPLACEMENT_VENDEUR);
+    const emplacement = emplacementVise(vendeur ? undefined : d.pointDeVenteId, u);
+    const variation = this.varierStock(produit, emplacement, delta);
+    if (variation.avant + delta < 0) throw erreur(409, `Stock insuffisant pour "${produit.nom}" : ${variation.avant} en stock, ${Math.abs(delta)} demandé(s).`);
+    const mouvement = this.base({ id: uuid(), produitId: produit.id, quantite: String(quantite), type: d.type, motif: d.motif ?? null, createdBy: u.userId, pointDeVenteId: emplacement });
     await this.agir(
-      [this.ecrire("MouvementStock", mouvement), this.ecrire("Produit", maj)],
-      this.creation("MouvementStock", mouvement, { produitId: d.produitId, type: d.type, quantite, motif: d.motif }, [{ entiteType: "Produit", id: produit.id }])
+      [this.ecrire("MouvementStock", mouvement), ...variation.ecritures],
+      this.creation(
+        "MouvementStock",
+        mouvement,
+        { produitId: d.produitId, type: d.type, quantite, motif: d.motif, ...(d.pointDeVenteId && !vendeur ? { pointDeVenteId: d.pointDeVenteId } : {}) },
+        variation.touche
+      )
     );
-    return { ...mouvement, produit: maj };
+    return { ...mouvement, produit: variation.produitMaj };
   }
 
   // =============================================================== Clients
@@ -447,22 +488,25 @@ export class Ecritures {
     const quantite = Number(d.quantite);
     if (!(quantite > 0)) throw erreur(400, "La quantité doit être positive.");
     const estPlat = produit.typeProduit === "PLAT";
-    let produitMaj: Doc | undefined;
+    // Lot 2.2 : le vendeur d'un comptoir autre que le principal vend dans le stock de SON comptoir (comme cafeteria.service.ts).
+    const emplacement = emplacementSepare(u);
+    let stock: { ecritures: OperationMagasin[]; touche: NonNullable<Operation["touche"]> } | undefined;
     if (!estPlat) {
-      const nouveau = Number(produit.stockActuel) - quantite;
-      if (nouveau < 0) throw erreur(409, `Stock insuffisant pour "${produit.nom}" : ${produit.stockActuel} en stock, ${quantite} demandé(s).`);
-      produitMaj = this.touche("Produit", { ...produit, stockActuel: String(nouveau) });
+      const variation = this.varierStock(produit, emplacement, -quantite);
+      if (variation.avant - quantite < 0) throw erreur(409, `Stock insuffisant pour "${produit.nom}" : ${variation.avant} en stock, ${quantite} demandé(s).`);
+      stock = variation;
     } else if (produit.portionsDisponibles != null) {
       if (produit.portionsDisponibles < quantite) throw erreur(409, `Plus assez de portions de "${produit.nom}" pour cette commande (épuisé ou presque).`);
-      produitMaj = this.touche("Produit", { ...produit, portionsDisponibles: produit.portionsDisponibles - quantite });
+      const produitMaj = this.touche("Produit", { ...produit, portionsDisponibles: produit.portionsDisponibles - quantite });
+      stock = { ecritures: [this.ecrire("Produit", produitMaj)], touche: [{ entiteType: "Produit", id: produit.id }] };
     }
     const ligne = this.base({
       id: uuid(), sousCompteId: sc.id, produitId: produit.id, quantite: String(quantite), prixUnitaire: produit.prix, devise: produit.devise,
-      statut: estPlat && u.cuisineActivee ? "EN_ATTENTE" : "SERVI", prisEnChargeA: null, pretA: null, note: null,
+      statut: estPlat && u.cuisineActivee ? "EN_ATTENTE" : "SERVI", prisEnChargeA: null, pretA: null, note: null, pointDeVenteId: estPlat ? null : emplacement,
     });
     await this.agir(
-      [this.ecrire("LigneCommande", ligne), ...(produitMaj ? [this.ecrire("Produit", produitMaj)] : [])],
-      this.creation("LigneCommande", ligne, { compteId: compte.id, sousCompteId: sc.id, produitId: produit.id, quantite }, produitMaj ? [{ entiteType: "Produit", id: produit.id }] : undefined)
+      [this.ecrire("LigneCommande", ligne), ...(stock?.ecritures ?? [])],
+      this.creation("LigneCommande", ligne, { compteId: compte.id, sousCompteId: sc.id, produitId: produit.id, quantite }, stock?.touche)
     );
     return this.v.ligneAvecProduit(ligne);
   }
@@ -480,21 +524,34 @@ export class Ecritures {
     const refus = raisonRefusAnnulationCompte({ statut: compte.statut, sousComptes, ventes });
     if (refus) throw erreur(409, refus);
 
-    const parProduit = new Map<string, number>();
-    for (const l of sousComptes.flatMap((sc) => sc.lignes)) parProduit.set(l.produitId, (parProduit.get(l.produitId) ?? 0) + Number(l.quantite));
+    // Par produit ET par comptoir (lot 2.2) : chaque article revient au comptoir qui l'a vendu, comme au serveur.
+    const parProduit = new Map<string, { produitId: string; emplacement: string | null; quantite: number }>();
+    for (const l of sousComptes.flatMap((sc) => sc.lignes)) {
+      const cle = `${l.produitId}|${l.pointDeVenteId ?? ""}`;
+      const courant = parProduit.get(cle) ?? { produitId: l.produitId, emplacement: l.pointDeVenteId ?? null, quantite: 0 };
+      courant.quantite += Number(l.quantite);
+      parProduit.set(cle, courant);
+    }
     const ecritures: OperationMagasin[] = [];
-    const touche: Operation["touche"] = [{ entiteType: "CompteCafeteria", id: compte.id }];
-    for (const [produitId, quantite] of parProduit) {
-      const p = this.s.obtenir("Produit", produitId);
+    const touche: NonNullable<Operation["touche"]> = [{ entiteType: "CompteCafeteria", id: compte.id }];
+    // Un même produit vendu à deux comptoirs : le total doit cumuler les deux retours (on relit le document déjà modifié).
+    const produitsModifies = new Map<string, Doc>();
+    for (const { produitId, emplacement, quantite } of parProduit.values()) {
+      const p = produitsModifies.get(produitId) ?? this.s.obtenir("Produit", produitId);
       if (!p) continue;
       if (p.typeProduit === "PLAT") {
         // Plat « cuisiné à la commande » (portions illimitées) : rien à rendre.
         if (p.portionsDisponibles == null) continue;
-        ecritures.push(this.ecrire("Produit", this.touche("Produit", { ...p, portionsDisponibles: Number(p.portionsDisponibles) + quantite })));
+        const maj = this.touche("Produit", { ...p, portionsDisponibles: Number(p.portionsDisponibles) + quantite });
+        produitsModifies.set(produitId, maj);
+        ecritures.push(this.ecrire("Produit", maj));
+        touche.push({ entiteType: "Produit", id: produitId });
       } else {
-        ecritures.push(this.ecrire("Produit", this.touche("Produit", { ...p, stockActuel: String(Number(p.stockActuel) + quantite) })));
+        const variation = this.varierStock(p, emplacement, quantite);
+        produitsModifies.set(produitId, variation.produitMaj);
+        ecritures.push(...variation.ecritures);
+        touche.push(...variation.touche);
       }
-      touche.push({ entiteType: "Produit", id: produitId });
     }
     const raison = texte(motif) || null;
     const annule = this.touche("CompteCafeteria", { ...compte, statut: "ANNULE", annuleLe: iso(this.ctx.maintenant()), annulePar: u.userId, motifAnnulation: raison });

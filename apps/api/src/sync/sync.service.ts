@@ -79,17 +79,18 @@ const ROLES_LECTURE: Record<EntitePull, Role[]> = {
   Client: [Role.RECEPTIONNISTE, Role.PATRON],
   Facture: [Role.RECEPTIONNISTE, Role.PATRON],
   Produit: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT],
-  MouvementStock: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE],
+  MouvementStock: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
   CompteCafeteria: [Role.CAFETARIA, Role.PATRON],
   SousCompte: [Role.CAFETARIA, Role.PATRON],
   LigneCommande: [Role.CAFETARIA, Role.PATRON],
   VenteCafeteria: [Role.CAFETARIA, Role.PATRON],
   Depense: [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.PATRON],
+  StockEmplacement: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT],
 };
 
 /** Fonction d'abonnement qu'exige chaque entité (les dépenses, communes aux deux services, n'en exigent aucune). Un appareil dont la formule ne
  * l'ouvre pas ne reçoit rien de cette entité et ne peut pas en écrire — même chose que les routes HTTP marquées @Fonction. */
-const FONCTION_PAR_ENTITE: Partial<Record<TypeOperationPush, string>> = {
+const FONCTION_PAR_ENTITE: Partial<Record<TypeOperationPush | EntitePull, string>> = {
   Chambre: "RECEPTION",
   Reservation: "RECEPTION",
   ActionReservation: "RECEPTION",
@@ -97,6 +98,7 @@ const FONCTION_PAR_ENTITE: Partial<Record<TypeOperationPush, string>> = {
   Facture: "RECEPTION",
   Produit: "CAFETERIA",
   MouvementStock: "CAFETERIA",
+  StockEmplacement: "CAFETERIA",
   CompteCafeteria: "CAFETERIA",
   SousCompte: "CAFETERIA",
   LigneCommande: "CAFETERIA",
@@ -118,6 +120,9 @@ const FILTRE_LECTURE: Partial<Record<EntitePull, (user: UtilisateurAuthentifie) 
     const departement = departementDuRole(user.role);
     return departement ? { departement } : {};
   },
+  // Un vendeur ne reçoit que le stock de SON comptoir (aucun s'il vend sur le principal : son stock est le total du produit).
+  StockEmplacement: (user) =>
+    user.role === Role.CAFETARIA || user.role === Role.RESTAURANT ? { pointDeVenteId: user.pointDeVenteId ?? "__aucun__" } : {},
 };
 
 /** Opérations du quotidien (séparation des tâches) : la synchronisation applique la même règle que les routes
@@ -209,10 +214,10 @@ export class SyncService {
           }),
       },
       MouvementStock: {
-        rolesCreate: [Role.CAFETARIA, Role.PATRON],
+        rolesCreate: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
         rolesUpdate: [],
         create: async (payload, currentUser) =>
-          this.stockService.create(await this.valider(CreateMouvementDto, payload), currentUser.userId, currentUser.hotelId, currentUser.role),
+          this.stockService.create(await this.valider(CreateMouvementDto, payload), currentUser.userId, currentUser.hotelId, currentUser.role, currentUser),
       },
       CompteCafeteria: {
         rolesCreate: [Role.CAFETARIA, Role.PATRON],

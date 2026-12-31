@@ -38,7 +38,8 @@ export type TypeOperationPush = (typeof TYPES_OPERATION_PUSH)[number];
 export const ACTIONS_RESERVATION = ["CONFIRMER", "ANNULER", "CHECK_IN", "CHECK_OUT"] as const;
 export type ActionReservation = (typeof ACTIONS_RESERVATION)[number];
 
-export const ENTITES_PULL = [...ENTITES_PUSH] as const;
+/** Lus seulement (jamais envoyés tels quels) : `StockEmplacement` (lot 2.2) change par les ventes et les mouvements, jamais directement. */
+export const ENTITES_PULL = [...ENTITES_PUSH, "StockEmplacement"] as const;
 export type EntitePull = (typeof ENTITES_PULL)[number];
 
 /** Nom de l'accesseur PrismaClient correspondant à chaque type d'entité. */
@@ -54,4 +55,5 @@ export const ACCESSEUR_PRISMA: Record<EntitePull, string> = {
   Facture: "facture",
   VenteCafeteria: "venteCafeteria",
   Depense: "depense",
+  StockEmplacement: "stockEmplacement",
 };

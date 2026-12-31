@@ -4303,3 +4303,23 @@ Le lot 2 (magasin et comptoirs) est découpé : 2.1 catalogue (cette section), 2
 - Le comptable et le magasinier ont l'écran Produits ; leur accueil dit ce qui est déjà disponible.
 - Migration `20261231150000_fournisseurs_historique_prix` (appliquée sur Test). `isolation.e2e-spec.ts` couvre les nouvelles routes (non lancé ici :
   pas de PostgreSQL local).
+
+## 31/12/2026 — Grands hôtels, lot 2, étape 2 : stock par comptoir
+
+**Décision.** Le stock se lit par (produit, point de vente), sans rien changer pour un petit hôtel :
+- `Hotel.pointDeVentePrincipalId` désigne le **comptoir principal** (créé avec l'hôtel ; la migration prend le premier COMPTOIR existant). Il n'a
+  **aucune** ligne `StockEmplacement` : son stock = `Produit.stockActuel` − la somme des autres emplacements. Un hôtel à un seul comptoir
+  fonctionne donc exactement comme avant, et `stockActuel` reste partout le **total de l'hôtel** (inventaire, rapports, alertes, site public).
+- Les autres points de vente ont une ligne `StockEmplacement` d'id **`<produitId>:<pointDeVenteId>`** (déterministe : le même id hors ligne et
+  sur le serveur, donc pas de doublon à la synchronisation). Toute variation d'une ligne fait varier le total du même montant, dans la même
+  transaction (serveur) ou la même écriture locale (`Ecritures.varierStock`).
+- Un vendeur affecté à un comptoir séparé vend et fait ses entrées **dans le stock de son comptoir** (`emplacementSepare`) ; il ne peut pas
+  viser un autre comptoir (403, même message hors ligne). Patron, comptable et magasinier choisissent l'emplacement (« Où ? »).
+- En ligne, une vente ne dépasse pas le stock du comptoir ; hors ligne, elle passe et le chiffre peut devenir négatif (comme le total avant),
+  il apparaît en rouge dans « Par comptoir ».
+- Le comptoir principal ne peut pas être désactivé ; un comptoir qui a encore du stock non plus.
+- Le comptable a les mêmes types de mouvement que le patron (perte, ajustement).
+
+**Limites assumées (étapes suivantes).** Le transfert magasin → comptoir arrive à l'étape 2.3 (livraisons, distribution confirmée, demandes) ;
+d'ici là, on alimente un comptoir par une entrée « Où ? ». L'alerte de stock garde le seuil global du produit. L'inventaire physique et les
+rapports portent sur le total. La commande en ligne du site vend depuis le comptoir principal. La vue « Par comptoir » ne s'affiche qu'en ligne.

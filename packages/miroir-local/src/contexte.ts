@@ -12,6 +12,9 @@ export interface UtilisateurLocal {
   patronPeutOperer?: boolean;
   cuisineActivee?: boolean;
   commandeWebActivee?: boolean;
+  /** Lot 2.2 : comptoir du vendeur et comptoir principal de l'hôtel (stock par emplacement, packages/regles emplacementSepare). */
+  pointDeVenteId?: string | null;
+  pointDeVentePrincipalId?: string | null;
   /** État de l'abonnement reçu à la connexion : ses plafonds d'essai valent aussi hors ligne (18/10/2026). */
   abonnement?: { plafondsEssai?: PlafondsEssai | null } | null;
 }

@@ -233,6 +233,51 @@ decrire("Appareils hors ligne face au vrai serveur", () => {
     expect(Number((await caf.client.listerProduits()).find((x) => x.id === biere.id)!.stockActuel)).toBe(avant - 2);
   });
 
+  it("lot 2.2 — vendeur d'un second comptoir, sans connexion : il vend dans le stock de SON comptoir, le serveur suit (comptoir et total)", async () => {
+    // Le comptoir du jeu devient le principal ; « VIP-A » est un second comptoir avec son propre stock (5 bières, comptées aussi dans le total).
+    await p.hotel.update({ where: { id: A.hotelId }, data: { pointDeVentePrincipalId: A.pointDeVenteId } });
+    const vip = await p.pointDeVente.create({ data: { hotelId: A.hotelId, nom: "VIP-A" } });
+    const vendeur = await p.utilisateur.create({
+      data: { hotelId: A.hotelId, nom: "Vendeur VIP A", role: "CAFETARIA", supabaseAuthId: "A-auth-vip", email: "A-auth-vip@exemple.test", pointDeVenteId: vip.id },
+    });
+    const idLigne = `${A.produitId}:${vip.id}`;
+    await p.stockEmplacement.create({ data: { id: idLigne, hotelId: A.hotelId, produitId: A.produitId, pointDeVenteId: vip.id, quantite: 5 } });
+    await p.produit.update({ where: { id: A.produitId }, data: { stockActuel: { increment: 5 }, syncVersion: { increment: 1 } } });
+    const totalAvant = Number((await p.produit.findUnique({ where: { id: A.produitId } })).stockActuel);
+
+    const profil = { userId: vendeur.id, hotelId: A.hotelId, role: "CAFETARIA" as const, nom: "Vendeur VIP A", pointDeVenteId: vip.id, pointDeVentePrincipalId: A.pointDeVenteId };
+    const miroir = await ouvrirMiroir({
+      persistance: new PersistanceMemoire(),
+      baseUrl: url,
+      getAccessToken: () => jwt.sign({ sub: "A-auth-vip", dev: "V1" }, SECRET),
+      utilisateur: () => profil,
+    });
+    appareils.push(miroir);
+    await synchroniser(miroir);
+    // Il voit le stock de SON comptoir, pas le total.
+    expect(Number((await miroir.client.listerProduits()).find((x) => x.id === A.produitId)!.stockActuel)).toBe(5);
+
+    coupes.add("V1");
+    const compte = await miroir.client.ouvrirCompteCafeteria({ tableOuNom: "VIP table 1" });
+    await expect(miroir.client.ajouterLigne(compte.id, { sousCompteId: compte.sousComptes[0].id, produitId: A.produitId, quantite: 6 })).rejects.toThrow(/Stock insuffisant/);
+    await miroir.client.ajouterLigne(compte.id, { sousCompteId: compte.sousComptes[0].id, produitId: A.produitId, quantite: 2 });
+    expect(Number((await miroir.client.listerProduits()).find((x) => x.id === A.produitId)!.stockActuel)).toBe(3);
+
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(miroir);
+    expect(await miroir.actionsEnAttente()).toBe(0);
+    expect(Number((await p.stockEmplacement.findUnique({ where: { id: idLigne } })).quantite)).toBe(3);
+    expect(Number((await p.produit.findUnique({ where: { id: A.produitId } })).stockActuel)).toBe(totalAvant - 2);
+    const ligne = await p.ligneCommande.findFirst({ where: { hotelId: A.hotelId, produitId: A.produitId, sousCompte: { compte: { tableOuNom: "VIP table 1" } } } });
+    expect(ligne.pointDeVenteId).toBe(vip.id);
+    expect(Number((await miroir.client.listerProduits()).find((x) => x.id === A.produitId)!.stockActuel)).toBe(3);
+
+    // Remise en état pour les scénarios suivants : plus de second comptoir.
+    await p.stockEmplacement.deleteMany({ where: { pointDeVenteId: vip.id } });
+    await p.utilisateur.update({ where: { id: vendeur.id }, data: { actif: false } });
+  });
+
   it("deux changements d'état d'une chambre faits hors ligne, l'un sur l'autre : aucun faux conflit", async () => {
     const recep = await creerAppareil("R6", A, "recep");
     await synchroniser(recep);

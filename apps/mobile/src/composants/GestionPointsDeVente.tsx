@@ -75,6 +75,7 @@ export function GestionPointsDeVente({ client, points, onChange }: { client: Cli
               <Text style={[styles.nom, !p.actif && styles.inactif]}>{p.nom}</Text>
               <Text style={styles.detail}>
                 {LIBELLE_TYPE_POINT_DE_VENTE[p.type]}
+                {p.principal ? " · principal" : ""}
                 {p.nombreEmployes > 0 ? ` · ${p.nombreEmployes} compte${p.nombreEmployes > 1 ? "s" : ""}` : ""}
                 {p.actif ? "" : " · désactivé"}
               </Text>
@@ -89,16 +90,18 @@ export function GestionPointsDeVente({ client, points, onChange }: { client: Cli
               <Pressable onPress={() => setRenomme({ id: p.id, nom: p.nom })} hitSlop={8} style={styles.zoneLien} accessibilityRole="button" accessibilityLabel={`Renommer ${p.nom}`}>
                 <Text style={styles.lien}>Renommer</Text>
               </Pressable>
-              <Pressable
-                onPress={() => executer(() => client.modifierPointDeVente(p.id, { actif: !p.actif }))}
-                disabled={enEnvoi}
-                hitSlop={8}
-                style={styles.zoneLien}
-                accessibilityRole="button"
-                accessibilityLabel={`${p.actif ? "Désactiver" : "Réactiver"} ${p.nom}`}
-              >
-                <Text style={[styles.lien, p.actif && { color: couleurs.danger }]}>{p.actif ? "Désactiver" : "Réactiver"}</Text>
-              </Pressable>
+              {!p.principal && (
+                <Pressable
+                  onPress={() => executer(() => client.modifierPointDeVente(p.id, { actif: !p.actif }))}
+                  disabled={enEnvoi}
+                  hitSlop={8}
+                  style={styles.zoneLien}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${p.actif ? "Désactiver" : "Réactiver"} ${p.nom}`}
+                >
+                  <Text style={[styles.lien, p.actif && { color: couleurs.danger }]}>{p.actif ? "Désactiver" : "Réactiver"}</Text>
+                </Pressable>
+              )}
             </>
           )}
         </View>

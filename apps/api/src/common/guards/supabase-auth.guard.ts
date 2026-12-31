@@ -119,6 +119,7 @@ export class SupabaseAuthGuard implements CanActivate {
       commandeWebActivee: utilisateur.hotel.commandeWebActivee,
       fonctions,
       pointDeVenteId: utilisateur.pointDeVenteId,
+      pointDeVentePrincipalId: utilisateur.hotel.pointDeVentePrincipalId,
       organisation: {
         magasinActive: utilisateur.hotel.magasinActive,
         caisseCentraleActive: utilisateur.hotel.caisseCentraleActive,

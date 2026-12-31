@@ -136,7 +136,8 @@ export const SECTIONS_PLUS: SectionMenuPlus[] = [
       { id: "comptes-ouverts", libelle: "En cours", roles: [Role.PATRON], disponible: true },
       // Produits : aussi le comptable (il fixe les prix) et le magasin (lecture) — lot 2, 31/12/2026.
       { id: "menu", libelle: "Produits", roles: [...CAFETARIA_ROLES, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
-      { id: "stock", libelle: "Stock", roles: CAFETARIA_ROLES, disponible: true },
+      // Stock : aussi le comptable et le magasin (lot 2.2 : stock par comptoir).
+      { id: "stock", libelle: "Stock", roles: [...CAFETARIA_ROLES, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
     ],
   },
   {

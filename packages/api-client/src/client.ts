@@ -54,6 +54,7 @@ import {
   TypePointDeVente,
   Fournisseur,
   ChangementPrix,
+  RepartitionStock,
   VenteCafeteria,
   VentesRecentes,
 } from "@hotel-chicago/types";
@@ -158,6 +159,8 @@ export interface DonneesMouvementStock {
   type: "ENTREE" | "PERTE" | "AJUSTEMENT";
   quantite: number;
   motif?: string;
+  /** Emplacement (lot 2.2) : absent = celui du vendeur, ou le comptoir principal. Un vendeur ne peut viser que le sien. */
+  pointDeVenteId?: string;
 }
 
 export interface DonneesOuvrirCompte {
@@ -380,7 +383,8 @@ export type TypeOperationPush = EntitePush | CommandePush;
 export const ACTIONS_RESERVATION = ["CONFIRMER", "ANNULER", "CHECK_IN", "CHECK_OUT"] as const;
 export type ActionReservation = (typeof ACTIONS_RESERVATION)[number];
 
-export const ENTITES_PULL = [...ENTITES_PUSH] as const;
+/** Lues seulement : `StockEmplacement` (lot 2.2) change par les ventes et les mouvements, jamais directement. Miroir de entites-synchronisables.ts. */
+export const ENTITES_PULL = [...ENTITES_PUSH, "StockEmplacement"] as const;
 export type EntitePull = (typeof ENTITES_PULL)[number];
 
 /** Un élément de `SyncPushDto.operations` (apps/api/src/sync/dto). */
@@ -865,6 +869,11 @@ export class ClientApi {
 
   async listerMouvementsStock(produitId?: string): Promise<MouvementStock[]> {
     return this.requete<MouvementStock[]>(`/stock${produitId ? `?produitId=${produitId}` : ""}`);
+  }
+
+  /** Lot 2.2 : stock de chaque article dans chaque point de vente actif (patron, comptable, magasin). En ligne seulement. */
+  async repartitionStock(): Promise<{ pointsDeVente: { id: string; nom: string; type: string; principal: boolean }[]; produits: RepartitionStock[] }> {
+    return this.requete("/stock/emplacements");
   }
 
   async creerMouvementStock(donnees: DonneesMouvementStock): Promise<MouvementStock> {

@@ -40,7 +40,7 @@ const PALETTE = { claire: { primary: "#123456" }, sombre: { primary: "#654321" }
 const TABLES = [
   "NotificationLue", "AppareilPush", "Notification", "InventairePhysiqueItem", "InventairePhysique", "MenuDuJourItem", "MenuDuJour",
   "RapportMensuel", "GuideUtilisation", "Depense", "VenteCafeteria", "LigneCommande", "SousCompte", "CompteCafeteria", "MouvementStock", "Facture",
-  "Reservation", "Client", "Chambre", "HistoriquePrix", "Produit", "Fournisseur", "TauxChange", "Remboursement", "PaiementReservation", "PaiementAbonnement", "PaiementLicence", "HotelSite", "HotelBranding", "Utilisateur", "PointDeVente", "SuperAdmin", "Hotel",
+  "Reservation", "Client", "Chambre", "HistoriquePrix", "StockEmplacement", "Produit", "Fournisseur", "TauxChange", "Remboursement", "PaiementReservation", "PaiementAbonnement", "PaiementLicence", "HotelSite", "HotelBranding", "Utilisateur", "PointDeVente", "SuperAdmin", "Hotel",
 ];
 
 export async function viderBase(prisma: PrismaClient): Promise<void> {
@@ -105,6 +105,7 @@ export async function creerHotel(prisma: PrismaClient, prefixe: string, over: { 
   const notification = await p.notification.create({ data: { hotelId, type: "TEST", titre: `Notif-${prefixe}`, corps: "x", roles: ["PATRON", "RECEPTIONNISTE", "CAFETARIA"], cleDedup: `k-${prefixe}` } });
   const fournisseur = await p.fournisseur.create({ data: { hotelId, nom: `Fournisseur-${prefixe}`, telephone: "0990000000" } });
   const pointDeVente = await p.pointDeVente.create({ data: { hotelId, nom: `Comptoir-${prefixe}` } });
+  await p.stockEmplacement.create({ data: { id: `${produit.id}:${pointDeVente.id}`, hotelId, produitId: produit.id, pointDeVenteId: pointDeVente.id, quantite: 4 } });
   await p.historiquePrix.create({ data: { hotelId, produitId: produit.id, champ: "PRIX", ancien: 2, nouveau: 3, devise: "USD", auteurId: patron.id, auteurNom: `Patron ${prefixe}` } });
   const rapport = await p.rapportMensuel.create({
     data: { hotelId, departement: "CAFETERIA", periode: "2026-09", numero: `RAP-${prefixe}-1`, fichier: `${hotelId}/rapport.pdf`, genereParId: patron.id, genereParNom: `Patron ${prefixe}`, chiffres: {}, empreinte: "abc" },
@@ -129,7 +130,7 @@ export function marqueurs(j: JeuHotel): string[] {
 /** Photographie de toutes les lignes d'un hôtel (JSON), pour prouver qu'une requête étrangère n'y a rien changé. */
 export async function instantane(prisma: PrismaClient, hotelId: string): Promise<string> {
   const p = prisma as any;
-  const tables = ["chambre", "client", "reservation", "facture", "produit", "mouvementStock", "compteCafeteria", "sousCompte", "ligneCommande", "venteCafeteria", "depense", "tauxChange", "utilisateur", "notification", "rapportMensuel", "menuDuJour", "fournisseur", "pointDeVente", "historiquePrix"];
+  const tables = ["chambre", "client", "reservation", "facture", "produit", "mouvementStock", "compteCafeteria", "sousCompte", "ligneCommande", "venteCafeteria", "depense", "tauxChange", "utilisateur", "notification", "rapportMensuel", "menuDuJour", "fournisseur", "pointDeVente", "historiquePrix", "stockEmplacement"];
   const out: Record<string, unknown> = {};
   for (const t of tables) out[t] = await p[t].findMany({ where: { hotelId }, orderBy: { id: "asc" } });
   out.hotel = await p.hotel.findUnique({ where: { id: hotelId } });

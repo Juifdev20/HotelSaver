@@ -61,6 +61,28 @@ export interface PointDeVente {
   ordre: number;
   /** Nombre de comptes actifs affectés à ce point de vente. */
   nombreEmployes: number;
+  /** Comptoir principal (lot 2.2) : il garde le stock de départ ; on ne peut pas le désactiver. */
+  principal?: boolean;
+}
+
+/** Stock d'un produit dans un emplacement autre que le comptoir principal (entité synchronisée, lot 2.2). `id` = « produitId:pointDeVenteId ». */
+export interface StockEmplacement {
+  id: string;
+  produitId: string;
+  pointDeVenteId: string;
+  quantite: string;
+  updatedAt: string;
+  syncVersion: number;
+}
+
+/** Répartition du stock d'un produit entre les emplacements (GET /stock/emplacements, lot 2.2). Quantités en nombres. */
+export interface RepartitionStock {
+  produitId: string;
+  nom: string;
+  categorie: string;
+  total: number;
+  /** Une case par point de vente actif (le principal compris), dans l'ordre des points de vente. */
+  parEmplacement: { pointDeVenteId: string; quantite: number }[];
 }
 
 /** Un fournisseur de l'hôtel (GET /fournisseurs, lot 2). */
@@ -129,6 +151,8 @@ export interface UtilisateurAuthentifie {
   /** Point de vente auquel l'employé est affecté (un vendeur = un comptoir). Null/absent = aucun (patron, comptable, caisse…). */
   pointDeVenteId?: string | null;
   pointDeVenteNom?: string | null;
+  /** Comptoir principal de l'hôtel (lot 2.2) : celui qui garde le stock de départ. Absent = ancien serveur (tout sur le principal). */
+  pointDeVentePrincipalId?: string | null;
   /** Organisation de l'hôtel (modules des grands hôtels). Absent = ancien serveur : tout à false. */
   organisation?: OrganisationHotel;
   /** Rôles qui ont au moins un compte actif dans l'hôtel : décide qui remplace un poste absent (`responsableDe`). */

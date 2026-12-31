@@ -19,7 +19,7 @@ import { Fonction } from "../common/decorators/fonction.decorator";
 @Fonction("CAFETERIA")
 @Controller("stock")
 @UseGuards(SupabaseAuthGuard, RolesGuard)
-@Roles(Role.CAFETARIA, Role.PATRON)
+@Roles(Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER)
 export class StockController {
   constructor(private readonly stockService: StockService) {}
 
@@ -30,7 +30,14 @@ export class StockController {
 
   @Post()
   create(@Body() dto: CreateMouvementDto, @CurrentUser() currentUser: UtilisateurAuthentifie) {
-    return this.stockService.create(dto, currentUser.userId, currentUser.hotelId, currentUser.role);
+    return this.stockService.create(dto, currentUser.userId, currentUser.hotelId, currentUser.role, currentUser);
+  }
+
+  /** Lot 2.2 : stock de chaque article dans chaque point de vente actif (patron, comptable, magasin). */
+  @Get("emplacements")
+  @Roles(Role.PATRON, Role.COMPTABLE, Role.MAGASINIER)
+  repartition(@CurrentUser() currentUser: UtilisateurAuthentifie) {
+    return this.stockService.repartition(currentUser.hotelId);
   }
 
   // ── Inventaire physique ────────────────────────────────────────────────────

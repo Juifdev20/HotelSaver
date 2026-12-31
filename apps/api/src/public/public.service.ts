@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, UnauthorizedException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { NOM_POINT_DE_VENTE_DEFAUT } from "../points-de-vente/points-de-vente.service";
 import { Prisma, PrismaClient, StatutLigne, TypeProduit } from "@hotel-chicago/database";
@@ -761,6 +762,8 @@ export class PublicService {
     const couleurBase = dto.logoUrl ? await extraireCouleursLogo(dto.logoUrl) : null;
     const palette = genererPalette(couleurBase);
 
+    // Comptoir principal (lot 2.2) : son identifiant est connu d'avance pour être écrit dans l'hôtel en une seule création.
+    const idComptoirPrincipal = randomUUID();
     let creation: Prisma.HotelGetPayload<{ include: { branding: true } }> | null = null;
     try {
       const hotel = await this.prisma.hotel.create({
@@ -780,7 +783,8 @@ export class PublicService {
           emailContact: email,
           branding: { create: { palette, logoUrl: dto.logoUrl } },
           // Chaque hôtel a au moins un point de vente (31/12/2026) : là où vend la cafétaria. Le patron en ajoute d'autres s'il veut.
-          pointsDeVente: { create: [{ nom: NOM_POINT_DE_VENTE_DEFAUT, type: "COMPTOIR" }] },
+          pointsDeVente: { create: [{ id: idComptoirPrincipal, nom: NOM_POINT_DE_VENTE_DEFAUT, type: "COMPTOIR" }] },
+          pointDeVentePrincipalId: idComptoirPrincipal,
           utilisateurs: {
             create: [
               { nom: dto.nomProprietaire, role: "PATRON", actif: true, supabaseAuthId: compteAuth.id, telephone, email },

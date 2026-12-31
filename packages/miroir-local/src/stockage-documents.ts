@@ -11,6 +11,7 @@ export const ALIAS = "_alias";
 /** Collections miroir (une par type d'entité tiré du serveur). */
 export const COLLECTIONS_MIROIR: readonly EntitePull[] = [
   "Chambre", "Reservation", "Client", "Produit", "MouvementStock", "CompteCafeteria", "SousCompte", "LigneCommande", "Depense", "Facture", "VenteCafeteria",
+  "StockEmplacement",
 ];
 
 interface LigneFile extends LigneFileAttente {

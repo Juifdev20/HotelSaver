@@ -502,6 +502,7 @@ describe("CafeteriaService", () => {
         quantite: 2,
         motif: "Annulation reçu CAF-20261015-0001",
         createdBy: "u-caisse",
+        pointDeVenteId: null,
       });
       expect(r.articlesRemisEnStock).toEqual([
         { nom: "Fanta", quantite: 2 },

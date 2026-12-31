@@ -1,8 +1,18 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { raisonRefusMouvementStock } from "@hotel-chicago/regles";
+import {
+  arrondiQuantite,
+  emplacementVise,
+  idStockEmplacement,
+  MESSAGE_EMPLACEMENT_INCONNU,
+  MESSAGE_EMPLACEMENT_VENDEUR,
+  raisonRefusMouvementStock,
+  roleAffecteAUnPointDeVente,
+  stockDuPrincipal,
+  type PosteDeVente,
+} from "@hotel-chicago/regles";
 import { ConflitTransitoireException } from "../common/conflit-transitoire.exception";
 import { Prisma, PrismaClient, Produit } from "@hotel-chicago/database";
-import { Role } from "@hotel-chicago/types";
+import { Role, type RepartitionStock } from "@hotel-chicago/types";
 import { PRISMA } from "../prisma/prisma.module";
 import { NotificationsService } from "../notifications/notifications.service";
 import { SupabaseStorageService } from "../common/supabase-storage/supabase-storage.service";
@@ -23,6 +33,13 @@ export interface ParamsMouvement {
   quantite: number;
   motif?: string;
   createdBy: string;
+  /** Emplacement SÉPARÉ (comptoir B, magasin…) ; absent/null = comptoir principal (lot 2.2). */
+  pointDeVenteId?: string | null;
+}
+
+/** Exécute `fn` dans une transaction : la sienne si `client` en est déjà une, une nouvelle sinon (stock d'un emplacement + total ensemble). */
+function enTransaction<T>(client: ClientOuTransaction, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return "$transaction" in client ? (client as PrismaClient).$transaction(fn, { timeout: 20_000, maxWait: 10_000 }) : fn(client);
 }
 
 @Injectable()
@@ -42,10 +59,14 @@ export class StockService {
     });
   }
 
-  /** Mouvement saisi à la main : la caisse ne fait que des ENTRÉES, PERTE et AJUSTEMENT sont réservés au patron (18/10/2026). */
-  async create(dto: CreateMouvementDto, createdBy: string, hotelId: string, role: string) {
+  /**
+   * Mouvement saisi à la main : la caisse ne fait que des ENTRÉES, PERTE et AJUSTEMENT sont réservés au patron et au comptable (18/10/2026,
+   * lot 2). Emplacement (lot 2.2) : un vendeur ne touche qu'à SON comptoir ; les autres choisissent (défaut : comptoir principal).
+   */
+  async create(dto: CreateMouvementDto, createdBy: string, hotelId: string, role: string, poste: PosteDeVente = {}) {
     const refus = raisonRefusMouvementStock(role, dto.type);
     if (refus) throw new ForbiddenException(refus);
+    const pointDeVenteId = await this.emplacementDuMouvement(hotelId, role, dto.pointDeVenteId, poste);
     return this.enregistrerMouvement(this.prisma, {
       hotelId,
       produitId: dto.produitId,
@@ -53,7 +74,63 @@ export class StockService {
       quantite: dto.quantite,
       motif: dto.motif,
       createdBy,
+      pointDeVenteId,
     });
+  }
+
+  /** Emplacement réel d'un mouvement saisi : null = comptoir principal. Refuse un point inconnu, inactif ou d'un autre hôtel. */
+  private async emplacementDuMouvement(hotelId: string, role: string, demande: string | null | undefined, poste: PosteDeVente): Promise<string | null> {
+    if (roleAffecteAUnPointDeVente(role) && demande && demande !== (poste.pointDeVenteId ?? poste.pointDeVentePrincipalId)) {
+      throw new ForbiddenException(MESSAGE_EMPLACEMENT_VENDEUR);
+    }
+    const vise = emplacementVise(roleAffecteAUnPointDeVente(role) ? undefined : demande, poste);
+    if (demande || vise) {
+      const id = demande ?? vise!;
+      const point = await this.prisma.pointDeVente.findFirst({ where: { id, hotelId, actif: true }, select: { id: true } });
+      if (!point) throw new BadRequestException(MESSAGE_EMPLACEMENT_INCONNU);
+    }
+    return vise;
+  }
+
+  /**
+   * Répartition du stock entre les emplacements actifs (GET /stock/emplacements, lot 2.2) : le principal = total − les autres.
+   * Articles actifs seulement (les plats n'ont pas de stock compté).
+   */
+  async repartition(hotelId: string): Promise<{ pointsDeVente: { id: string; nom: string; type: string; principal: boolean }[]; produits: RepartitionStock[] }> {
+    const [hotel, points, produits, lignes] = await Promise.all([
+      this.prisma.hotel.findUnique({ where: { id: hotelId }, select: { pointDeVentePrincipalId: true } }),
+      this.prisma.pointDeVente.findMany({ where: { hotelId, actif: true }, select: { id: true, nom: true, type: true }, orderBy: [{ ordre: "asc" }, { createdAt: "asc" }] }),
+      this.prisma.produit.findMany({
+        where: { hotelId, actif: true, typeProduit: "ARTICLE" },
+        select: { id: true, nom: true, categorie: true, stockActuel: true },
+        orderBy: [{ categorie: "asc" }, { nom: "asc" }],
+        take: 2000,
+      }),
+      this.prisma.stockEmplacement.findMany({ where: { hotelId }, select: { produitId: true, pointDeVenteId: true, quantite: true } }),
+    ]);
+    const principalId = hotel?.pointDeVentePrincipalId ?? null;
+    const parProduit = new Map<string, { pointDeVenteId: string; quantite: number }[]>();
+    for (const l of lignes) {
+      const liste = parProduit.get(l.produitId) ?? [];
+      liste.push({ pointDeVenteId: l.pointDeVenteId, quantite: Number(l.quantite) });
+      parProduit.set(l.produitId, liste);
+    }
+    return {
+      pointsDeVente: points.map((p) => ({ ...p, principal: p.id === principalId })),
+      produits: produits.map((p) => {
+        const autres = parProduit.get(p.id) ?? [];
+        return {
+          produitId: p.id,
+          nom: p.nom,
+          categorie: p.categorie,
+          total: Number(p.stockActuel),
+          parEmplacement: points.map((pt) => ({
+            pointDeVenteId: pt.id,
+            quantite: pt.id === principalId ? stockDuPrincipal(p.stockActuel.toString(), autres) : (autres.find((a) => a.pointDeVenteId === pt.id)?.quantite ?? 0),
+          })),
+        };
+      }),
+    };
   }
 
   /**
@@ -79,7 +156,7 @@ export class StockService {
    */
   async decrementerStock(
     client: ClientOuTransaction,
-    params: Pick<ParamsMouvement, "hotelId" | "produitId" | "type" | "quantite">,
+    params: Pick<ParamsMouvement, "hotelId" | "produitId" | "type" | "quantite" | "pointDeVenteId">,
     produitDejaCharge?: Pick<Produit, "nom" | "stockActuel"> & Partial<Pick<Produit, "seuilAlerte">>,
     options: { autoriserNegatif?: boolean } = {}
   ): Promise<void> {
@@ -111,6 +188,11 @@ export class StockService {
         break;
     }
 
+    if (params.pointDeVenteId) {
+      await this.varierEmplacement(client, { ...params, pointDeVenteId: params.pointDeVenteId }, produit, delta, options);
+      return;
+    }
+
     const nouveauStock = Number(produit.stockActuel) + delta;
     // Une vente faite hors ligne a déjà eu lieu : on l'enregistre même si le stock du serveur est insuffisant (le stock devient
     // négatif, l'alerte de rupture part, le patron régularise) plutôt que de perdre la trace d'une vente encaissée.
@@ -133,6 +215,46 @@ export class StockService {
   }
 
   /**
+   * Variation du stock d'un emplacement SÉPARÉ (lot 2.2) : sa ligne (vérification optimiste, comme le total) ET le total du produit, dans
+   * une même transaction. Une ligne absente vaut 0 (l'emplacement n'a encore rien reçu) ; elle est créée à la première entrée.
+   */
+  private async varierEmplacement(
+    client: ClientOuTransaction,
+    params: Pick<ParamsMouvement, "hotelId" | "produitId"> & { pointDeVenteId: string },
+    produit: Pick<Produit, "nom"> & Partial<Pick<Produit, "seuilAlerte">>,
+    delta: number,
+    options: { autoriserNegatif?: boolean }
+  ): Promise<void> {
+    const id = idStockEmplacement(params.produitId, params.pointDeVenteId);
+    const avant = await enTransaction(client, async (tx) => {
+      const ligne = await tx.stockEmplacement.findUnique({ where: { id }, select: { quantite: true, hotelId: true } });
+      if (ligne && ligne.hotelId !== params.hotelId) throw new NotFoundException(MESSAGE_EMPLACEMENT_INCONNU);
+      const quantiteAvant = ligne ? Number(ligne.quantite) : 0;
+      const nouveau = arrondiQuantite(quantiteAvant + delta);
+      // Même règle et même message que le comptoir principal ; une vente faite hors ligne passe quand même (stock négatif, le patron régularise).
+      if (nouveau < 0 && !options.autoriserNegatif) {
+        throw new ConflictException(`Stock insuffisant pour "${produit.nom}" : ${quantiteAvant} en stock, ${Math.abs(delta)} demandé(s).`);
+      }
+      if (ligne) {
+        const { count } = await tx.stockEmplacement.updateMany({
+          where: { id, quantite: ligne.quantite },
+          data: { quantite: nouveau, syncVersion: { increment: 1 } },
+        });
+        if (count === 0) throw new ConflitTransitoireException(`Le stock de "${produit.nom}" a changé entre-temps, réessayez.`);
+      } else {
+        await tx.stockEmplacement.create({ data: { id, hotelId: params.hotelId, produitId: params.produitId, pointDeVenteId: params.pointDeVenteId, quantite: nouveau } });
+      }
+      await tx.produit.updateMany({ where: { id: params.produitId, hotelId: params.hotelId }, data: { stockActuel: { increment: delta }, syncVersion: { increment: 1 } } });
+      return quantiteAvant;
+    }).catch((e: unknown) => {
+      // Deux premières entrées simultanées au même emplacement : l'une crée la ligne, l'autre est rejouée.
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw new ConflitTransitoireException(`Le stock de "${produit.nom}" a changé entre-temps, réessayez.`);
+      throw e;
+    });
+    this.alerterSiSeuilFranchi(params, { nom: produit.nom, stockActuel: new Prisma.Decimal(avant), seuilAlerte: produit.seuilAlerte }, arrondiQuantite(avant + delta), delta);
+  }
+
+  /**
    * Remet des articles en stock à l'annulation d'un reçu cafétaria
    * (15/10/2026). Incrément atomique en base (pas de lecture préalable : deux
    * retours simultanés ne s'écrasent pas, et un retour ne peut jamais faire
@@ -141,9 +263,18 @@ export class StockService {
    */
   async remettreEnStock(
     client: ClientOuTransaction,
-    params: { hotelId: string; produitId: string; quantite: number; motif: string; createdBy: string }
+    params: { hotelId: string; produitId: string; quantite: number; motif: string; createdBy: string; pointDeVenteId?: string | null }
   ): Promise<void> {
     if (params.quantite <= 0) return;
+    // Lot 2.2 : l'article revient au comptoir qui l'avait vendu (incrément atomique de sa ligne, créée si besoin).
+    if (params.pointDeVenteId) {
+      const id = idStockEmplacement(params.produitId, params.pointDeVenteId);
+      await client.stockEmplacement.upsert({
+        where: { id },
+        create: { id, hotelId: params.hotelId, produitId: params.produitId, pointDeVenteId: params.pointDeVenteId, quantite: params.quantite },
+        update: { quantite: { increment: params.quantite }, syncVersion: { increment: 1 } },
+      });
+    }
     await client.produit.updateMany({
       where: { id: params.produitId, hotelId: params.hotelId },
       data: { stockActuel: { increment: params.quantite }, syncVersion: { increment: 1 } },
@@ -156,7 +287,22 @@ export class StockService {
         type: TYPE_RETOUR_VENTE,
         motif: params.motif,
         createdBy: params.createdBy,
+        pointDeVenteId: params.pointDeVenteId ?? null,
       },
+    });
+  }
+
+  /** Défait un décrément (compensation d'une vente dont la ligne n'a pas pu être écrite) : emplacement et total, sans mouvement d'audit. */
+  async restaurer(client: ClientOuTransaction, params: { hotelId: string; produitId: string; quantite: number; pointDeVenteId?: string | null }): Promise<void> {
+    if (params.pointDeVenteId) {
+      await client.stockEmplacement.updateMany({
+        where: { id: idStockEmplacement(params.produitId, params.pointDeVenteId), hotelId: params.hotelId },
+        data: { quantite: { increment: params.quantite }, syncVersion: { increment: 1 } },
+      });
+    }
+    await client.produit.updateMany({
+      where: { id: params.produitId, hotelId: params.hotelId },
+      data: { stockActuel: { increment: params.quantite }, syncVersion: { increment: 1 } },
     });
   }
 
@@ -382,6 +528,7 @@ export class StockService {
         type: params.type,
         motif: params.motif,
         createdBy: params.createdBy,
+        pointDeVenteId: params.pointDeVenteId ?? null,
       },
     });
   }

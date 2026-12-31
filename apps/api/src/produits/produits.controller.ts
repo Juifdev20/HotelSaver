@@ -28,7 +28,7 @@ export class ProduitsController {
   @Get()
   @Roles(Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT)
   findAll(@Query() query: FindProduitsQueryDto, @CurrentUser() currentUser: UtilisateurAuthentifie) {
-    return this.produitsService.findAll(query, currentUser.hotelId);
+    return this.produitsService.findAll(query, currentUser.hotelId, currentUser);
   }
 
   /** Historique des prix (vente et achat) : ceux qui fixent les prix. */
@@ -41,7 +41,7 @@ export class ProduitsController {
   @Get(":id")
   @Roles(Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT)
   findOne(@Param("id") id: string, @CurrentUser() currentUser: UtilisateurAuthentifie) {
-    return this.produitsService.findOne(id, currentUser.hotelId);
+    return this.produitsService.findOne(id, currentUser.hotelId, currentUser);
   }
 
   // Créer, modifier, supprimer = fixer les prix : le patron et le comptable (tâche FIXER_PRIX, packages/regles), jamais le magasin ni le vendeur.

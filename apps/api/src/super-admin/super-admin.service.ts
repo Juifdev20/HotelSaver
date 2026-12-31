@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { NOM_POINT_DE_VENTE_DEFAUT } from "../points-de-vente/points-de-vente.service";
 import { Prisma, PrismaClient } from "@hotel-chicago/database";
@@ -77,6 +78,9 @@ export class SuperAdminService {
     const couleurBase = dto.logoUrl ? await extraireCouleursLogo(dto.logoUrl) : null;
     const palette = genererPalette(couleurBase);
 
+    // Comptoir principal (lot 2.2) : son identifiant est connu d'avance pour être écrit dans l'hôtel en une seule création.
+    const idComptoirPrincipal = randomUUID();
+
     try {
       return await this.prisma.hotel.create({
         data: {
@@ -87,7 +91,8 @@ export class SuperAdminService {
           telephoneContact: dto.telephoneContact,
           adresse: dto.adresse,
           branding: { create: { palette, logoUrl: dto.logoUrl } },
-          pointsDeVente: { create: [{ nom: NOM_POINT_DE_VENTE_DEFAUT, type: "COMPTOIR" }] },
+          pointsDeVente: { create: [{ id: idComptoirPrincipal, nom: NOM_POINT_DE_VENTE_DEFAUT, type: "COMPTOIR" }] },
+          pointDeVentePrincipalId: idComptoirPrincipal,
         },
         include: { branding: true },
       });

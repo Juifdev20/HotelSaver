@@ -5,7 +5,7 @@ import { PRISMA } from "../prisma/prisma.module";
 import { StockService } from "../stock/stock.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { messages } from "../notifications/messages";
-import { MESSAGE_COMPTE_ANNULE, MESSAGE_COMPTE_DEJA_FERME, raisonRefusAnnulationCompte, raisonRefusFermetureCompte } from "@hotel-chicago/regles";
+import { MESSAGE_COMPTE_ANNULE, MESSAGE_COMPTE_DEJA_FERME, emplacementSepare, raisonRefusAnnulationCompte, raisonRefusFermetureCompte } from "@hotel-chicago/regles";
 import { calculerEncaissement } from "../factures/encaissement.util";
 import { repartirEnParts } from "./partage.util";
 import { OuvrirCompteDto } from "./dto/ouvrir-compte.dto";
@@ -170,10 +170,12 @@ export class CafeteriaService {
     // — le WHERE `gte` garantit de ne jamais passer sous zéro (0 ligne
     // touchée = portions insuffisantes → 400, rien d'écrit).
     const estPlat = produit.typeProduit === TypeProduit.PLAT;
+    // Lot 2.2 : un vendeur d'un comptoir autre que le principal vend dans le stock de SON comptoir (null = comptoir principal).
+    const emplacement = emplacementSepare(currentUser);
     if (!estPlat) {
       await this.stockService.decrementerStock(
         this.prisma,
-        { hotelId: currentUser.hotelId, produitId: dto.produitId, type: "SORTIE_VENTE", quantite: dto.quantite },
+        { hotelId: currentUser.hotelId, produitId: dto.produitId, type: "SORTIE_VENTE", quantite: dto.quantite, pointDeVenteId: emplacement },
         produit,
         { autoriserNegatif: options.horsLigne }
       );
@@ -197,8 +199,8 @@ export class CafeteriaService {
     // du stock « vendu » sans ligne ni trace d'audit.
     const annulerDecrement = async () => {
       if (!estPlat) {
-        await this.prisma.produit
-          .update({ where: { id: dto.produitId, hotelId: currentUser.hotelId }, data: { stockActuel: { increment: dto.quantite }, syncVersion: { increment: 1 } } })
+        await this.stockService
+          .restaurer(this.prisma, { hotelId: currentUser.hotelId, produitId: dto.produitId, quantite: dto.quantite, pointDeVenteId: emplacement })
           .catch(() => undefined);
       } else if (produit.portionsDisponibles != null) {
         await this.prisma.produit
@@ -219,6 +221,7 @@ export class CafeteriaService {
               type: "SORTIE_VENTE",
               motif: `Vente cafétaria — compte "${compte.tableOuNom}"`,
               createdBy: currentUser.userId,
+              pointDeVenteId: emplacement,
             },
           }),
       this.prisma.ligneCommande.create({
@@ -229,6 +232,7 @@ export class CafeteriaService {
           quantite: dto.quantite,
           prixUnitaire: produit.prix,
           devise: produit.devise,
+          pointDeVenteId: emplacement,
           // Seul un plat entre dans la file de production (quand la cuisine
           // interne est activée) ; un article de comptoir est servi dès la
           // vente — vendre une bière n'encombre pas l'écran du cuisinier.
@@ -466,20 +470,25 @@ export class CafeteriaService {
       };
     }
 
-    const parProduit = new Map<string, { nom: string; quantite: number; type: string; portions: number | null }>();
+    // Par produit ET par comptoir (lot 2.2) : chaque article revient au comptoir qui l'a vendu.
+    const parProduit = new Map<string, { produitId: string; pointDeVenteId: string | null; nom: string; quantite: number; type: string; portions: number | null }>();
     for (const ligne of lignes) {
-      const courant = parProduit.get(ligne.produitId) ?? {
+      const cle = `${ligne.produitId}|${ligne.pointDeVenteId ?? ""}`;
+      const courant = parProduit.get(cle) ?? {
+        produitId: ligne.produitId,
+        pointDeVenteId: ligne.pointDeVenteId ?? null,
         nom: ligne.produit.nom,
         quantite: 0,
         type: ligne.produit.typeProduit,
         portions: ligne.produit.portionsDisponibles,
       };
       courant.quantite += Number(ligne.quantite);
-      parProduit.set(ligne.produitId, courant);
+      parProduit.set(cle, courant);
     }
 
     const remis: { nom: string; quantite: number }[] = [];
-    for (const [produitId, p] of parProduit) {
+    for (const p of parProduit.values()) {
+      const produitId = p.produitId;
       if (p.type === TypeProduit.PLAT) {
         // Plat « cuisiné à la commande » (portions illimitées) : rien à remettre.
         if (p.portions == null) continue;
@@ -494,6 +503,7 @@ export class CafeteriaService {
           quantite: p.quantite,
           motif: `Annulation reçu ${vente.numeroRecu}`,
           createdBy: auteur,
+          pointDeVenteId: p.pointDeVenteId,
         });
       }
       remis.push({ nom: p.nom, quantite: p.quantite });
@@ -531,11 +541,20 @@ export class CafeteriaService {
     if (refus) throw new ConflictException(refus);
     const raison = motif?.trim() || null;
 
-    const parProduit = new Map<string, { nom: string; quantite: number; type: string; portions: number | null }>();
+    // Par produit ET par comptoir (lot 2.2) : chaque article revient au comptoir qui l'a vendu.
+    const parProduit = new Map<string, { produitId: string; pointDeVenteId: string | null; nom: string; quantite: number; type: string; portions: number | null }>();
     for (const ligne of compte.sousComptes.flatMap((sc) => sc.lignes)) {
-      const courant = parProduit.get(ligne.produitId) ?? { nom: ligne.produit.nom, quantite: 0, type: ligne.produit.typeProduit, portions: ligne.produit.portionsDisponibles };
+      const cle = `${ligne.produitId}|${ligne.pointDeVenteId ?? ""}`;
+      const courant = parProduit.get(cle) ?? {
+        produitId: ligne.produitId,
+        pointDeVenteId: ligne.pointDeVenteId ?? null,
+        nom: ligne.produit.nom,
+        quantite: 0,
+        type: ligne.produit.typeProduit,
+        portions: ligne.produit.portionsDisponibles,
+      };
       courant.quantite += Number(ligne.quantite);
-      parProduit.set(ligne.produitId, courant);
+      parProduit.set(cle, courant);
     }
 
     const annule = await this.prisma.$transaction(
@@ -545,7 +564,8 @@ export class CafeteriaService {
           data: { statut: "ANNULE", annuleLe: new Date(), annulePar: currentUser.userId, motifAnnulation: raison, syncVersion: { increment: 1 } },
         });
         if (count === 0) throw new ConflictException(MESSAGE_COMPTE_ANNULE);
-        for (const [produitId, p] of parProduit) {
+        for (const p of parProduit.values()) {
+          const produitId = p.produitId;
           if (p.type === TypeProduit.PLAT) {
             // Plat « cuisiné à la commande » (portions illimitées) : rien à rendre.
             if (p.portions == null) continue;
@@ -557,6 +577,7 @@ export class CafeteriaService {
               quantite: p.quantite,
               motif: `Annulation du compte « ${compte.tableOuNom} »`,
               createdBy: currentUser.userId,
+              pointDeVenteId: p.pointDeVenteId,
             });
           }
         }

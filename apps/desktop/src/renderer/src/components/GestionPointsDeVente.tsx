@@ -95,7 +95,10 @@ export function GestionPointsDeVente({
                   p.nom
                 )}
               </td>
-              <td className="texte-discret">{LIBELLE_TYPE_POINT_DE_VENTE[p.type]}</td>
+              <td className="texte-discret">
+                {LIBELLE_TYPE_POINT_DE_VENTE[p.type]}
+                {p.principal ? " · principal (stock de départ)" : ""}
+              </td>
               <td className="texte-discret">{p.nombreEmployes === 0 ? "—" : p.nombreEmployes === 1 ? "1 compte" : `${p.nombreEmployes} comptes`}</td>
               <td>
                 <StatusBadge tone={p.actif ? "success" : "danger"} label={p.actif ? "Actif" : "Désactivé"} />
@@ -115,16 +118,18 @@ export function GestionPointsDeVente({
                     <Button type="button" size="sm" variant="secondary" aria-label={`Renommer ${p.nom}`} onClick={() => setRenomme({ id: p.id, nom: p.nom })}>
                       Renommer
                     </Button>{" "}
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      aria-label={`${p.actif ? "Désactiver" : "Réactiver"} ${p.nom}`}
-                      disabled={enEnvoi}
-                      onClick={() => executer(() => client.modifierPointDeVente(p.id, { actif: !p.actif }))}
-                    >
-                      {p.actif ? "Désactiver" : "Réactiver"}
-                    </Button>
+                    {!p.principal && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`${p.actif ? "Désactiver" : "Réactiver"} ${p.nom}`}
+                        disabled={enEnvoi}
+                        onClick={() => executer(() => client.modifierPointDeVente(p.id, { actif: !p.actif }))}
+                      >
+                        {p.actif ? "Désactiver" : "Réactiver"}
+                      </Button>
+                    )}
                   </>
                 )}
               </td>
