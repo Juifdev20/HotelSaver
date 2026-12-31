@@ -13,6 +13,8 @@ import {
   roleAffecteAUnPointDeVente,
   type ComptageArticle,
 } from "@hotel-chicago/regles";
+import { feuilleDeFiche, ficheDeFermeture, nomFichierFiche } from "@hotel-chicago/regles";
+import { ouvrirClasseur } from "../exportExcel";
 import { couleurs, espacements, rayons } from "../tokens";
 import { EnteteMobile } from "../composants/EnteteMobile";
 import { EnteteRetour } from "../composants/EnteteRetour";
@@ -274,6 +276,19 @@ export function EcranFermetureJournee({ onRetour }: { onRetour: () => void }) {
                       {l.ecart ? ` · écart ${l.ecart > 0 ? "+" : ""}${l.ecart}` : ""}
                     </Text>
                   ))}
+                {ouverte === f.id && (
+                  <Pressable
+                    style={styles.boutonSecondaire}
+                    onPress={() =>
+                      ouvrirClasseur(nomFichierFiche(nomPoint(f.pointDeVenteId), f), [feuilleDeFiche(ficheDeFermeture(f, utilisateur.hotelNom, nomPoint(f.pointDeVenteId)), "Fiche")]).catch((e) =>
+                        setErreur(messageErreur(e)),
+                      )
+                    }
+                    accessibilityRole="button"
+                  >
+                    <Text style={styles.boutonSecondaireTexte}>Ouvrir la fiche dans Excel</Text>
+                  </Pressable>
+                )}
                 {ouverte === f.id && peutRouvrir && dernieres.has(f.id) && (
                   <Pressable style={styles.boutonSecondaire} onPress={() => setReouverture({ id: f.id, motif: "" })} accessibilityRole="button">
                     <Text style={styles.boutonSecondaireTexte}>Rouvrir cette journée</Text>

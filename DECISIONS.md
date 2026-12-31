@@ -4423,3 +4423,26 @@ comptoirs ou un seul), aujourd'hui hachuré (journée pas finie), ligne de moyen
 retrouve le réseau. Les comptes encore ouverts (pas encaissés) ne sont pas comptés. Pas de comparaison comptoir par comptoir sur un même
 graphique (une série à la fois, volontairement simple). Les jours suivent le calendrier, pas les fermetures (un comptoir qui ferme à 1 h
 voit ses ventes d'après minuit sur le jour suivant).
+
+## 31/12/2026 — Grands hôtels, lot 3, étape 3 : fiche de fermeture imprimable et Excel
+
+**Besoin.** Les comptables gardent le papier : la fermeture doit sortir au format de la fiche de l'hôtel (SI, Entrée, ST, Vente, Moisie,
+Casse, SF, valeur ; total dû, remis, différence), imprimée ou dans Excel.
+
+**Choix.**
+- Une seule description de la fiche, `ficheDeFermeture` (`packages/regles/fiche-fermeture.ts`), qui ne recalcule rien (elle reprend ce que la
+  fermeture a gardé) ; deux sorties : impression et Excel ont donc toujours les mêmes chiffres. `tableauDesFermetures` : une ligne par
+  journée pour l'export d'une période ; `feuilleDeFiche` : la fiche en onglet Excel.
+- **Excel fabriqué sur l'appareil, sans bibliothèque** (`packages/receipts/classeur-xlsx.ts`) : un .xlsx est un ZIP de quelques XML ; on
+  l'écrit « stocké » (sans compression), nombres en nombres, en-têtes en gras. Contrôlé avec openpyxl. Rien à faire pour le serveur, marche
+  sans connexion, même code sur le bureau et le téléphone.
+- **Bureau** : « Imprimer la fiche » (page A4 paysage dans un cadre invisible, fenêtre d'impression de Windows : « Microsoft Print to PDF »
+  en fait un PDF) et « Excel » (Electron propose où enregistrer). Dans « Fermetures », filtre par point et par mois, puis « Excel » (un onglet
+  « Fermetures » + une fiche par journée, 62 au plus) ou « Imprimer les fiches » (une page par journée).
+- **Mobile** : « Ouvrir la fiche dans Excel » : fichier écrit dans le cache, ouvert par l'application de tableur du téléphone (Excel, Sheets,
+  WPS), d'où l'on partage. Pas d'impression directe sur le téléphone (il faudrait un nouveau module natif).
+- La fiche porte le jour où la journée a commencé (une fermeture à 1 h donne la fiche de la veille), le motif de la différence, la mention
+  « rouverte » le cas échéant, et trois cases de signature (vendeur, comptable, caisse).
+
+**Limites assumées.** Pas de PDF direct sur le téléphone. La colonne « PU » est du texte (elle porte sa devise). Les envois vers d'autres
+comptoirs, autres pertes et ajustements ne sont pas des colonnes du papier : ils sont dans SF et signalés par une remarque.

@@ -13,3 +13,5 @@ export {
 } from "./code-barres";
 export { proposerImprimantes, extrairePortsSerie, libelleErreurSpouleur, extrairePortsBluetooth, libelleErreurPortSerie, ressembleAImprimante, COLONNES_PAR_LARGEUR } from "./detection-imprimantes";
 export type { LargeurPapier, ImprimanteProposee, InfoImprimanteSysteme, PortSerie } from "./detection-imprimantes";
+export { classeurXlsx, crc32, versBase64, nomColonne, nomFeuilleValide, TYPE_XLSX } from "./classeur-xlsx";
+export type { FeuilleClasseur, CelluleClasseur } from "./classeur-xlsx";

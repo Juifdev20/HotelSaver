@@ -15,6 +15,8 @@ import {
 import { Button, StatusBadge, formatMontant as formatMontantUi } from "@hotel-chicago/ui";
 import { Devise } from "@hotel-chicago/types";
 import { MoonStar, RefreshCw } from "lucide-react";
+import { ficheDeFermeture, nomFichierFiche, tableauDesFermetures, jourDeLaFiche } from "@hotel-chicago/regles";
+import { enregistrerClasseur, feuillesDesFiches, imprimerFiches } from "../fiche-imprimable";
 
 type Onglet = "fermer" | "historique";
 type Saisie = { compte: string; moisie: string; casse: string };
@@ -54,6 +56,8 @@ export function EcranFermetureJournee({ client, utilisateur }: { client: ClientA
   const [message, setMessage] = useState<string | null>(null);
   const [enEnvoi, setEnEnvoi] = useState(false);
 
+  const [filtrePoint, setFiltrePoint] = useState("");
+  const [filtreMois, setFiltreMois] = useState("");
   const pointsVente = points.filter((p) => p.actif && p.type !== "MAGASIN");
   const nomPoint = (id: string) => points.find((p) => p.id === id)?.nom ?? "Point de vente";
 
@@ -146,6 +150,28 @@ export function EcranFermetureJournee({ client, utilisateur }: { client: ClientA
     } finally {
       setEnEnvoi(false);
     }
+  }
+
+  // Lot 3.3 : fiche au format papier (impression, Excel), une ou plusieurs (filtre par point et par mois).
+  const moisDe = (f: FermetureJournee) => new Date(jourDeLaFiche(f).getTime() + 2 * 3_600_000).toISOString().slice(0, 7);
+  const mois = useMemo(() => [...new Set(fermetures.map(moisDe))].sort().reverse(), [fermetures]);
+  const visibles = fermetures.filter((f) => (!filtrePoint || f.pointDeVenteId === filtrePoint) && (!filtreMois || moisDe(f) === filtreMois));
+  const ficheDe = (f: FermetureJournee) => ficheDeFermeture(f, utilisateur.hotelNom, nomPoint(f.pointDeVenteId));
+  const imprimer = (liste: FermetureJournee[]) => imprimerFiches([...liste].reverse().map(ficheDe));
+  function exporter(liste: FermetureJournee[]) {
+    if (liste.length === 1) {
+      const f = liste[0];
+      enregistrerClasseur(nomFichierFiche(nomPoint(f.pointDeVenteId), f), feuillesDesFiches([{ fiche: ficheDe(f), onglet: "Fiche" }]));
+      return;
+    }
+    const t = tableauDesFermetures(liste, nomPoint);
+    // Un onglet « Fermetures » (une ligne par journée) puis une fiche par journée, de la plus ancienne à la plus récente (62 au plus).
+    const fiches = [...liste].slice(0, 62).reverse().map((f) => ({ fiche: ficheDe(f), onglet: `${nomPoint(f.pointDeVenteId).slice(0, 18)} ${jourDeLaFiche(f).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", timeZone: "Africa/Lubumbashi" })}` }));
+    const suffixe = [filtrePoint ? nomPoint(filtrePoint) : "", filtreMois].filter(Boolean).join("-") || "toutes";
+    enregistrerClasseur(`fermetures-${suffixe.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9-]+/g, "-")}.xlsx`, [
+      { nom: "Fermetures", lignes: [t.colonnes, ...t.lignes], lignesEnGras: [0], largeurs: [12, 18, 16, 16, 10, 12, 12, 14, 10, 10, 12, 8, 40] },
+      ...feuillesDesFiches(fiches),
+    ]);
   }
 
   /** Dernière fermeture encore fermée de chaque point : seule celle-là peut être rouverte. */
@@ -293,6 +319,34 @@ export function EcranFermetureJournee({ client, utilisateur }: { client: ClientA
 
       {onglet === "historique" && (
         <>
+          {fermetures.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--hc-space-3)", alignItems: "flex-end" }}>
+              {!vendeur && pointsVente.length > 1 && (
+                <div className="champ" style={{ minWidth: 180 }}>
+                  <label className="hc-text-label" htmlFor="filtre-point">Point de vente</label>
+                  <select id="filtre-point" value={filtrePoint} onChange={(e) => setFiltrePoint(e.target.value)}>
+                    <option value="">Tous</option>
+                    {pointsVente.map((p) => <option key={p.id} value={p.id}>{p.nom}</option>)}
+                  </select>
+                </div>
+              )}
+              {mois.length > 1 && (
+                <div className="champ" style={{ minWidth: 160 }}>
+                  <label className="hc-text-label" htmlFor="filtre-mois">Mois</label>
+                  <select id="filtre-mois" value={filtreMois} onChange={(e) => setFiltreMois(e.target.value)}>
+                    <option value="">Tous</option>
+                    {mois.map((m) => <option key={m} value={m}>{new Date(`${m}-15T12:00:00Z`).toLocaleDateString("fr-FR", { month: "long", year: "numeric" })}</option>)}
+                  </select>
+                </div>
+              )}
+              <Button type="button" size="sm" variant="secondary" disabled={visibles.length === 0} onClick={() => exporter(visibles)}>
+                Excel ({visibles.length} journée{visibles.length > 1 ? "s" : ""})
+              </Button>
+              <Button type="button" size="sm" variant="secondary" disabled={visibles.length === 0 || visibles.length > 62} onClick={() => imprimer(visibles)} title={visibles.length > 62 ? "62 fiches au plus : choisissez un point ou un mois" : undefined}>
+                Imprimer les fiches
+              </Button>
+            </div>
+          )}
           {fermetures.length === 0 ? (
             <p className="hc-text-body texte-discret">Aucune journée fermée pour l'instant.</p>
           ) : (
@@ -311,7 +365,7 @@ export function EcranFermetureJournee({ client, utilisateur }: { client: ClientA
                   </tr>
                 </thead>
                 <tbody>
-                  {fermetures.map((f) => (
+                  {visibles.map((f) => (
                     <tr key={f.id} aria-selected={detail?.id === f.id}>
                       <td>{heure(f.fin)}</td>
                       <td>{nomPoint(f.pointDeVenteId)}</td>
@@ -351,7 +405,15 @@ export function EcranFermetureJournee({ client, utilisateur }: { client: ClientA
             </div>
           )}
 
-          {detail && <DetailFermeture f={detail} nomPoint={nomPoint(detail.pointDeVenteId)} />}
+          {detail && (
+            <>
+              <div style={{ display: "flex", gap: "var(--hc-space-2)", marginTop: "var(--hc-space-4)" }}>
+                <Button type="button" size="sm" onClick={() => imprimer([detail])}>Imprimer la fiche</Button>
+                <Button type="button" size="sm" variant="secondary" onClick={() => exporter([detail])}>Excel</Button>
+              </div>
+              <DetailFermeture f={detail} nomPoint={nomPoint(detail.pointDeVenteId)} />
+            </>
+          )}
         </>
       )}
     </div>
