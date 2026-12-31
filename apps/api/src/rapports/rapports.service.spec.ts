@@ -109,6 +109,7 @@ describe("RapportsService", () => {
         hotelId: HOTEL,
         departement: "RECEPTION",
         annulee: false,
+        statut: "PAYEE",
         date: { gte: new Date("2026-09-01T00:00:00Z"), lt: new Date("2026-10-01T00:00:00Z") },
       });
       const { chiffres } = rapportMensuel.create.mock.calls[0][0].data;

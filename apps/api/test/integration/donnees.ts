@@ -40,13 +40,14 @@ export interface JeuHotel {
   livraisonId: string;
   fermetureId: string;
   versementId: string;
+  perteId: string;
   jetonSuivi: string;
 }
 
 const PALETTE = { claire: { primary: "#123456" }, sombre: { primary: "#654321" } };
 const TABLES = [
   "NotificationLue", "AppareilPush", "Notification", "InventairePhysiqueItem", "InventairePhysique", "MenuDuJourItem", "MenuDuJour",
-  "RapportMensuel", "GuideUtilisation", "VersementCaisse", "FermetureJournee", "Depense", "VenteCafeteria", "LigneCommande", "SousCompte", "CompteCafeteria", "MouvementStock", "Facture",
+  "RapportMensuel", "GuideUtilisation", "DeclarationPerte", "VersementCaisse", "FermetureJournee", "Depense", "VenteCafeteria", "LigneCommande", "SousCompte", "CompteCafeteria", "MouvementStock", "Facture",
   "Reservation", "Client", "Chambre", "TransfertStock", "DemandeStock", "LivraisonStock", "HistoriquePrix", "StockEmplacement", "Produit", "Fournisseur", "TauxChange", "Remboursement", "PaiementReservation", "PaiementAbonnement", "PaiementLicence", "HotelSite", "HotelBranding", "Utilisateur", "PointDeVente", "SuperAdmin", "Hotel",
 ];
 
@@ -104,7 +105,7 @@ export async function creerHotel(prisma: PrismaClient, prefixe: string, over: { 
   const ligne = await p.ligneCommande.create({ data: { hotelId, sousCompteId: sousCompte.id, produitId: plat.id, quantite: 1, prixUnitaire: 8, devise: "USD" } });
   const compteFerme = await p.compteCafeteria.create({ data: { hotelId, tableOuNom: `Fermé-${prefixe}`, ouvertPar: caf.id, statut: "FERME", fermeLe: new Date() } });
   const vente = await p.venteCafeteria.create({ data: { hotelId, compteId: compteFerme.id, montantTotalUSD: 8, modePaiement: "CASH", numeroRecu: "REC-20261001-0001", createdBy: caf.id } });
-  const depense = await p.depense.create({ data: { hotelId, departement: "CAFETERIA", date: new Date(), motif: `Achat-${prefixe}`, montant: 5, devise: "USD", creeParId: caf.id, creeParNom: `Caf ${prefixe}` } });
+  const depense = await p.depense.create({ data: { hotelId, departement: "CAFETERIA", date: new Date(), motif: `Achat-${prefixe}`, montant: 5, devise: "USD", creeParId: caf.id, creeParNom: `Caf ${prefixe}`, statut: "DEMANDEE" } });
   await p.tauxChange.create({ data: { hotelId, cdfParUsd: 2800, definiPar: patron.id } });
   const menu = await p.menuDuJour.create({ data: { hotelId, date: new Date(), createdBy: caf.id } });
   const menuItem = await p.menuDuJourItem.create({ data: { menuId: menu.id, produitId: plat.id } });
@@ -129,6 +130,10 @@ export async function creerHotel(prisma: PrismaClient, prefixe: string, over: { 
   const versement = await p.versementCaisse.create({
     data: { hotelId, source: "COMPTOIR", pointDeVenteId: pointDeVente.id, fermetureId: fermeture.id, libelle: `Recette-${prefixe}`, attenduCDF: 5000, creeParId: caf.id, creeParNom: `Caf ${prefixe}` },
   });
+  // Lot 4.2 : une casse déclarée, en attente de validation.
+  const perte = await p.declarationPerte.create({
+    data: { hotelId, produitId: produit.id, produitNom: produit.nom, quantite: 1, categorie: "CASSE", motif: `Casse-${prefixe}`, valeur: 2, devise: "USD", declareParId: caf.id, declareParNom: `Caf ${prefixe}` },
+  });
   await p.historiquePrix.create({ data: { hotelId, produitId: produit.id, champ: "PRIX", ancien: 2, nouveau: 3, devise: "USD", auteurId: patron.id, auteurNom: `Patron ${prefixe}` } });
   const rapport = await p.rapportMensuel.create({
     data: { hotelId, departement: "CAFETERIA", periode: "2026-09", numero: `RAP-${prefixe}-1`, fichier: `${hotelId}/rapport.pdf`, genereParId: patron.id, genereParNom: `Patron ${prefixe}`, chiffres: {}, empreinte: "abc" },
@@ -141,7 +146,7 @@ export async function creerHotel(prisma: PrismaClient, prefixe: string, over: { 
     produitId: produit.id, platId: plat.id, mouvementId: mouvement.id, compteId: compte.id, compteReference: compte.id, sousCompteId: sousCompte.id, ligneId: ligne.id,
     compteFermeId: compteFerme.id, venteId: vente.id, depenseId: depense.id, menuItemId: menuItem.id, inventaireId: inventaire.id, notificationId: notification.id,
     rapportId: rapport.id, jetonSuivi: reservation.jetonSuivi, fournisseurId: fournisseur.id, pointDeVenteId: pointDeVente.id,
-    magasinId: magasinPdv.id, transfertId: transfert.id, demandeId: demande.id, livraisonId: livraison.id, fermetureId: fermeture.id, versementId: versement.id,
+    magasinId: magasinPdv.id, transfertId: transfert.id, demandeId: demande.id, livraisonId: livraison.id, fermetureId: fermeture.id, versementId: versement.id, perteId: perte.id,
   };
 }
 
@@ -154,7 +159,7 @@ export function marqueurs(j: JeuHotel): string[] {
 /** Photographie de toutes les lignes d'un hôtel (JSON), pour prouver qu'une requête étrangère n'y a rien changé. */
 export async function instantane(prisma: PrismaClient, hotelId: string): Promise<string> {
   const p = prisma as any;
-  const tables = ["chambre", "client", "reservation", "facture", "produit", "mouvementStock", "compteCafeteria", "sousCompte", "ligneCommande", "venteCafeteria", "depense", "tauxChange", "utilisateur", "notification", "rapportMensuel", "menuDuJour", "fournisseur", "pointDeVente", "historiquePrix", "stockEmplacement", "transfertStock", "demandeStock", "livraisonStock", "fermetureJournee", "versementCaisse"];
+  const tables = ["chambre", "client", "reservation", "facture", "produit", "mouvementStock", "compteCafeteria", "sousCompte", "ligneCommande", "venteCafeteria", "depense", "tauxChange", "utilisateur", "notification", "rapportMensuel", "menuDuJour", "fournisseur", "pointDeVente", "historiquePrix", "stockEmplacement", "transfertStock", "demandeStock", "livraisonStock", "fermetureJournee", "versementCaisse", "declarationPerte"];
   const out: Record<string, unknown> = {};
   for (const t of tables) out[t] = await p[t].findMany({ where: { hotelId }, orderBy: { id: "asc" } });
   out.hotel = await p.hotel.findUnique({ where: { id: hotelId } });

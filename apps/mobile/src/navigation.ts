@@ -67,6 +67,8 @@ const FONCTION_PAR_ECRAN: Record<string, CodeFonction | "AU_MOINS_UNE"> = {
   "suivi-comptoirs": "CAFETERIA",
   // Caisse centrale (lot 4)
   "caisse-centrale": "CAISSE_CENTRALE",
+  // Lot 4.2 : les pertes touchent au stock de la cafétéria.
+  pertes: "CAFETERIA",
 };
 
 /** Fonctions qui font le travail d'un rôle (le patron suit les deux services). */
@@ -149,6 +151,8 @@ export const SECTIONS_PLUS: SectionMenuPlus[] = [
       // Suivi en direct (lot 3.2) : le comptable et le patron.
       { id: "suivi-comptoirs", libelle: "Suivi des comptoirs", roles: [Role.PATRON, Role.COMPTABLE], disponible: true },
       { id: "fermeture", libelle: "Fermer la journée", roles: [...CAFETARIA_ROLES, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER], disponible: true },
+      // Pertes et casse (lot 4.2) : déclarées par le comptoir, le restaurant, le magasin ; le stock baisse à la validation.
+      { id: "pertes", libelle: "Pertes et casse", roles: [Role.CAFETARIA, Role.RESTAURANT, Role.MAGASINIER], disponible: true },
     ],
   },
   {
@@ -174,7 +178,10 @@ export const SECTIONS_PLUS: SectionMenuPlus[] = [
       { id: "journal-recus", libelle: "Reçus", roles: TOUS, disponible: true },
       { id: "rapports", libelle: "Rapports", roles: TOUS, disponible: true },
       // Le personnel a l'onglet « Dépenses » ; le patron consulte ici.
-      { id: "depenses", libelle: "Dépenses", roles: [Role.PATRON], disponible: true },
+      // Lot 4.2 : le restaurant, le magasin, le comptable et la caisse saisissent aussi des dépenses (ils n'ont pas l'onglet).
+      { id: "depenses", libelle: "Dépenses", roles: [Role.PATRON, Role.RESTAURANT, Role.MAGASINIER, Role.COMPTABLE, Role.CAISSIER], disponible: true },
+      // À valider (lot 4.2) : dépenses demandées et pertes déclarées.
+      { id: "validations", libelle: "À valider", roles: [Role.PATRON, Role.COMPTABLE], disponible: true },
       { id: "taux-de-change", libelle: "Taux de change", roles: [Role.PATRON], disponible: true },
     ],
   },

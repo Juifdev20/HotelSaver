@@ -14,7 +14,7 @@ describe("ReglagesHotelService", () => {
 
     const resultat = await service.modifier("hotel-A", { patronPeutOperer: true });
 
-    expect(resultat).toEqual({ patronPeutOperer: true, cuisineActivee: false, commandeWebActivee: false });
+    expect(resultat).toEqual({ patronPeutOperer: true, cuisineActivee: false, commandeWebActivee: false, seuilApprobationUSD: null, seuilApprobationCDF: null });
     expect(prisma.hotel.update).toHaveBeenCalledWith({
       where: { id: "hotel-A" },
       data: { patronPeutOperer: true },

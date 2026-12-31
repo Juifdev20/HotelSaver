@@ -125,6 +125,8 @@ export class SupabaseAuthGuard implements CanActivate {
         caisseCentraleActive: utilisateur.hotel.caisseCentraleActive,
         tablesServeursActive: utilisateur.hotel.tablesServeursActive,
         locationEspacesActive: utilisateur.hotel.locationEspacesActive,
+        seuilApprobationUSD: utilisateur.hotel.seuilApprobationUSD?.toString() ?? null,
+        seuilApprobationCDF: utilisateur.hotel.seuilApprobationCDF?.toString() ?? null,
       },
     };
 

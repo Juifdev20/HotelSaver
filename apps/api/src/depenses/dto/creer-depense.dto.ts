@@ -1,4 +1,4 @@
-import { IsIn, IsNumber, IsString, Length, Matches, Min } from "class-validator";
+import { IsIn, IsNumber, IsOptional, IsString, Length, Matches, Min } from "class-validator";
 
 export const DEVISES_DEPENSE = ["USD", "CDF"] as const;
 
@@ -17,4 +17,9 @@ export class CreerDepenseDto {
 
   @IsIn(DEVISES_DEPENSE, { message: "La devise doit être USD ou CDF." })
   devise!: (typeof DEVISES_DEPENSE)[number];
+
+  /** Lot 4.2 : le comptable et la caisse choisissent le département (les autres rôles ont le leur, imposé par le serveur). */
+  @IsOptional()
+  @IsIn(["CAFETERIA", "RECEPTION"], { message: "Le département doit être CAFETERIA ou RECEPTION." })
+  departement?: "CAFETERIA" | "RECEPTION";
 }

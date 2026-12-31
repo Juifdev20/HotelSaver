@@ -77,6 +77,20 @@ import {
   MESSAGE_VERSEMENT_PAS_RECU,
   peutTenirCaisse,
   raisonRefusNouveauVersement,
+  departementDeDepense,
+  raisonRefusModificationDepense,
+  statutInitialDepense,
+  raisonRefusValidation,
+  peutDeclarerPerte,
+  raisonRefusDeclarationPerte,
+  valeurPerte,
+  MESSAGE_PATRON_DEPENSE,
+  MESSAGE_MOTIF_REFUS,
+  MESSAGE_DEPENSE_PAS_A_VALIDER,
+  MESSAGE_DEPENSE_PAS_A_PAYER,
+  MESSAGE_PERTE_PAS_A_VALIDER,
+  MESSAGE_ROLE_PERTE,
+  MESSAGE_PRODUIT_PERTE,
   raisonRefusReceptionVersement,
 } from "@hotel-chicago/regles";
 import type { EntitePull, TypeOperationPush } from "@hotel-chicago/api-client";
@@ -1016,20 +1030,34 @@ export class Ecritures {
 
   // =============================================================== Dépenses
 
-  async creerDepense(d: { date: string; motif: string; montant: number; devise: string }) {
+  /** Lot 4.2 : avec une caisse centrale, une DEMANDE à valider ; sinon payée d'emblée (comme avant). Mêmes règles que le serveur. */
+  async creerDepense(d: { date: string; motif: string; montant: number; devise: string; departement?: string }) {
     const u = this.ctx.utilisateur();
-    if (u.role === "PATRON") throw erreur(403, "Le patron consulte les dépenses mais ne les saisit pas.");
-    exigerRole(u, "RECEPTIONNISTE", "CAFETARIA");
-    this.validerDepense(d);
+    if (u.role === "PATRON") throw erreur(403, MESSAGE_PATRON_DEPENSE);
+    const dep = departementDeDepense(u.role, d.departement);
+    if ("erreur" in dep) throw erreur(403, dep.erreur);
+    this.controlerChampsDepense(d);
+    const statut = statutInitialDepense(u.organisation?.caisseCentraleActive);
+    const le = iso(this.ctx.maintenant());
     const depense = this.base({
-      id: uuid(), departement: u.role === "CAFETARIA" ? "CAFETERIA" : "RECEPTION", date: `${d.date}T00:00:00.000Z`, motif: texte(d.motif), montant: String(Math.round(Number(d.montant) * 100) / 100),
-      devise: d.devise, creeParId: u.userId, creeParNom: u.nom, annulee: false, annuleeLe: null,
+      id: uuid(), departement: dep.departement, date: `${d.date}T00:00:00.000Z`, motif: texte(d.motif), montant: String(Math.round(Number(d.montant) * 100) / 100),
+      devise: d.devise, creeParId: u.userId, creeParNom: u.nom, annulee: false, annuleeLe: null, statut,
+      pointDeVenteId: roleAffecteAUnPointDeVente(u.role) ? (u.pointDeVenteId ?? u.pointDeVentePrincipalId ?? null) : null,
+      valideParId: null, valideParNom: null, valideLe: null, motifRefus: null, payeeParId: null, payeeParNom: null, payeeLe: null, justificatif: null,
+      historique: [{ action: statut === "DEMANDEE" ? "DEMANDEE" : "SAISIE", par: u.nom, le }],
     });
-    await this.agir([this.ecrire("Depense", depense)], this.creation("Depense", depense, { date: d.date, motif: d.motif, montant: d.montant, devise: d.devise }));
+    const payload = { date: d.date, motif: d.motif, montant: d.montant, devise: d.devise, ...(d.departement && (u.role === "COMPTABLE" || u.role === "CAISSIER") ? { departement: d.departement } : {}) };
+    await this.agir([this.ecrire("Depense", depense)], this.creation("Depense", depense, payload));
     return { ...depense, date: d.date };
   }
 
-  private validerDepense(d: Partial<{ date: string; motif: string; montant: number; devise: string }>) {
+  /** Une dépense existante à la portée de cette personne : son département ; pour le comptable et la caisse, celles qu'ils ont saisies. */
+  private depenseALaPortee(u: { role: string; userId: string }, dep: Doc): boolean {
+    const departement = u.role === "RECEPTIONNISTE" ? "RECEPTION" : u.role === "CAFETARIA" || u.role === "RESTAURANT" || u.role === "MAGASINIER" ? "CAFETERIA" : null;
+    return departement ? dep.departement === departement : dep.creeParId === u.userId;
+  }
+
+  private controlerChampsDepense(d: Partial<{ date: string; motif: string; montant: number; devise: string }>) {
     if (d.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(d.date)) throw erreur(400, "La date doit être au format AAAA-MM-JJ.");
     if (d.motif !== undefined && (texte(d.motif).length < 3 || texte(d.motif).length > 200)) throw erreur(400, "Le motif doit faire entre 3 et 200 caractères.");
     if (d.montant !== undefined && !(Number(d.montant) > 0)) throw erreur(400, "Le montant doit être supérieur à zéro.");
@@ -1038,12 +1066,14 @@ export class Ecritures {
 
   async modifierDepense(id: string, d: Partial<{ date: string; motif: string; montant: number; devise: string; annulee: boolean }>) {
     const u = this.ctx.utilisateur();
-    if (u.role === "PATRON") throw erreur(403, "Le patron consulte les dépenses mais ne les saisit pas.");
+    if (u.role === "PATRON") throw erreur(403, MESSAGE_PATRON_DEPENSE);
     const dep = this.s.obtenir("Depense", id);
     if (!dep) throw erreur(404, "Dépense introuvable.");
-    if (dep.departement !== (u.role === "CAFETARIA" ? "CAFETERIA" : "RECEPTION")) throw erreur(403, "Cette dépense appartient à un autre département.");
+    if (!this.depenseALaPortee(u, dep)) throw erreur(403, "Cette dépense appartient à un autre département.");
     if (dep.annulee) throw erreur(400, "Cette dépense est annulée : elle ne peut plus être modifiée.");
-    this.validerDepense(d);
+    const figee = raisonRefusModificationDepense(dep.statut ?? "PAYEE", d.annulee === true && Object.keys(d).length === 1, !!dep.payeeLe);
+    if (figee) throw erreur(400, figee);
+    this.controlerChampsDepense(d);
     if (d.annulee !== undefined && d.annulee !== true) throw erreur(400, "Une annulation est définitive.");
     const champs: Doc = {};
     if (d.date !== undefined) champs.date = `${d.date}T00:00:00.000Z`;
@@ -1051,6 +1081,7 @@ export class Ecritures {
     if (d.montant !== undefined) champs.montant = String(Math.round(Number(d.montant) * 100) / 100);
     if (d.devise !== undefined) champs.devise = d.devise;
     if (d.annulee) Object.assign(champs, { annulee: true, annuleeLe: iso(this.ctx.maintenant()) });
+    champs.historique = [...(Array.isArray(dep.historique) ? dep.historique : []), { action: d.annulee ? "ANNULEE" : "MODIFIEE", par: u.nom, le: iso(this.ctx.maintenant()) }];
     const maj = this.touche("Depense", { ...dep, ...champs });
     await this.agir([this.ecrire("Depense", maj)], this.modification("Depense", dep, d as Record<string, unknown>));
     return { ...maj, date: String(maj.date).slice(0, 10) };
@@ -1138,5 +1169,125 @@ export class Ecritures {
     };
     await this.agir([this.ecrire("VersementCaisse", versement)], this.creation("VersementCaisse", versement, payload));
     return versement;
+  }
+
+  // =============================================================== Dépenses et pertes validées (lot 4.2)
+  // Mêmes règles et mêmes messages que apps/api/src/validations (packages/regles/validations.ts).
+
+  private seuils() {
+    const o = this.ctx.utilisateur().organisation;
+    return { seuilApprobationUSD: o?.seuilApprobationUSD ?? null, seuilApprobationCDF: o?.seuilApprobationCDF ?? null };
+  }
+
+  private presents(): string[] {
+    const u = this.ctx.utilisateur();
+    return u.rolesPresents ?? ["PATRON", u.role];
+  }
+
+  private exigerValidation(auteurId: string, montant: unknown, devise: string, refus = false) {
+    const u = this.ctx.utilisateur();
+    const r = raisonRefusValidation({ role: u.role, userId: u.userId, auteurId, montant: String(montant), devise, seuils: this.seuils(), rolesPresents: this.presents(), refus });
+    if (r) throw erreur(403, r);
+    return u;
+  }
+
+  private actionDepense(dep: Doc, champs: Doc, payload: Record<string, unknown>) {
+    const maj = this.touche("Depense", { ...dep, ...champs });
+    return this.agir([this.ecrire("Depense", maj)], { entiteType: "ActionDepense", localId: uuid(), operation: "CREATE", payload: { depenseId: dep.id, ...payload }, touche: [{ entiteType: "Depense", id: dep.id }] }).then(() => ({
+      ...maj,
+      date: String(maj.date).slice(0, 10),
+    }));
+  }
+
+  async validerDepense(id: string) {
+    const dep = this.s.obtenir("Depense", id);
+    if (!dep) throw erreur(404, "Dépense introuvable.");
+    if (dep.statut !== "DEMANDEE" || dep.annulee) throw erreur(409, MESSAGE_DEPENSE_PAS_A_VALIDER);
+    const u = this.exigerValidation(dep.creeParId, dep.montant, dep.devise);
+    const le = iso(this.ctx.maintenant());
+    return this.actionDepense(dep, { statut: "VALIDEE", valideParId: u.userId, valideParNom: u.nom, valideLe: le, historique: [...(Array.isArray(dep.historique) ? dep.historique : []), { action: "VALIDEE", par: u.nom, le }] }, { action: "VALIDER" });
+  }
+
+  async refuserDepense(id: string, motifSaisi: string) {
+    const motif = texte(motifSaisi).slice(0, 300);
+    if (motif.length < 3) throw erreur(400, MESSAGE_MOTIF_REFUS);
+    const dep = this.s.obtenir("Depense", id);
+    if (!dep) throw erreur(404, "Dépense introuvable.");
+    if (dep.statut !== "DEMANDEE" || dep.annulee) throw erreur(409, MESSAGE_DEPENSE_PAS_A_VALIDER);
+    const u = this.exigerValidation(dep.creeParId, dep.montant, dep.devise, true);
+    const le = iso(this.ctx.maintenant());
+    return this.actionDepense(
+      dep,
+      { statut: "REFUSEE", valideParId: u.userId, valideParNom: u.nom, valideLe: le, motifRefus: motif, historique: [...(Array.isArray(dep.historique) ? dep.historique : []), { action: "REFUSEE", par: u.nom, le, motif }] },
+      { action: "REFUSER", motif }
+    );
+  }
+
+  /** La caisse paie une dépense validée : elle devient une sortie du livre de caisse. */
+  async payerDepense(id: string) {
+    const u = this.exigerCaisse();
+    const dep = this.s.obtenir("Depense", id);
+    if (!dep) throw erreur(404, "Dépense introuvable.");
+    if (dep.statut !== "VALIDEE" || dep.annulee) throw erreur(409, MESSAGE_DEPENSE_PAS_A_PAYER);
+    const le = iso(this.ctx.maintenant());
+    return this.actionDepense(dep, { statut: "PAYEE", payeeParId: u.userId, payeeParNom: u.nom, payeeLe: le, historique: [...(Array.isArray(dep.historique) ? dep.historique : []), { action: "PAYEE", par: u.nom, le }] }, { action: "PAYER" });
+  }
+
+  /** Déclarer une perte : rien ne bouge dans le stock avant la validation. */
+  async declarerPerte(d: { produitId: string; quantite: number; categorie: string; motif: string; pointDeVenteId?: string }) {
+    const u = this.ctx.utilisateur();
+    if (!peutDeclarerPerte(u.role)) throw erreur(403, MESSAGE_ROLE_PERTE);
+    const refus = raisonRefusDeclarationPerte(d);
+    if (refus) throw erreur(400, refus);
+    const produit = this.v.produit(d.produitId);
+    if (!produit || produit.typeProduit === "PLAT") throw erreur(400, MESSAGE_PRODUIT_PERTE);
+    const vendeur = roleAffecteAUnPointDeVente(u.role);
+    if (vendeur && d.pointDeVenteId && d.pointDeVenteId !== (u.pointDeVenteId ?? u.pointDeVentePrincipalId)) throw erreur(403, MESSAGE_EMPLACEMENT_VENDEUR);
+    const pointDeVenteId = emplacementVise(vendeur ? undefined : d.pointDeVenteId, u);
+    const quantite = Number(d.quantite);
+    const le = iso(this.ctx.maintenant());
+    const perte = this.base({
+      id: uuid(), produitId: produit.id, produitNom: produit.nom, pointDeVenteId, quantite: String(quantite), categorie: d.categorie, motif: texte(d.motif),
+      valeur: String(valeurPerte(quantite, produit.prixAchat, produit.prix, produit.devise)), devise: produit.devise, statut: "DECLAREE",
+      declareParId: u.userId, declareParNom: u.nom, valideParId: null, valideParNom: null, valideLe: null, motifRefus: null, mouvementId: null,
+      historique: [{ action: "DECLAREE", par: u.nom, le }],
+    });
+    const payload = { produitId: d.produitId, quantite, categorie: d.categorie, motif: perte.motif, ...(d.pointDeVenteId && !vendeur ? { pointDeVenteId: d.pointDeVenteId } : {}) };
+    await this.agir([this.ecrire("DeclarationPerte", perte)], this.creation("DeclarationPerte", perte, payload));
+    return perte;
+  }
+
+  /** Valider une perte : le stock de l'endroit baisse tout de suite sur l'appareil (le serveur écrit la ligne du journal). */
+  async validerPerte(id: string) {
+    const p = this.s.obtenir("DeclarationPerte", id);
+    if (!p) throw erreur(404, "Perte introuvable.");
+    if (p.statut !== "DECLAREE") throw erreur(409, MESSAGE_PERTE_PAS_A_VALIDER);
+    const u = this.exigerValidation(p.declareParId, p.valeur, p.devise);
+    const produit = this.v.produit(p.produitId);
+    if (!produit) throw erreur(404, `Aucun produit trouvé avec l'identifiant ${p.produitId}.`);
+    const quantite = Number(p.quantite);
+    const variation = this.varierStock(produit, p.pointDeVenteId ?? null, -quantite);
+    if (variation.avant - quantite < 0) throw erreur(409, `Stock insuffisant pour "${produit.nom}" : ${variation.avant} en stock, ${quantite} demandé(s).`);
+    const le = iso(this.ctx.maintenant());
+    const maj = this.touche("DeclarationPerte", { ...p, statut: "VALIDEE", valideParId: u.userId, valideParNom: u.nom, valideLe: le, historique: [...(Array.isArray(p.historique) ? p.historique : []), { action: "VALIDEE", par: u.nom, le }] });
+    await this.agir([this.ecrire("DeclarationPerte", maj), ...variation.ecritures], {
+      entiteType: "ActionPerte", localId: uuid(), operation: "CREATE", payload: { perteId: p.id, action: "VALIDER" }, touche: [{ entiteType: "DeclarationPerte", id: p.id }, ...variation.touche],
+    });
+    return maj;
+  }
+
+  async refuserPerte(id: string, motifSaisi: string) {
+    const motif = texte(motifSaisi).slice(0, 300);
+    if (motif.length < 3) throw erreur(400, MESSAGE_MOTIF_REFUS);
+    const p = this.s.obtenir("DeclarationPerte", id);
+    if (!p) throw erreur(404, "Perte introuvable.");
+    if (p.statut !== "DECLAREE") throw erreur(409, MESSAGE_PERTE_PAS_A_VALIDER);
+    const u = this.exigerValidation(p.declareParId, p.valeur, p.devise, true);
+    const le = iso(this.ctx.maintenant());
+    const maj = this.touche("DeclarationPerte", { ...p, statut: "REFUSEE", valideParId: u.userId, valideParNom: u.nom, valideLe: le, motifRefus: motif, historique: [...(Array.isArray(p.historique) ? p.historique : []), { action: "REFUSEE", par: u.nom, le, motif }] });
+    await this.agir([this.ecrire("DeclarationPerte", maj)], {
+      entiteType: "ActionPerte", localId: uuid(), operation: "CREATE", payload: { perteId: p.id, action: "REFUSER", motif }, touche: [{ entiteType: "DeclarationPerte", id: p.id }],
+    });
+    return maj;
   }
 }

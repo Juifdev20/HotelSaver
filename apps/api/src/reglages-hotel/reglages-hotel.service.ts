@@ -15,9 +15,11 @@ const CHAMPS = [
   "locationEspacesActive",
 ] as const;
 type ChampReglage = (typeof CHAMPS)[number];
-export type ReglagesHotel = Record<ChampReglage, boolean>;
+/** Lot 4.2 : seuils d'approbation du patron (null = pas de seuil), renvoyés en texte comme les autres montants. */
+const SEUILS = ["seuilApprobationUSD", "seuilApprobationCDF"] as const;
+export type ReglagesHotel = Record<ChampReglage, boolean> & Record<(typeof SEUILS)[number], string | null>;
 
-const SELECTION = Object.fromEntries(CHAMPS.map((c) => [c, true])) as Record<ChampReglage, true>;
+const SELECTION = Object.fromEntries([...CHAMPS, ...SEUILS].map((c) => [c, true])) as Record<ChampReglage | (typeof SEUILS)[number], true>;
 
 @Injectable()
 export class ReglagesHotelService {
@@ -31,10 +33,12 @@ export class ReglagesHotelService {
    * resteraient EN_ATTENTE/PRET à jamais, réapparaissant si on la réactive).
    * Activer le magasin crée le point de vente « Magasin central » s'il n'existe pas. */
   async modifier(hotelId: string, dto: ModifierReglagesDto): Promise<ReglagesHotel> {
-    const data: Partial<ReglagesHotel> = {};
-    for (const champ of CHAMPS) if (dto[champ] !== undefined) data[champ] = dto[champ];
+    const data: Record<string, boolean | number | null> = {};
+    for (const champ of CHAMPS) if (dto[champ] !== undefined) data[champ] = dto[champ]!;
+    for (const champ of SEUILS) if (dto[champ] !== undefined) data[champ] = dto[champ] ?? null;
 
-    const hotel = await this.prisma.hotel.update({ where: { id: hotelId }, data, select: SELECTION });
+    const ligne = await this.prisma.hotel.update({ where: { id: hotelId }, data, select: SELECTION });
+    const hotel: ReglagesHotel = { ...ligne, seuilApprobationUSD: ligne.seuilApprobationUSD?.toString() ?? null, seuilApprobationCDF: ligne.seuilApprobationCDF?.toString() ?? null };
 
     if (dto.cuisineActivee === false) {
       await this.prisma.ligneCommande.updateMany({

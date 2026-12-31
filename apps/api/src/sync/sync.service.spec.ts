@@ -24,6 +24,7 @@ function creerPrismaMock() {
     demandeStock: { findMany: jest.fn().mockResolvedValue([]) },
     livraisonStock: { findMany: jest.fn().mockResolvedValue([]) },
     versementCaisse: { findMany: jest.fn().mockResolvedValue([]) },
+    declarationPerte: { findMany: jest.fn().mockResolvedValue([]) },
     fermetureJournee: { findMany: jest.fn().mockResolvedValue([]) },
     fournisseur: { findMany: jest.fn().mockResolvedValue([]) },
     suppression: { findMany: jest.fn().mockResolvedValue([]) },
@@ -55,6 +56,7 @@ describe("SyncService", () => {
   let approvisionnement: any;
   let fermetures: any;
   let caisse: any;
+  let validations: any;
   let service: SyncService;
 
   beforeEach(() => {
@@ -72,6 +74,14 @@ describe("SyncService", () => {
       recevoir: jest.fn().mockResolvedValue({ id: "v-1", syncVersion: 2 }),
       annulerReception: jest.fn().mockResolvedValue({ id: "v-1", syncVersion: 3 }),
     };
+    validations = {
+      validerDepense: jest.fn().mockResolvedValue({ syncVersion: 2 }),
+      refuserDepense: jest.fn().mockResolvedValue({ syncVersion: 2 }),
+      payerDepense: jest.fn().mockResolvedValue({ syncVersion: 3 }),
+      declarerPerte: jest.fn().mockResolvedValue({ id: "p-1", syncVersion: 1 }),
+      validerPerte: jest.fn().mockResolvedValue({ syncVersion: 2 }),
+      refuserPerte: jest.fn().mockResolvedValue({ syncVersion: 2 }),
+    };
     approvisionnement = {
       creerTransfert: jest.fn(),
       recevoirTransfert: jest.fn().mockResolvedValue({ syncVersion: 2 }),
@@ -83,7 +93,7 @@ describe("SyncService", () => {
     };
     service = new SyncService(
       prisma, chambresService, reservationsService, produitsService, stockService, cafeteriaService, depensesService, facturesService,
-      { update: jest.fn() } as any, { emettre: jest.fn() } as any, approvisionnement, fermetures, caisse
+      { update: jest.fn() } as any, { emettre: jest.fn() } as any, approvisionnement, fermetures, caisse, validations
     );
   });
 
@@ -178,6 +188,31 @@ describe("SyncService", () => {
       );
       expect(refus.resultats[0].statut).toBe("ERROR");
       expect(caisse.recevoir).toHaveBeenCalledTimes(1);
+    });
+
+    it("lot 4.2 — valider et payer une dépense, valider une perte : ordres hors ligne transmis au service ; un vendeur ne valide pas", async () => {
+      const comptable = { userId: "u-cpt", supabaseAuthId: "a6", role: Role.COMPTABLE, nom: "C", hotelId: HOTEL_ID };
+      const caissier = { userId: "u-cai", supabaseAuthId: "a5", role: Role.CAISSIER, nom: "K", hotelId: HOTEL_ID };
+      const r1 = await service.push({ operations: [{ entiteType: "ActionDepense", localId: "o1", operation: "CREATE", payload: { depenseId: "d-1", action: "VALIDER" } }] } as any, comptable);
+      expect(r1.resultats[0]).toMatchObject({ statut: "SYNCED", remoteId: "d-1", syncVersion: 2 });
+      expect(validations.validerDepense).toHaveBeenCalledWith("d-1", comptable, { horsLigne: true });
+      const r2 = await service.push({ operations: [{ entiteType: "ActionDepense", localId: "o2", operation: "CREATE", payload: { depenseId: "d-1", action: "PAYER" } }] } as any, caissier);
+      expect(r2.resultats[0]).toMatchObject({ statut: "SYNCED", syncVersion: 3 });
+      const r3 = await service.push({ operations: [{ entiteType: "ActionPerte", localId: "o3", operation: "CREATE", payload: { perteId: "p-1", action: "REFUSER", motif: "pas vu" } }] } as any, comptable);
+      expect(r3.resultats[0].statut).toBe("SYNCED");
+      expect(validations.refuserPerte).toHaveBeenCalledWith("p-1", "pas vu", comptable);
+      const refus = await service.push({ operations: [{ entiteType: "ActionPerte", localId: "o4", operation: "CREATE", payload: { perteId: "p-1", action: "VALIDER" } }] } as any, cafetaria);
+      expect(refus.resultats[0].statut).toBe("ERROR");
+      expect(validations.validerPerte).not.toHaveBeenCalled();
+    });
+
+    it("lot 4.2 — un vendeur déclare une perte sans connexion", async () => {
+      const { resultats } = await service.push(
+        { operations: [{ entiteType: "DeclarationPerte", localId: "local-p", operation: "CREATE", payload: { produitId: "6f1c8a50-1b2c-4d3e-8f90-0a1b2c3d4e5f", quantite: 2, categorie: "CASSE", motif: "tombées" } }] } as any,
+        cafetaria
+      );
+      expect(resultats[0]).toMatchObject({ statut: "SYNCED", remoteId: "p-1" });
+      expect(validations.declarerPerte).toHaveBeenCalledWith(expect.objectContaining({ quantite: 2, categorie: "CASSE" }), cafetaria);
     });
 
     it("lot 4.1 — une entrée directe de la caisse passe au service en mode hors ligne", async () => {
@@ -461,6 +496,7 @@ describe("SyncService", () => {
           "LivraisonStock",
           "FermetureJournee",
           "VersementCaisse",
+          "DeclarationPerte",
           "Fournisseur",
           "_meta",
         ].sort()

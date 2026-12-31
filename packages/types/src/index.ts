@@ -302,6 +302,9 @@ export interface OrganisationHotel {
   caisseCentraleActive: boolean;
   tablesServeursActive: boolean;
   locationEspacesActive: boolean;
+  /** Lot 4.2 : au-dessus de ce montant, seul le patron valide une dépense ou une perte. null / absent = pas de seuil. */
+  seuilApprobationUSD?: string | null;
+  seuilApprobationCDF?: string | null;
 }
 
 /** Doit rester synchronisé avec l'enum `Devise` de packages/database/prisma/schema.prisma */
@@ -1153,6 +1156,12 @@ export const TYPES_NOTIFICATION = [
   // Lot 4.1 : caisse centrale.
   "VERSEMENT_A_RECEVOIR",
   "ECART_VERSEMENT",
+  // Lot 4.2 : dépenses et pertes validées.
+  "DEPENSE_A_VALIDER",
+  "DEPENSE_A_PAYER",
+  "DEPENSE_REFUSEE",
+  "PERTE_A_VALIDER",
+  "PERTE_REFUSEE",
 ] as const;
 export type TypeNotification = (typeof TYPES_NOTIFICATION)[number];
 
@@ -1194,6 +1203,11 @@ export const CATEGORIE_PAR_TYPE: Record<TypeNotification, CategorieNotification>
   FERMETURE_ROUVERTE: "securite",
   VERSEMENT_A_RECEVOIR: "quotidien",
   ECART_VERSEMENT: "securite",
+  DEPENSE_A_VALIDER: "quotidien",
+  DEPENSE_A_PAYER: "quotidien",
+  DEPENSE_REFUSEE: "quotidien",
+  PERTE_A_VALIDER: "stock",
+  PERTE_REFUSEE: "stock",
 };
 
 /** GET /notifications/push/etat — où en sont les notifications « téléphone fermé » pour CET utilisateur. */
@@ -1217,7 +1231,7 @@ export interface ResultatTestPush {
 }
 
 /** Écrans que le clic sur une notification peut ouvrir (mêmes ids que la navigation des apps). */
-export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement" | "fermeture" | "caisse-centrale";
+export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement" | "fermeture" | "caisse-centrale" | "validations" | "pertes" | "depenses";
 
 export interface LienNotification {
   ecran: EcranNotification;
@@ -1381,6 +1395,17 @@ export interface Depense {
   creeParNom: string;
   annulee: boolean;
   annuleeLe: string | null;
+  /** Lot 4.2 : DEMANDEE → VALIDEE → PAYEE (ou REFUSEE) avec une caisse centrale ; PAYEE dès la saisie sinon. Absent = ancien serveur (PAYEE). */
+  statut?: "DEMANDEE" | "VALIDEE" | "PAYEE" | "REFUSEE";
+  pointDeVenteId?: string | null;
+  valideParNom?: string | null;
+  valideLe?: string | null;
+  motifRefus?: string | null;
+  payeeParNom?: string | null;
+  payeeLe?: string | null;
+  /** Une photo de la pièce justificative est jointe (elle s'ouvre par un lien court, jamais publique). */
+  justificatif?: string | null;
+  historique?: { action: string; par: string; le: string; motif?: string }[];
   createdAt: string;
   updatedAt: string;
   syncVersion: number;
@@ -1392,6 +1417,31 @@ export interface CreerDepense {
   motif: string;
   montant: number;
   devise: Devise;
+  /** Lot 4.2 : le comptable et la caisse choisissent le département (les autres rôles ont le leur). */
+  departement?: DepartementRapport;
+}
+
+/** Perte ou casse déclarée par un service (lot 4.2) : le stock ne bouge qu'à la validation. Montants en texte (Decimal). */
+export interface DeclarationPerte {
+  id: string;
+  produitId: string;
+  produitNom: string;
+  pointDeVenteId: string | null;
+  quantite: string;
+  categorie: "MOISIE" | "CASSE" | "AUTRE";
+  motif: string;
+  valeur: string;
+  devise: string;
+  statut: "DECLAREE" | "VALIDEE" | "REFUSEE";
+  declareParId: string;
+  declareParNom: string;
+  valideParNom: string | null;
+  valideLe: string | null;
+  motifRefus: string | null;
+  historique: { action: string; par: string; le: string; motif?: string }[];
+  createdAt: string;
+  updatedAt: string;
+  syncVersion: number;
 }
 
 export interface ModifierDepense extends Partial<CreerDepense> {
@@ -1406,6 +1456,8 @@ export interface FiltresDepenses {
   au: string;
   /** PATRON seulement — le personnel ne voit que son département. */
   departement?: DepartementRapport;
+  /** Lot 4.2 : DEMANDEE, VALIDEE, PAYEE ou REFUSEE. */
+  statut?: "DEMANDEE" | "VALIDEE" | "PAYEE" | "REFUSEE";
 }
 
 // ---------------------------------------------------------------------------

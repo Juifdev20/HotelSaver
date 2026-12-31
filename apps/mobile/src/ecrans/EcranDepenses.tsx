@@ -13,7 +13,7 @@ import { couleurs, espacements, rayons } from "../tokens";
 import { formatMontant } from "../formatMontant";
 import { useSession } from "../contexteSession";
 import { useSyncEtat } from "../hooks/useSyncEtat";
-import { lireMontant } from "@hotel-chicago/regles";
+import { depenseComptee, lireMontant, LIBELLE_STATUT_DEPENSE, raisonRefusModificationDepense, ROLES_SAISIE_DEPENSE, type StatutDepense } from "@hotel-chicago/regles";
 import { formaterLubumbashi, jourLubumbashi, midiLubumbashi } from "../dates";
 import { confirmerAction } from "../confirmer";
 import { messageErreur } from "../messagesErreur";
@@ -54,7 +54,8 @@ function jourLisible(jour: string): string {
 
 function totaux(depenses: Depense[]): { usd: number; cdf: number } {
   const t = { usd: 0, cdf: 0 };
-  for (const d of depenses) if (!d.annulee) t[d.devise === Devise.USD ? "usd" : "cdf"] += Number(d.montant);
+  // Lot 4.2 : seules les dépenses payées comptent (une demande en attente ou refusée n'est pas de l'argent sorti).
+  for (const d of depenses) if (depenseComptee(d)) t[d.devise === Devise.USD ? "usd" : "cdf"] += Number(d.montant);
   return t;
 }
 
@@ -75,9 +76,18 @@ function texteTotaux(t: { usd: number; cdf: number }): string {
 export function EcranDepenses({ onRetour }: EcranDepensesProps) {
   const { client, moteurSync, utilisateur, miroir } = useSession();
   const etatSync = useSyncEtat();
+  // Lot 4.2 : le restaurant et le magasin saisissent pour la cafétaria ; le comptable et la caisse choisissent le département.
   const departementPersonnel: DepartementRapport | null =
-    utilisateur.role === Role.RECEPTIONNISTE ? "RECEPTION" : utilisateur.role === Role.CAFETARIA ? "CAFETERIA" : null;
-  const peutSaisir = departementPersonnel !== null;
+    utilisateur.role === Role.RECEPTIONNISTE
+      ? "RECEPTION"
+      : utilisateur.role === Role.CAFETARIA || utilisateur.role === Role.RESTAURANT || utilisateur.role === Role.MAGASINIER
+        ? "CAFETERIA"
+        : null;
+  const peutSaisir = (ROLES_SAISIE_DEPENSE as readonly string[]).includes(utilisateur.role);
+  const [departementForm, setDepartementForm] = useState<DepartementRapport>("CAFETERIA");
+  /** Correction possible : son département (ou ce qu'on a saisi soi-même), et pas une dépense payée par la caisse, refusée ou annulée. */
+  const corrigeable = (d: Depense) =>
+    peutSaisir && !d.annulee && (departementPersonnel !== null || d.creeParId === utilisateur.userId) && raisonRefusModificationDepense(d.statut, true, !!d.payeeLe) === null;
 
   const [periode, setPeriode] = useState<Periode>("mois");
   const [du, setDu] = useState(bornesPeriode("mois").du);
@@ -145,7 +155,7 @@ export function EcranDepenses({ onRetour }: EcranDepensesProps) {
     return [...parJour.entries()].map(([jour, data]) => ({ jour, data, total: totaux(data) }));
   }, [depenses]);
   const totalPeriode = useMemo(() => totaux(depenses ?? []), [depenses]);
-  const nombreActives = (depenses ?? []).filter((d) => !d.annulee).length;
+  const nombreActives = (depenses ?? []).filter((d) => depenseComptee(d)).length;
 
   function ouvrirCreation() {
     setFormulaire({ depense: null });
@@ -157,7 +167,7 @@ export function EcranDepenses({ onRetour }: EcranDepensesProps) {
   }
 
   function ouvrirCorrection(depense: Depense) {
-    if (!peutSaisir || depense.annulee) return;
+    if (!corrigeable(depense)) return;
     setFormulaire({ depense });
     setDate(depense.date);
     setMotif(depense.motif);
@@ -190,7 +200,7 @@ export function EcranDepenses({ onRetour }: EcranDepensesProps) {
           await client.modifierDepense(existante.id, modifs);
         }
       } else {
-        await client.creerDepense({ date, motif: motifTrim, montant: montantArrondi, devise });
+        await client.creerDepense({ date, motif: motifTrim, montant: montantArrondi, devise, ...(departementPersonnel ? {} : { departement: departementForm }) });
       }
       setFormulaire(null);
       recharger();
@@ -365,10 +375,10 @@ export function EcranDepenses({ onRetour }: EcranDepensesProps) {
           <Pressable
             style={[styles.carte, item.annulee && styles.carteAnnulee]}
             onPress={() => ouvrirCorrection(item)}
-            disabled={!peutSaisir}
-            accessibilityRole={peutSaisir && !item.annulee ? "button" : "text"}
+            disabled={!corrigeable(item)}
+            accessibilityRole={corrigeable(item) ? "button" : "text"}
             accessibilityLabel={`${item.motif}, ${formatMontant(item.montant, item.devise)}${item.annulee ? ", annulée" : ""}${miroir.estCreationEnAttente(item.id) ? ", en attente de synchronisation" : ""}`}
-            accessibilityHint={peutSaisir && !item.annulee ? "Ouvre la correction de la dépense" : undefined}
+            accessibilityHint={corrigeable(item) ? "Ouvre la correction de la dépense" : undefined}
           >
             <View style={styles.carteLigne}>
               <Text style={[styles.motif, item.annulee && styles.texteBarre]} numberOfLines={3}>
@@ -380,8 +390,12 @@ export function EcranDepenses({ onRetour }: EcranDepensesProps) {
               {item.creeParNom}
               {!departementPersonnel ? ` · ${LIBELLE_DEPARTEMENT[item.departement]}` : ""}
               {item.annulee ? " · annulée" : ""}
+              {!item.annulee && item.statut && (item.statut !== "PAYEE" || item.payeeParNom) ? ` · ${LIBELLE_STATUT_DEPENSE[item.statut as StatutDepense]}` : ""}
               {miroir.estCreationEnAttente(item.id) ? " · en attente de synchro" : ""}
             </Text>
+            {item.statut === "REFUSEE" && item.motifRefus && (
+              <Text style={styles.erreurFormulaire}>Refusée par {item.valideParNom} : {item.motifRefus}</Text>
+            )}
           </Pressable>
         )}
       />
@@ -403,6 +417,24 @@ export function EcranDepenses({ onRetour }: EcranDepensesProps) {
         }
         enCours={enCours}
       >
+        {!departementPersonnel && !formulaire?.depense && (
+          <>
+            <Text style={styles.champLabel}>Département</Text>
+            <View style={styles.ligneMontant}>
+              {(["CAFETERIA", "RECEPTION"] as const).map((d) => (
+                <Pressable
+                  key={d}
+                  style={[styles.optionDevise, departementForm === d && styles.puceActive]}
+                  onPress={() => setDepartementForm(d)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: departementForm === d }}
+                >
+                  <Text style={[styles.puceTexte, departementForm === d && styles.puceTexteActif]}>{LIBELLE_DEPARTEMENT[d]}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </>
+        )}
         <Text style={styles.champLabel}>Date</Text>
         <SelecteurDate libelle="Date de la dépense" valeur={date} onChange={setDate} />
         <Text style={styles.champLabel}>Motif</Text>

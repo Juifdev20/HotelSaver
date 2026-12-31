@@ -12,6 +12,7 @@ import { IndicateurConnexion } from "../layout/IndicateurConnexion";
 import { lireTauxChange } from "@hotel-chicago/miroir-local";
 import { BlocSecurite, type PreferencesSecurite } from "./BlocSecurite";
 import { BlocPaiementEnLigne } from "./BlocPaiementEnLigne";
+import { BlocOrganisation } from "./BlocOrganisation";
 import { CarteMiseAJour } from "../miseajour/CarteMiseAJour";
 import { ecouterExemple, ecrirePreferencesSons, preferencesSons } from "../sons";
 
@@ -406,6 +407,9 @@ export function EcranParametres({
               </p>
             )}
           </div>
+
+          {/* Organisation de l'hôtel (lot 1 ; écran au lot 4.2) : modules des grands hôtels et seuil d'approbation du patron. */}
+          {client && utilisateur && <BlocOrganisation client={client} utilisateur={utilisateur} onProfilModifie={onProfilModifie} />}
 
           {/* Paiement en ligne ScanLinkPay */}
           {client && <BlocPaiementEnLigne client={client} onNaviguer={onNaviguer} />}

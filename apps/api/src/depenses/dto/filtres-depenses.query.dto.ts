@@ -13,4 +13,9 @@ export class FiltresDepensesQueryDto {
   @IsOptional()
   @IsIn(["CAFETERIA", "RECEPTION"], { message: "Le département doit être CAFETERIA ou RECEPTION." })
   departement?: "CAFETERIA" | "RECEPTION";
+
+  /** Lot 4.2 : DEMANDEE, VALIDEE, PAYEE ou REFUSEE. */
+  @IsOptional()
+  @IsIn(["DEMANDEE", "VALIDEE", "PAYEE", "REFUSEE"], { message: "Le statut doit être DEMANDEE, VALIDEE, PAYEE ou REFUSEE." })
+  statut?: "DEMANDEE" | "VALIDEE" | "PAYEE" | "REFUSEE";
 }

@@ -34,6 +34,7 @@ import { FournisseursModule } from "./fournisseurs/fournisseurs.module";
 import { ApprovisionnementModule } from "./approvisionnement/approvisionnement.module";
 import { FermeturesModule } from "./fermetures/fermetures.module";
 import { CaisseModule } from "./caisse/caisse.module";
+import { ValidationsModule } from "./validations/validations.module";
 
 @Module({
   imports: [
@@ -65,6 +66,7 @@ import { CaisseModule } from "./caisse/caisse.module";
     ApprovisionnementModule,
     FermeturesModule,
     CaisseModule,
+    ValidationsModule,
     TauxChangeModule,
     MediaModule,
     HotelSiteModule,

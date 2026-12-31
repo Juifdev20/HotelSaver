@@ -15,6 +15,7 @@ import {
   type DonneesFermeture,
   type DonneesReceptionVersement,
   type DonneesVersement,
+  type DonneesPerte,
   type PreparationFermeture,
   type DonneesTransfert,
   type DonneesOuvrirCompte,
@@ -31,6 +32,7 @@ import {
 } from "@hotel-chicago/api-client";
 import type {
   VersementCaisse,
+  DeclarationPerte,
   DemandeStock,
   Fournisseur,
   LivraisonStock,
@@ -533,6 +535,53 @@ export class ClientHorsLigne extends ClientApi {
     return (await this.ecritures.creerVersement(donnees)) as unknown as VersementCaisse;
   }
 
+  // ─────────────────────────────────────────────────────────── Dépenses et pertes validées (lot 4.2)
+  // La pièce justificative (photo) part en ligne seulement : joindreJustificatif / lienJustificatif ne sont pas surchargés.
+
+  override async listerDepensesEnCours(statut?: "DEMANDEE" | "VALIDEE" | "PAYEE"): Promise<Depense[]> {
+    if (!this.local()) return super.listerDepensesEnCours(statut);
+    return this.s
+      .lister("Depense")
+      .filter((d) => !d.annulee && (statut === "PAYEE" ? d.statut === "PAYEE" && !!d.payeeLe : statut ? d.statut === statut : d.statut === "DEMANDEE" || d.statut === "VALIDEE"))
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+      .map((d) => ({ ...d, date: jourDe(d.date) })) as unknown as Depense[];
+  }
+
+  override async validerDepense(id: string): Promise<Depense> {
+    return (await this.ecritures.validerDepense(id)) as unknown as Depense;
+  }
+
+  override async refuserDepense(id: string, motif: string): Promise<Depense> {
+    return (await this.ecritures.refuserDepense(id, motif)) as unknown as Depense;
+  }
+
+  override async payerDepense(id: string): Promise<Depense> {
+    return (await this.ecritures.payerDepense(id)) as unknown as Depense;
+  }
+
+  override async listerPertes(statut?: "DECLAREE" | "VALIDEE" | "REFUSEE"): Promise<DeclarationPerte[]> {
+    if (!this.local()) return super.listerPertes(statut);
+    const u = this.ctx.utilisateur();
+    const tout = u.role === "PATRON" || u.role === "COMPTABLE";
+    return this.s
+      .lister("DeclarationPerte")
+      .filter((p) => (tout || p.declareParId === u.userId) && (!statut || p.statut === statut))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .slice(0, 500) as unknown as DeclarationPerte[];
+  }
+
+  override async declarerPerte(donnees: DonneesPerte): Promise<DeclarationPerte> {
+    return (await this.ecritures.declarerPerte(donnees)) as unknown as DeclarationPerte;
+  }
+
+  override async validerPerte(id: string): Promise<DeclarationPerte> {
+    return (await this.ecritures.validerPerte(id)) as unknown as DeclarationPerte;
+  }
+
+  override async refuserPerte(id: string, motif: string): Promise<DeclarationPerte> {
+    return (await this.ecritures.refuserPerte(id, motif)) as unknown as DeclarationPerte;
+  }
+
   override async stockBas(): Promise<Produit[]> {
     if (!this.local()) return super.stockBas();
     return this.s
@@ -646,12 +695,14 @@ export class ClientHorsLigne extends ClientApi {
   override async listerDepenses(filtres: FiltresDepenses): Promise<Depense[]> {
     if (!this.local()) return super.listerDepenses(filtres);
     const u = this.ctx.utilisateur();
-    const departement = u.role === "PATRON" ? filtres.departement : u.role === "CAFETARIA" ? "CAFETERIA" : u.role === "RECEPTIONNISTE" ? "RECEPTION" : undefined;
+    // Lot 4.2 : comptoir, restaurant, magasin → cafétéria ; réception → réception ; patron, comptable, caisse → tout l'hôtel (filtre facultatif).
+    const departement =
+      u.role === "CAFETARIA" || u.role === "RESTAURANT" || u.role === "MAGASINIER" ? "CAFETERIA" : u.role === "RECEPTIONNISTE" ? "RECEPTION" : filtres.departement;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(filtres.du) || !/^\d{4}-\d{2}-\d{2}$/.test(filtres.au)) throw erreur(400, "Les dates doivent être au format AAAA-MM-JJ.");
     if (filtres.au < filtres.du) throw erreur(400, "La date de fin précède la date de début.");
     return this.s
       .lister("Depense")
-      .filter((d) => (!departement || d.departement === departement) && jourDe(d.date) >= filtres.du && jourDe(d.date) <= filtres.au)
+      .filter((d) => (!departement || d.departement === departement) && (!filtres.statut || (d.statut ?? "PAYEE") === filtres.statut) && jourDe(d.date) >= filtres.du && jourDe(d.date) <= filtres.au)
       .sort((a, b) => jourDe(b.date).localeCompare(jourDe(a.date)) || String(b.createdAt).localeCompare(String(a.createdAt)))
       .map((d) => ({ ...d, date: jourDe(d.date) })) as unknown as Depense[];
   }

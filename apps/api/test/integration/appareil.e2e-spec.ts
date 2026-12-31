@@ -470,6 +470,75 @@ decrire("Appareils hors ligne face au vrai serveur", () => {
     await p.utilisateur.updateMany({ where: { id: { in: [vendeur.id, caissier.id] } }, data: { actif: false } });
   });
 
+  it("lot 4.2 — sans connexion : le vendeur demande une dépense et déclare une casse, le comptable valide, la caisse paie ; le stock ne baisse qu'à la validation", async () => {
+    await p.hotel.update({ where: { id: A.hotelId }, data: { pointDeVentePrincipalId: A.pointDeVenteId, caisseCentraleActive: true, seuilApprobationUSD: 100 } });
+    const bar = await p.pointDeVente.create({ data: { hotelId: A.hotelId, nom: "Bar42-A" } });
+    const vendeur = await p.utilisateur.create({ data: { hotelId: A.hotelId, nom: "Vendeur Bar42 A", role: "CAFETARIA", supabaseAuthId: "A-auth-b42", email: "A-auth-b42@exemple.test", pointDeVenteId: bar.id } });
+    const comptable = await p.utilisateur.create({ data: { hotelId: A.hotelId, nom: "Comptable A", role: "COMPTABLE", supabaseAuthId: "A-auth-cpt", email: "A-auth-cpt@exemple.test" } });
+    const caissier = await p.utilisateur.create({ data: { hotelId: A.hotelId, nom: "Caisse42 A", role: "CAISSIER", supabaseAuthId: "A-auth-k42", email: "A-auth-k42@exemple.test" } });
+    const idLigne = `${A.produitId}:${bar.id}`;
+    await p.stockEmplacement.create({ data: { id: idLigne, hotelId: A.hotelId, produitId: A.produitId, pointDeVenteId: bar.id, quantite: 10 } });
+    await p.produit.update({ where: { id: A.produitId }, data: { stockActuel: { increment: 10 }, syncVersion: { increment: 1 } } });
+    const presents = ["PATRON", "RECEPTIONNISTE", "CAFETARIA", "COMPTABLE", "CAISSIER"];
+    const organisation = { caisseCentraleActive: true, seuilApprobationUSD: "100", seuilApprobationCDF: null };
+    const ouvrir = async (sub: string, dev: string, profil: Record<string, unknown>) => {
+      const m = await ouvrirMiroir({ persistance: new PersistanceMemoire(), baseUrl: url, getAccessToken: () => jwt.sign({ sub, dev }, SECRET), utilisateur: () => ({ ...profil, rolesPresents: presents, organisation }) as any });
+      appareils.push(m);
+      await synchroniser(m);
+      return m;
+    };
+
+    const v = await ouvrir("A-auth-b42", "B1", { userId: vendeur.id, hotelId: A.hotelId, role: "CAFETARIA", nom: "Vendeur Bar42 A", pointDeVenteId: bar.id, pointDeVentePrincipalId: A.pointDeVenteId });
+    coupes.add("B1");
+    const jour = new Date(Date.now() + 2 * 3_600_000).toISOString().slice(0, 10);
+    const dep = await v.client.creerDepense({ date: jour, motif: "Glace pour le bar", montant: 15, devise: "USD" as any });
+    expect(dep.statut).toBe("DEMANDEE");
+    await v.client.declarerPerte({ produitId: A.produitId, quantite: 2, categorie: "CASSE", motif: "deux bouteilles tombées" });
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(v);
+    expect(await v.actionsEnAttente()).toBe(0);
+    const depServeur = await p.depense.findFirst({ where: { hotelId: A.hotelId, motif: "Glace pour le bar" } });
+    expect(depServeur).toMatchObject({ statut: "DEMANDEE", pointDeVenteId: bar.id });
+    const perteServeur = await p.declarationPerte.findFirst({ where: { hotelId: A.hotelId, declareParId: vendeur.id } });
+    expect(perteServeur).toMatchObject({ statut: "DECLAREE", pointDeVenteId: bar.id });
+    expect(Number((await p.stockEmplacement.findUnique({ where: { id: idLigne } })).quantite)).toBe(10);
+    expect(await p.notification.findFirst({ where: { hotelId: A.hotelId, type: "DEPENSE_A_VALIDER" } })).toBeTruthy();
+
+    // Le comptable, sans connexion, valide les deux.
+    const c = await ouvrir("A-auth-cpt", "C1", { userId: comptable.id, hotelId: A.hotelId, role: "COMPTABLE", nom: "Comptable A", pointDeVentePrincipalId: A.pointDeVenteId });
+    coupes.add("C1");
+    await c.client.validerDepense(depServeur.id);
+    await c.client.validerPerte(perteServeur.id);
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(c);
+    expect(await c.actionsEnAttente()).toBe(0);
+    expect(await p.depense.findUnique({ where: { id: depServeur.id } })).toMatchObject({ statut: "VALIDEE", valideParNom: "Comptable A" });
+    expect(Number((await p.stockEmplacement.findUnique({ where: { id: idLigne } })).quantite)).toBe(8);
+    const mouvement = await p.mouvementStock.findFirst({ where: { hotelId: A.hotelId, type: "PERTE", pointDeVenteId: bar.id, categorie: "CASSE" } });
+    expect(Number(mouvement.quantite)).toBe(2);
+
+    // La caisse, sans connexion, paie : la dépense devient une sortie du livre.
+    const k = await ouvrir("A-auth-k42", "K2", { userId: caissier.id, hotelId: A.hotelId, role: "CAISSIER", nom: "Caisse42 A" });
+    coupes.add("K2");
+    expect((await k.client.listerDepensesEnCours("VALIDEE")).map((d) => d.id)).toContain(depServeur.id);
+    await k.client.payerDepense(depServeur.id);
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(k);
+    expect(await k.actionsEnAttente()).toBe(0);
+    const payee = await p.depense.findUnique({ where: { id: depServeur.id } });
+    expect(payee).toMatchObject({ statut: "PAYEE", payeeParNom: "Caisse42 A" });
+    expect(payee.payeeLe).toBeTruthy();
+
+    // Remise en état pour les scénarios suivants.
+    await p.hotel.update({ where: { id: A.hotelId }, data: { caisseCentraleActive: false, seuilApprobationUSD: null } });
+    await p.stockEmplacement.deleteMany({ where: { pointDeVenteId: bar.id } });
+    await p.produit.update({ where: { id: A.produitId }, data: { stockActuel: { decrement: 8 } } });
+    await p.utilisateur.updateMany({ where: { id: { in: [vendeur.id, comptable.id, caissier.id] } }, data: { actif: false } });
+  });
+
   it("deux changements d'état d'une chambre faits hors ligne, l'un sur l'autre : aucun faux conflit", async () => {
     const recep = await creerAppareil("R6", A, "recep");
     await synchroniser(recep);

@@ -60,6 +60,7 @@ import {
   LivraisonStock,
   FermetureJournee,
   VersementCaisse,
+  DeclarationPerte,
   ArgentFermeture,
   LigneFermeture,
   VenteCafeteria,
@@ -364,6 +365,21 @@ export type DonneesModificationUtilisateur = Partial<
 
 /** Réglages de l'hôtel modifiables par le patron (PATCH /hotel/reglages). */
 export type ReglagesHotel = { patronPeutOperer: boolean; cuisineActivee: boolean; commandeWebActivee: boolean } & OrganisationHotel;
+/** Ce qu'on envoie pour changer les réglages : les seuils d'approbation (lot 4.2) partent en nombre, null = aucun seuil. */
+export type ModificationReglagesHotel = Partial<Omit<ReglagesHotel, "seuilApprobationUSD" | "seuilApprobationCDF">> & {
+  seuilApprobationUSD?: number | null;
+  seuilApprobationCDF?: number | null;
+};
+
+/** Déclarer une perte ou une casse (lot 4.2). */
+export interface DonneesPerte {
+  produitId: string;
+  quantite: number;
+  categorie: "MOISIE" | "CASSE" | "AUTRE";
+  motif: string;
+  /** Le magasin choisit l'endroit ; un vendeur déclare pour son comptoir. */
+  pointDeVenteId?: string;
+}
 
 // ---------------------------------------------------------------------
 // Synchronisation hors-ligne (apps/api/src/sync/)
@@ -445,11 +461,12 @@ export const ENTITES_PUSH = [
   "LivraisonStock",
   "FermetureJournee",
   "VersementCaisse",
+  "DeclarationPerte",
 ] as const;
 export type EntitePush = (typeof ENTITES_PUSH)[number];
 
 /** Ordres qui font évoluer une ligne existante (check-in, annulation, avancement en cuisine) : jamais lus, seulement envoyés. */
-export const COMMANDES_PUSH = ["ActionReservation", "ActionLigne", "ActionCompte", "ActionTransfert", "ActionDemande", "ActionVersement"] as const;
+export const COMMANDES_PUSH = ["ActionReservation", "ActionLigne", "ActionCompte", "ActionTransfert", "ActionDemande", "ActionVersement", "ActionDepense", "ActionPerte"] as const;
 export type CommandePush = (typeof COMMANDES_PUSH)[number];
 export type TypeOperationPush = EntitePush | CommandePush;
 export const ACTIONS_RESERVATION = ["CONFIRMER", "ANNULER", "CHECK_IN", "CHECK_OUT"] as const;
@@ -781,6 +798,7 @@ export class ClientApi {
   private static parametresDepenses(filtres: FiltresDepenses): string {
     const params = new URLSearchParams({ du: filtres.du, au: filtres.au });
     if (filtres.departement) params.set("departement", filtres.departement);
+    if (filtres.statut) params.set("statut", filtres.statut);
     return params.toString();
   }
 
@@ -817,7 +835,7 @@ export class ClientApi {
   }
 
   /** PATRON : autorise (ou non) le patron à réaliser lui-même les opérations du quotidien (séparation des tâches). */
-  async modifierReglagesHotel(donnees: Partial<ReglagesHotel>): Promise<ReglagesHotel> {
+  async modifierReglagesHotel(donnees: ModificationReglagesHotel): Promise<ReglagesHotel> {
     return this.requete<ReglagesHotel>("/hotel/reglages", { method: "PATCH", body: JSON.stringify(donnees) });
   }
 
@@ -1031,6 +1049,51 @@ export class ClientApi {
 
   async creerVersement(donnees: DonneesVersement): Promise<VersementCaisse> {
     return this.requete<VersementCaisse>("/caisse/versements", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  // ─────────────────────────────────────────────────────────── Dépenses et pertes validées (lot 4.2)
+
+  /** Dépenses à valider et à payer (sans statut : les deux), sans période. Comptable, patron, caisse. */
+  async listerDepensesEnCours(statut?: "DEMANDEE" | "VALIDEE" | "PAYEE"): Promise<Depense[]> {
+    return this.requete<Depense[]>(`/validations/depenses${statut ? `?statut=${statut}` : ""}`);
+  }
+
+  async validerDepense(id: string): Promise<Depense> {
+    return this.requete<Depense>(`/validations/depenses/${id}/valider`, { method: "POST", body: "{}" });
+  }
+
+  async refuserDepense(id: string, motif: string): Promise<Depense> {
+    return this.requete<Depense>(`/validations/depenses/${id}/refuser`, { method: "POST", body: JSON.stringify({ motif }) });
+  }
+
+  async payerDepense(id: string): Promise<Depense> {
+    return this.requete<Depense>(`/validations/depenses/${id}/payer`, { method: "POST", body: "{}" });
+  }
+
+  /** Photo de la pièce justificative (en ligne seulement). `corps` : FormData avec le champ `fichier`, comme `televerserImage`. */
+  async joindreJustificatif(id: string, corps: FormData): Promise<Depense> {
+    return this.requete<Depense>(`/validations/depenses/${id}/justificatif`, { method: "POST", body: corps });
+  }
+
+  /** Lien de 5 minutes vers la photo de la pièce justificative. */
+  async lienJustificatif(id: string): Promise<{ url: string }> {
+    return this.requete<{ url: string }>(`/validations/depenses/${id}/justificatif`);
+  }
+
+  async listerPertes(statut?: "DECLAREE" | "VALIDEE" | "REFUSEE"): Promise<DeclarationPerte[]> {
+    return this.requete<DeclarationPerte[]>(`/validations/pertes${statut ? `?statut=${statut}` : ""}`);
+  }
+
+  async declarerPerte(donnees: DonneesPerte): Promise<DeclarationPerte> {
+    return this.requete<DeclarationPerte>("/validations/pertes", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  async validerPerte(id: string): Promise<DeclarationPerte> {
+    return this.requete<DeclarationPerte>(`/validations/pertes/${id}/valider`, { method: "POST", body: "{}" });
+  }
+
+  async refuserPerte(id: string, motif: string): Promise<DeclarationPerte> {
+    return this.requete<DeclarationPerte>(`/validations/pertes/${id}/refuser`, { method: "POST", body: JSON.stringify({ motif }) });
   }
 
   async creerMouvementStock(donnees: DonneesMouvementStock): Promise<MouvementStock> {

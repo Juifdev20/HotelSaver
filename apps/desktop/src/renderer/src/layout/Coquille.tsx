@@ -23,6 +23,7 @@ import {
   MoonStar,
   Activity,
   Landmark,
+  PackageX,
   LogOut,
   LucideIcon,
   Menu,
@@ -109,6 +110,8 @@ const ICONES: Record<IdPage, LucideIcon> = {
   fermeture: MoonStar,
   "suivi-comptoirs": Activity,
   "caisse-centrale": Landmark,
+  validations: ClipboardCheck,
+  pertes: PackageX,
 };
 
 const LIBELLE_ROLE: Record<Role, string> = { ...LIBELLE_ROLE_PARTAGE, [Role.RECEPTIONNISTE]: "Réceptionniste" };

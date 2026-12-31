@@ -1,4 +1,4 @@
-import { IsBoolean, IsOptional } from "class-validator";
+import { IsBoolean, IsNumber, IsOptional, Max, Min, ValidateIf } from "class-validator";
 
 export class ModifierReglagesDto {
   /** Le patron peut-il aussi réaliser les opérations du quotidien (réserver, check-in/out, facturer, caisse) ? */
@@ -34,4 +34,19 @@ export class ModifierReglagesDto {
   @IsBoolean({ message: "locationEspacesActive doit être vrai ou faux." })
   @IsOptional()
   locationEspacesActive?: boolean;
+
+  /** Lot 4.2 : au-dessus de ce montant, seul le patron valide une dépense ou une perte. null = pas de seuil. */
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: "Le seuil d'approbation doit être un nombre positif (laissez vide pour aucun seuil)." })
+  @Min(0, { message: "Le seuil d'approbation doit être un nombre positif (laissez vide pour aucun seuil)." })
+  @Max(1e12)
+  seuilApprobationUSD?: number | null;
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: "Le seuil d'approbation doit être un nombre positif (laissez vide pour aucun seuil)." })
+  @Min(0, { message: "Le seuil d'approbation doit être un nombre positif (laissez vide pour aucun seuil)." })
+  @Max(1e12)
+  seuilApprobationCDF?: number | null;
 }

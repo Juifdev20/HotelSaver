@@ -1,10 +1,23 @@
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
 import { createHash, randomUUID } from "crypto";
 import { PrismaClient } from "@hotel-chicago/database";
 import { Role, type UtilisateurAuthentifie } from "@hotel-chicago/types";
+import {
+  departementDeDepense,
+  depasseSeuil,
+  MESSAGE_PATRON_DEPENSE,
+  pointDuVendeur,
+  raisonRefusModificationDepense,
+  roleAffecteAUnPointDeVente,
+  statutInitialDepense,
+  validateurAttendu,
+} from "@hotel-chicago/regles";
+import { Prisma } from "@hotel-chicago/database";
+import { NotificationsService } from "../notifications/notifications.service";
+import { messages } from "../notifications/messages";
 import { PRISMA } from "../prisma/prisma.module";
 import { SupabaseStorageService } from "../common/supabase-storage/supabase-storage.service";
-import { Departement, departementDuRole } from "../common/departement";
+import { Departement, departementDesDepenses } from "../common/departement";
 import { DECALAGE_HEURES } from "../rapports/agregats/bornes";
 import { chargerBrandingPdf } from "../rapports/pdf/branding";
 import { rendreDepenses } from "../rapports/pdf/depenses";
@@ -52,15 +65,22 @@ export class DepensesService {
 
   constructor(
     @Inject(PRISMA) private readonly prisma: PrismaClient,
-    private readonly storage: SupabaseStorageService
+    private readonly storage: SupabaseStorageService,
+    @Optional() private readonly notifications?: NotificationsService
   ) {}
 
-  private static departementSaisie(user: UtilisateurAuthentifie): Departement {
-    const departement = departementDuRole(user.role);
-    if (!departement) {
-      throw new ForbiddenException("Le patron consulte les dépenses mais ne les saisit pas.");
-    }
-    return departement;
+  /** Département d'une NOUVELLE dépense (lot 4.2 : règle partagée avec l'appareil). */
+  private static departementSaisie(user: UtilisateurAuthentifie, choisi?: string | null): Departement {
+    const r = departementDeDepense(user.role, choisi);
+    if ("erreur" in r) throw new ForbiddenException(r.erreur);
+    return r.departement;
+  }
+
+  /** Une dépense existante est-elle à la portée de cette personne ? Son département ; pour le comptable et la caisse, celles qu'ils ont saisies. */
+  private static peutToucher(user: UtilisateurAuthentifie, d: { departement: string; creeParId: string }): boolean {
+    if (user.role === Role.PATRON) return false;
+    const departement = departementDesDepenses(user.role);
+    return departement ? d.departement === departement : d.creeParId === user.userId;
   }
 
   private static validerDate(jour: unknown): Date {
@@ -93,32 +113,67 @@ export class DepensesService {
     return devise;
   }
 
+  /**
+   * Lot 4.2 : avec une caisse centrale, la dépense est une DEMANDE (le comptable, ou le patron au-dessus du seuil, la valide ; la caisse la
+   * paie). Sans caisse centrale, elle est payée dès la saisie, comme avant.
+   */
   async creer(dto: CreerDepenseDto, user: UtilisateurAuthentifie): Promise<LigneDepense> {
-    const departement = DepensesService.departementSaisie(user);
-    return this.prisma.depense.create({
+    if (user.role === Role.PATRON) throw new ForbiddenException(MESSAGE_PATRON_DEPENSE);
+    const departement = DepensesService.departementSaisie(user, dto.departement);
+    const hotel = await this.prisma.hotel.findUnique({
+      where: { id: user.hotelId },
+      select: { caisseCentraleActive: true, seuilApprobationUSD: true, seuilApprobationCDF: true },
+    });
+    const statut = statutInitialDepense(hotel?.caisseCentraleActive);
+    const montant = DepensesService.validerMontant(dto.montant);
+    const devise = DepensesService.validerDevise(dto.devise);
+    const motif = DepensesService.validerMotif(dto.motif);
+    const creee = await this.prisma.depense.create({
       data: {
         hotelId: user.hotelId,
         departement,
         date: DepensesService.validerDate(dto.date),
-        motif: DepensesService.validerMotif(dto.motif),
-        montant: DepensesService.validerMontant(dto.montant),
-        devise: DepensesService.validerDevise(dto.devise),
+        motif,
+        montant,
+        devise,
         creeParId: user.userId,
         creeParNom: user.nom ?? "—",
+        statut,
+        pointDeVenteId: roleAffecteAUnPointDeVente(user.role) ? pointDuVendeur(user) : null,
+        historique: [{ action: statut === "DEMANDEE" ? "DEMANDEE" : "SAISIE", par: user.nom ?? "—", le: new Date().toISOString() }],
       },
     });
+    if (statut === "DEMANDEE" && this.notifications) {
+      const seuils = { seuilApprobationUSD: hotel?.seuilApprobationUSD?.toString(), seuilApprobationCDF: hotel?.seuilApprobationCDF?.toString() };
+      const postes = await this.prisma.utilisateur.groupBy({ by: ["role"], where: { hotelId: user.hotelId, actif: true } });
+      const role = validateurAttendu(montant, devise, seuils, postes.map((p) => String(p.role)));
+      await this.notifications.emettre({
+        hotelId: user.hotelId,
+        roles: [role as Role],
+        ...messages.depenseAValider({
+          par: user.nom ?? "Un service",
+          motif,
+          montant: `${montant.toLocaleString("fr-FR")} ${devise === "USD" ? "$" : "FC"}`,
+          patron: depasseSeuil(montant, devise, seuils),
+          depenseId: creee.id,
+        }),
+      });
+    }
+    return creee;
   }
 
   /** Correction ou annulation — seulement dans son propre département, et
    * jamais sur une dépense déjà annulée. */
   async modifier(id: string, dto: ModifierDepenseDto, user: UtilisateurAuthentifie): Promise<LigneDepense> {
-    const departement = DepensesService.departementSaisie(user);
+    if (user.role === Role.PATRON) throw new ForbiddenException(MESSAGE_PATRON_DEPENSE);
     const actuelle = await this.prisma.depense.findFirst({ where: { id, hotelId: user.hotelId } });
     if (!actuelle) throw new NotFoundException("Dépense introuvable.");
-    if (actuelle.departement !== departement) {
+    if (!DepensesService.peutToucher(user, actuelle)) {
       throw new ForbiddenException("Cette dépense appartient à un autre département.");
     }
     if (actuelle.annulee) throw new BadRequestException("Cette dépense est annulée : elle ne peut plus être modifiée.");
+    const figee = raisonRefusModificationDepense(actuelle.statut, dto.annulee === true && Object.keys(dto).length === 1, !!actuelle.payeeLe);
+    if (figee) throw new BadRequestException(figee);
 
     const data: Record<string, unknown> = { syncVersion: { increment: 1 } };
     if (dto.date !== undefined) data.date = DepensesService.validerDate(dto.date);
@@ -130,6 +185,8 @@ export class DepensesService {
       data.annulee = true;
       data.annuleeLe = new Date();
     }
+    const trace = Array.isArray(actuelle.historique) ? (actuelle.historique as Prisma.InputJsonValue[]) : [];
+    data.historique = [...trace, { action: dto.annulee ? "ANNULEE" : "MODIFIEE", par: user.nom ?? "—", le: new Date().toISOString() }];
     return this.prisma.depense.update({ where: { id }, data });
   }
 
@@ -142,11 +199,16 @@ export class DepensesService {
     if ((au.getTime() - du.getTime()) / 86_400_000 > PERIODE_MAX_JOURS) {
       throw new BadRequestException("La période ne peut pas dépasser un an.");
     }
-    const departement = user.role === Role.PATRON ? filtres.departement : departementDuRole(user.role) ?? undefined;
-    return { du, au, departement, where: { hotelId: user.hotelId, departement, date: { gte: du, lte: au } } };
+    const departement = departementDesDepenses(user.role) ?? filtres.departement;
+    return {
+      du,
+      au,
+      departement,
+      where: { hotelId: user.hotelId, departement, date: { gte: du, lte: au }, ...(filtres.statut ? { statut: filtres.statut } : {}) },
+    };
   }
 
-  /** PATRON : les deux départements (filtre optionnel) ; personnel : le sien. */
+  /** Patron, comptable, caisse : les deux départements (filtre optionnel) ; personnel : le sien. */
   async lister(user: UtilisateurAuthentifie, filtres: FiltresDepensesQueryDto) {
     const { where } = this.filtre(user, filtres);
     const lignes = await this.prisma.depense.findMany({
@@ -162,7 +224,8 @@ export class DepensesService {
     const { du, au, departement, where } = this.filtre(user, filtres);
     const [lignes, branding] = await Promise.all([
       this.prisma.depense.findMany({
-        where: { ...where, annulee: false },
+        // Seules les dépenses PAYÉES sont de l'argent sorti (lot 4.2 : une demande en attente n'en est pas une).
+        where: { ...where, annulee: false, statut: "PAYEE" },
         orderBy: [{ date: "asc" }, { createdAt: "asc" }],
       }),
       chargerBrandingPdf(this.prisma, user.hotelId, this.logger),

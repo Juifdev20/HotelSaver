@@ -38,7 +38,9 @@ import { CreerVersementDto, RecevoirVersementDto } from "../caisse/dto/versement
 import { ActionDemandeDto, ActionTransfertDto, CreerDemandeDto, CreerLivraisonDto, CreerTransfertDto } from "../approvisionnement/dto/approvisionnement.dto";
 import { FermeturesService } from "../fermetures/fermetures.service";
 import { FermerJourneeDto } from "../fermetures/dto/fermeture.dto";
-import { departementDuRole } from "../common/departement";
+import { departementDesDepenses } from "../common/departement";
+import { ValidationsService } from "../validations/validations.service";
+import { DeclarerPerteDto } from "../validations/dto/validations.dto";
 import { ACCESSEUR_PRISMA, ACTIONS_RESERVATION, ENTITES_PULL, EntitePull, EntitePush, TypeOperationPush } from "./entites-synchronisables";
 import { SyncPushDto } from "./dto/sync-push.dto";
 import { PushOperationDto } from "./dto/push-operation.dto";
@@ -91,7 +93,9 @@ const ROLES_LECTURE: Record<EntitePull, Role[]> = {
   LigneCommande: [Role.CAFETARIA, Role.PATRON],
   // Lot 3 : le comptable et le restaurant lisent aussi les reçus (fiche de fermeture calculée sur l'appareil).
   VenteCafeteria: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE],
-  Depense: [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.PATRON],
+  // Lot 4.2 : tous les services saisissent ; le comptable valide, la caisse paie (ils lisent tout l'hôtel).
+  Depense: [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.RESTAURANT, Role.MAGASINIER, Role.COMPTABLE, Role.CAISSIER, Role.PATRON],
+  DeclarationPerte: [Role.CAFETARIA, Role.RESTAURANT, Role.MAGASINIER, Role.COMPTABLE, Role.PATRON],
   StockEmplacement: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT],
   TransfertStock: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
   DemandeStock: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
@@ -130,6 +134,9 @@ const FONCTION_PAR_ENTITE: Partial<Record<TypeOperationPush | EntitePull, string
   FermetureJournee: "CAFETERIA",
   VersementCaisse: "CAISSE_CENTRALE",
   ActionVersement: "CAISSE_CENTRALE",
+  // Lot 4.2 : les pertes touchent au stock de la cafétéria ; les dépenses (validées ou non) n'exigent aucune fonction.
+  DeclarationPerte: "CAFETERIA",
+  ActionPerte: "CAFETERIA",
 };
 
 const ouverte = (currentUser: UtilisateurAuthentifie, entite: string): boolean => {
@@ -143,9 +150,11 @@ const ouverte = (currentUser: UtilisateurAuthentifie, entite: string): boolean =
  * inversement) ; le patron reçoit tout. */
 const FILTRE_LECTURE: Partial<Record<EntitePull, (user: UtilisateurAuthentifie) => Record<string, unknown>>> = {
   Depense: (user) => {
-    const departement = departementDuRole(user.role);
+    const departement = departementDesDepenses(user.role);
     return departement ? { departement } : {};
   },
+  // Le comptable et le patron valident toutes les pertes ; les autres ne reçoivent que les leurs.
+  DeclarationPerte: (user) => (user.role === Role.PATRON || user.role === Role.COMPTABLE ? {} : { declareParId: user.userId }),
   // Un vendeur ne reçoit que le stock de SON comptoir (aucun s'il vend sur le principal : son stock est le total du produit).
   StockEmplacement: (user) =>
     user.role === Role.CAFETARIA || user.role === Role.RESTAURANT ? { pointDeVenteId: user.pointDeVenteId ?? "__aucun__" } : {},
@@ -182,7 +191,7 @@ const ENTITES_OPERATIONNELLES: ReadonlySet<TypeOperationPush> = new Set<TypeOper
 
 /** Champs du payload qui désignent une autre ligne. Hors ligne, l'appareil ne connaît parfois que l'identifiant LOCAL d'une
  * ligne créée plus tôt dans la même file (réservation puis check-in puis facture…) : le serveur le remplace par le vrai. */
-const CLES_REFERENCE = ["chambreId", "clientId", "reservationId", "reservationLieeId", "compteId", "sousCompteId", "produitId", "ligneId", "transfertId", "demandeId", "versementId"] as const;
+const CLES_REFERENCE = ["chambreId", "clientId", "reservationId", "reservationLieeId", "compteId", "sousCompteId", "produitId", "ligneId", "transfertId", "demandeId", "versementId", "depenseId", "perteId"] as const;
 
 /** Une réservation « EN_COURS » plus ancienne que ça vient d'un traitement interrompu (serveur arrêté en plein travail). */
 const DELAI_RESERVATION_PERIMEE_MS = 2 * 60_000;
@@ -193,6 +202,12 @@ const LIMITE_PULL_DEFAUT = 1000;
 /** Écritures qui s'additionnent : leur date doit être celle de l'appareil, pas celle de l'envoi (hors ligne : des heures plus tard). */
 const ENTITES_HORODATEES: ReadonlySet<EntitePush> = new Set<EntitePush>(["MouvementStock", "LigneCommande", "Reservation"]);
 const FENETRE_HORODATAGE_MS = 30 * 24 * 3_600_000;
+/** Une dépense que cette personne peut modifier : son département ; pour le comptable et la caisse, celles qu'ils ont saisies (lot 4.2). */
+function depenseALaPortee(user: UtilisateurAuthentifie, d: { departement: string; creeParId: string }): boolean {
+  const departement = departementDesDepenses(user.role);
+  return departement ? d.departement === departement : d.creeParId === user.userId;
+}
+
 /** Codes Prisma d'une panne passagère (connexion perdue, délai dépassé, conflit d'écriture à rejouer). */
 const CODES_PRISMA_PASSAGERS = new Set(["P1001", "P1002", "P1008", "P1017", "P2024", "P2034"]);
 
@@ -214,7 +229,8 @@ export class SyncService {
     private readonly notifications: NotificationsService,
     private readonly approvisionnement: ApprovisionnementService,
     private readonly fermetures: FermeturesService,
-    private readonly caisse: CaisseService
+    private readonly caisse: CaisseService,
+    private readonly validations: ValidationsService
   ) {
     // Chaque entité délègue à son service métier existant plutôt qu'à un
     // passthrough Prisma générique : ça réutilise gratuitement toute la
@@ -315,8 +331,8 @@ export class SyncService {
       },
       // Jamais le patron : il consulte les dépenses, il ne les saisit pas.
       Depense: {
-        rolesCreate: [Role.RECEPTIONNISTE, Role.CAFETARIA],
-        rolesUpdate: [Role.RECEPTIONNISTE, Role.CAFETARIA],
+        rolesCreate: [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.RESTAURANT, Role.MAGASINIER, Role.COMPTABLE, Role.CAISSIER],
+        rolesUpdate: [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.RESTAURANT, Role.MAGASINIER, Role.COMPTABLE, Role.CAISSIER],
         create: async (payload, currentUser) => this.depensesService.creer(await this.valider(CreerDepenseDto, payload), currentUser),
         update: async (id, payload, currentUser) => this.depensesService.modifier(id, await this.valider(ModifierDepenseDto, payload), currentUser),
       },
@@ -419,6 +435,50 @@ export class SyncService {
             return { id: versementId, syncVersion: v.syncVersion };
           }
           throw new BadRequestException("action doit être RECEVOIR ou ANNULER_RECEPTION.");
+        },
+      },
+      // Lot 4.2 : valider / refuser (comptable, patron), payer (caisse) une dépense.
+      ActionDepense: {
+        rolesCreate: [Role.COMPTABLE, Role.CAISSIER, Role.PATRON],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const depenseId = texteCourt(payload.depenseId);
+          if (!depenseId) throw new BadRequestException("depenseId est obligatoire.");
+          const action = payload.action;
+          const d =
+            action === "VALIDER"
+              ? await this.validations.validerDepense(depenseId, currentUser, { horsLigne: true })
+              : action === "REFUSER"
+                ? await this.validations.refuserDepense(depenseId, texteCourt(payload.motif, 300), currentUser)
+                : action === "PAYER"
+                  ? await this.validations.payerDepense(depenseId, currentUser, { horsLigne: true })
+                  : null;
+          if (!d) throw new BadRequestException("action doit être VALIDER, REFUSER ou PAYER.");
+          return { id: depenseId, syncVersion: d.syncVersion };
+        },
+      },
+      DeclarationPerte: {
+        rolesCreate: [Role.CAFETARIA, Role.RESTAURANT, Role.MAGASINIER],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const p = await this.validations.declarerPerte(await this.valider(DeclarerPerteDto, payload), currentUser);
+          return { id: p.id, syncVersion: p.syncVersion };
+        },
+      },
+      ActionPerte: {
+        rolesCreate: [Role.COMPTABLE, Role.PATRON],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const perteId = texteCourt(payload.perteId);
+          if (!perteId) throw new BadRequestException("perteId est obligatoire.");
+          const p =
+            payload.action === "VALIDER"
+              ? await this.validations.validerPerte(perteId, currentUser, { horsLigne: true })
+              : payload.action === "REFUSER"
+                ? await this.validations.refuserPerte(perteId, texteCourt(payload.motif, 300), currentUser)
+                : null;
+          if (!p) throw new BadRequestException("action doit être VALIDER ou REFUSER.");
+          return { id: perteId, syncVersion: p.syncVersion };
         },
       },
       ActionTransfert: {
@@ -585,7 +645,7 @@ export class SyncService {
       });
       // Une dépense d'un autre département reste invisible (même réponse qu'une ligne inconnue) : sinon un conflit provoqué
       // volontairement en renverrait le contenu complet.
-      if (!actuel || (operation.entiteType === "Depense" && actuel.departement !== departementDuRole(currentUser.role))) {
+      if (!actuel || (operation.entiteType === "Depense" && !depenseALaPortee(currentUser, actuel))) {
         return this.erreur(operation, `Aucune ligne ${operation.entiteType} trouvée avec l'identifiant ${operation.remoteId}.`);
       }
 

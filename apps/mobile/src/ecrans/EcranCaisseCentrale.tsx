@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import type { VersementCaisse } from "@hotel-chicago/types";
+import type { Depense, VersementCaisse } from "@hotel-chicago/types";
 import {
   ecartVersement,
   LIBELLE_SOURCE_VERSEMENT,
@@ -11,7 +11,9 @@ import {
   peutTenirCaisse,
   raisonRefusNouveauVersement,
   raisonRefusReceptionVersement,
+  sortiesDesDepenses,
 } from "@hotel-chicago/regles";
+import { joindrePhotoJustificatif } from "../photoJustificatif";
 import { couleurs, espacements, rayons } from "../tokens";
 import { EnteteMobile } from "../composants/EnteteMobile";
 import { EnteteRetour } from "../composants/EnteteRetour";
@@ -19,7 +21,7 @@ import { useSession } from "../contexteSession";
 import { messageErreur } from "../messagesErreur";
 
 type Code = "USD" | "CDF";
-type Onglet = "recevoir" | "livre" | "versements" | "entree";
+type Onglet = "recevoir" | "payer" | "livre" | "versements" | "entree";
 const montant = (n: number, d: Code) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${d === "USD" ? "$" : "FC"}`;
 const deux = (usd: number, cdf: number) => [cdf ? montant(cdf, "CDF") : "", usd ? montant(usd, "USD") : ""].filter(Boolean).join(" + ") || "0";
 const heure = (iso: string | number | null) =>
@@ -52,10 +54,16 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
   const [devise, setDevise] = useState<Code>("CDF");
   const [entree, setEntree] = useState({ source: "RECEPTION" as "RECEPTION" | "ESPACE" | "AUTRE", libelle: "", remisParNom: "", USD: "", CDF: "" });
 
+  // Lot 4.2 : dépenses validées (à payer) et payées par la caisse (sorties du livre).
+  const [aPayer, setAPayer] = useState<Depense[]>([]);
+  const [payees, setPayees] = useState<Depense[]>([]);
+
   async function charger() {
     setChargement(true);
     try {
       setVersements(await client.listerVersements());
+      setAPayer(await client.listerDepensesEnCours("VALIDEE").catch(() => []));
+      setPayees(await client.listerDepensesEnCours("PAYEE").catch(() => []));
     } catch (e) {
       setErreur(messageErreur(e));
     } finally {
@@ -93,8 +101,8 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
   const aEcart = ecart.USD !== 0 || ecart.CDF !== 0;
   const livre = useMemo(() => {
     const { du, au } = bornesMoisCourant();
-    return livreDeCaisse(mouvementsDesVersements(versements), devise, du, au);
-  }, [versements, devise]);
+    return livreDeCaisse([...mouvementsDesVersements(versements), ...sortiesDesDepenses(payees)], devise, du, au);
+  }, [versements, payees, devise]);
 
   async function recevoir() {
     if (!v) return;
@@ -133,6 +141,7 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
         {message && <Text style={styles.succes}>{message}</Text>}
         <View style={styles.puces}>
           {tient && puce(onglet === "recevoir", `À recevoir${aRecevoir.length ? ` (${aRecevoir.length})` : ""}`, () => setOnglet("recevoir"))}
+          {tient && puce(onglet === "payer", `À payer${aPayer.length ? ` (${aPayer.length})` : ""}`, () => setOnglet("payer"))}
           {puce(onglet === "livre", "Livre de caisse", () => setOnglet("livre"))}
           {puce(onglet === "versements", "Versements", () => setOnglet("versements"))}
           {tient && puce(onglet === "entree", "Nouvelle entrée", () => setOnglet("entree"))}
@@ -167,6 +176,31 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
                     {bouton(enEnvoi ? "Enregistrement…" : "Confirmer la réception", recevoir, false, enEnvoi)}
                   </View>
                 )}
+              </View>
+            ))}
+          </>
+        )}
+
+        {onglet === "payer" && (
+          <>
+            {aPayer.length === 0 && <Text style={styles.detail}>Aucune dépense à payer. Elle apparaît ici quand le comptable (ou le patron) l'a validée.</Text>}
+            {aPayer.map((d) => (
+              <View key={d.id} style={styles.carte}>
+                <Text style={styles.nom}>{d.motif}</Text>
+                <Text style={styles.gros}>{montant(Number(d.montant), d.devise as Code)}</Text>
+                <Text style={styles.detail}>Demandée par {d.creeParNom} · validée par {d.valideParNom ?? "—"}</Text>
+                {bouton(enEnvoi ? "Enregistrement…" : "Payer", () => void agir(() => client.payerDepense(d.id), `✓ ${montant(Number(d.montant), d.devise as Code)} payés. Joignez la photo du reçu ci-dessous.`), false, enEnvoi)}
+              </View>
+            ))}
+            {payees.filter((d) => !d.justificatif).length > 0 && <Text style={styles.titreJour}>Payées sans pièce justificative</Text>}
+            {payees.filter((d) => !d.justificatif).slice(-20).reverse().map((d) => (
+              <View key={d.id} style={styles.carte}>
+                <Text style={styles.nom}>{d.motif} · {montant(Number(d.montant), d.devise as Code)}</Text>
+                <Text style={styles.petit}>Payée {heure(d.payeeLe ?? null)} — photo de la facture ou du reçu (connexion nécessaire)</Text>
+                <View style={styles.puces}>
+                  {bouton("Prendre la photo", () => void agir(async () => { if (!(await joindrePhotoJustificatif(client, d.id, true))) throw new Error("Aucune photo choisie."); }, "✓ Pièce justificative jointe."), true, enEnvoi)}
+                  {bouton("Galerie", () => void agir(async () => { if (!(await joindrePhotoJustificatif(client, d.id, false))) throw new Error("Aucune photo choisie."); }, "✓ Pièce justificative jointe."), true, enEnvoi)}
+                </View>
               </View>
             ))}
           </>

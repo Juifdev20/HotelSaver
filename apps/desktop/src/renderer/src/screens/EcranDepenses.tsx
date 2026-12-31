@@ -2,7 +2,8 @@ import * as React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ClientApi } from "@hotel-chicago/api-client";
 import { DepartementRapport, Depense, Devise, ProfilConnecte, Role } from "@hotel-chicago/types";
-import { Button, formatMontant } from "@hotel-chicago/ui";
+import { Button, StatusBadge, formatMontant } from "@hotel-chicago/ui";
+import { depenseComptee, LIBELLE_STATUT_DEPENSE, raisonRefusModificationDepense, ROLES_SAISIE_DEPENSE, type StatutDepense } from "@hotel-chicago/regles";
 import { FileDown, Plus, Wallet } from "lucide-react";
 import { lireMontant, lireQuantite } from "@hotel-chicago/miroir-local";
 import { PanneauFormulaire } from "../components/PanneauFormulaire";
@@ -31,7 +32,8 @@ function jjmmaaaa(jour: string): string {
 
 function texteTotaux(depenses: Depense[]): string {
   const t = { usd: 0, cdf: 0 };
-  for (const d of depenses) if (!d.annulee) t[d.devise === Devise.USD ? "usd" : "cdf"] += Number(d.montant);
+  // Lot 4.2 : seules les dépenses payées comptent (une demande en attente ou refusée n'est pas de l'argent sorti).
+  for (const d of depenses) if (depenseComptee(d)) t[d.devise === Devise.USD ? "usd" : "cdf"] += Number(d.montant);
   const morceaux: string[] = [];
   if (t.usd) morceaux.push(formatMontant(t.usd, Devise.USD));
   if (t.cdf) morceaux.push(formatMontant(t.cdf, Devise.CDF));
@@ -46,9 +48,16 @@ function texteTotaux(depenses: Depense[]): string {
  * suppression : une erreur se corrige ou s'annule (ligne barrée).
  */
 export function EcranDepenses({ client, utilisateur }: EcranDepensesProps) {
+  // Lot 4.2 : le restaurant et le magasin saisissent pour la cafétaria ; le comptable et la caisse choisissent le département.
   const departementPersonnel: DepartementRapport | null =
-    utilisateur.role === Role.RECEPTIONNISTE ? "RECEPTION" : utilisateur.role === Role.CAFETARIA ? "CAFETERIA" : null;
-  const peutSaisir = departementPersonnel !== null;
+    utilisateur.role === Role.RECEPTIONNISTE
+      ? "RECEPTION"
+      : utilisateur.role === Role.CAFETARIA || utilisateur.role === Role.RESTAURANT || utilisateur.role === Role.MAGASINIER
+        ? "CAFETERIA"
+        : null;
+  const peutSaisir = (ROLES_SAISIE_DEPENSE as readonly string[]).includes(utilisateur.role);
+  const circuit = utilisateur.organisation?.caisseCentraleActive === true;
+  const [departementForm, setDepartementForm] = useState<DepartementRapport>("CAFETERIA");
 
   const [du, setDu] = useState(debutDuMois);
   const [au, setAu] = useState(() => iso(new Date()));
@@ -119,7 +128,7 @@ export function EcranDepenses({ client, utilisateur }: EcranDepensesProps) {
       if (edition) {
         await client.modifierDepense(edition.id, { date, motif: motifTrim, montant: montantArrondi, devise });
       } else {
-        await client.creerDepense({ date, motif: motifTrim, montant: montantArrondi, devise });
+        await client.creerDepense({ date, motif: motifTrim, montant: montantArrondi, devise, ...(departementPersonnel ? {} : { departement: departementForm }) });
       }
       setFormulaireOuvert(false);
       charger();
@@ -162,7 +171,7 @@ export function EcranDepenses({ client, utilisateur }: EcranDepensesProps) {
     }
   }
 
-  const actives = (depenses ?? []).filter((d) => !d.annulee);
+  const actives = (depenses ?? []).filter((d) => depenseComptee(d));
   const { lignes: depensesTriees, entete } = useTri(depenses ?? [], {
     date: (d) => d.date,
     departement: (d) => LIBELLE_DEPARTEMENT[d.departement],
@@ -181,6 +190,7 @@ export function EcranDepenses({ client, utilisateur }: EcranDepensesProps) {
             {departementPersonnel
               ? `Dépenses de la ${LIBELLE_DEPARTEMENT[departementPersonnel].toLowerCase()} : date, motif et montant.`
               : "Dépenses saisies par la réception et la cafétaria."}
+            {circuit && " Chaque dépense est validée par le comptable (le patron au-dessus du seuil), puis payée par la caisse."}
           </p>
         </div>
         <div style={{ display: "flex", gap: "var(--hc-space-2)" }}>
@@ -251,6 +261,18 @@ export function EcranDepenses({ client, utilisateur }: EcranDepensesProps) {
             </>
           }
         >
+          {!departementPersonnel && !edition && (
+            <div className="champ">
+              <span className="hc-text-label">Département</span>
+              <div className="puces" role="group" aria-label="Département de la dépense">
+                {(["CAFETERIA", "RECEPTION"] as const).map((d) => (
+                  <button key={d} type="button" className="puce" aria-pressed={departementForm === d} onClick={() => setDepartementForm(d)}>
+                    {LIBELLE_DEPARTEMENT[d]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="champ">
             <label className="hc-text-label" htmlFor="champ-date-depense">Date</label>
             <input id="champ-date-depense" type="date" value={date} max={iso(new Date())} onChange={(e) => setDate(e.target.value)} />
@@ -332,9 +354,18 @@ export function EcranDepenses({ client, utilisateur }: EcranDepensesProps) {
                     <td>
                       {d.creeParNom}
                       {d.annulee && <span className="puce" style={{ marginLeft: 8 }}>Annulée</span>}
+                      {!d.annulee && d.statut && (d.statut !== "PAYEE" || d.payeeParNom) && (
+                        <span style={{ marginLeft: 8 }}>
+                          <StatusBadge
+                            tone={d.statut === "PAYEE" ? "success" : d.statut === "REFUSEE" ? "danger" : "warning"}
+                            label={LIBELLE_STATUT_DEPENSE[d.statut as StatutDepense]}
+                          />
+                        </span>
+                      )}
+                      {d.statut === "REFUSEE" && d.motifRefus && <div className="hc-text-caption texte-erreur">Refusée par {d.valideParNom} : {d.motifRefus}</div>}
                     </td>
                     <td style={{ textAlign: "right" }}>
-                      {peutSaisir && !d.annulee && (
+                      {peutSaisir && !d.annulee && (departementPersonnel || d.creeParId === utilisateur.userId) && raisonRefusModificationDepense(d.statut, true, !!d.payeeLe) === null && (
                         <button type="button" className="puce" onClick={() => ouvrirCorrection(d)}>
                           Corriger
                         </button>

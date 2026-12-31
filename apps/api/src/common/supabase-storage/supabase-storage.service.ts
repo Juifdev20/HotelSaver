@@ -1,6 +1,6 @@
 import { Injectable, InternalServerErrorException } from "@nestjs/common";
 import { randomUUID } from "crypto";
-import { BUCKET_CONTRATS, BUCKET_GUIDES, BUCKET_MEDIA, BUCKET_RAPPORTS, NOM_FICHIER_VALIDE, prefixeUrlHotel } from "./urls-hotel";
+import { BUCKET_CONTRATS, BUCKET_GUIDES, BUCKET_JUSTIFICATIFS, BUCKET_MEDIA, BUCKET_RAPPORTS, NOM_FICHIER_VALIDE, prefixeUrlHotel } from "./urls-hotel";
 
 /**
  * Stockage via l'API Storage de Supabase (clé service_role), comme
@@ -18,6 +18,7 @@ export class SupabaseStorageService {
   private bucketRapportsPret = false;
   private bucketGuidesPret = false;
   private bucketContratsPret = false;
+  private bucketJustificatifsPret = false;
 
   private config() {
     const cle = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -247,6 +248,46 @@ export class SupabaseStorageService {
     return `${url}/storage/v1${corps.signedURL}&download=${encodeURIComponent(nom)}`;
   }
 
+  /** Lot 4.2 : dépose la photo (WebP, déjà réduite) d'une pièce justificative dans le bucket PRIVÉ ; écrase la précédente de la même dépense. */
+  async envoyerJustificatif(chemin: string, contenu: Buffer): Promise<void> {
+    const { cle, url } = this.config();
+    if (!this.bucketJustificatifsPret) {
+      const r = await fetch(`${url}/storage/v1/bucket`, {
+        method: "POST",
+        headers: { apikey: cle, Authorization: `Bearer ${cle}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ id: BUCKET_JUSTIFICATIFS, name: BUCKET_JUSTIFICATIFS, public: false, file_size_limit: 2 * 1024 * 1024, allowed_mime_types: ["image/webp"] }),
+      });
+      if (!r.ok && r.status !== 409) {
+        const corps = await r.text().catch(() => "");
+        if (!/already exists|Duplicate/i.test(corps)) throw new InternalServerErrorException(`Création du bucket justificatifs refusée (${r.status}).`);
+      }
+      this.bucketJustificatifsPret = true;
+    }
+    const reponse = await fetch(`${url}/storage/v1/object/${BUCKET_JUSTIFICATIFS}/${chemin}`, {
+      method: "POST",
+      headers: { apikey: cle, Authorization: `Bearer ${cle}`, "Content-Type": "image/webp", "x-upsert": "true" },
+      body: contenu,
+    });
+    if (!reponse.ok) {
+      const corps = await reponse.text().catch(() => "");
+      throw new InternalServerErrorException(`Envoi de la pièce justificative refusé (${reponse.status}) : ${corps.slice(0, 200)}`);
+    }
+  }
+
+  /** URL signée courte pour regarder une pièce justificative. */
+  async urlSigneeJustificatif(chemin: string, secondes = 300): Promise<string> {
+    const { cle, url } = this.config();
+    const reponse = await fetch(`${url}/storage/v1/object/sign/${BUCKET_JUSTIFICATIFS}/${chemin}`, {
+      method: "POST",
+      headers: { apikey: cle, Authorization: `Bearer ${cle}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ expiresIn: secondes }),
+    });
+    if (!reponse.ok) throw new InternalServerErrorException(`Signature du lien refusée (${reponse.status}).`);
+    const corps = (await reponse.json()) as { signedURL?: string };
+    if (!corps.signedURL) throw new InternalServerErrorException("Réponse de signature sans URL.");
+    return `${url}/storage/v1${corps.signedURL}`;
+  }
+
   /** Enregistre un WebP et renvoie son URL publique. */
   async envoyerImage(hotelId: string, contenu: Buffer): Promise<string> {
     await this.assurerBucket();
@@ -292,7 +333,7 @@ export class SupabaseStorageService {
   async supprimerDossierHotel(hotelId: string): Promise<number> {
     const { cle, url } = this.config();
     let total = 0;
-    for (const bucket of [BUCKET_MEDIA, BUCKET_RAPPORTS]) {
+    for (const bucket of [BUCKET_MEDIA, BUCKET_RAPPORTS, BUCKET_JUSTIFICATIFS]) {
       const chemins = await this.listerFichiers(bucket, hotelId);
       for (let i = 0; i < chemins.length; i += 500) {
         const lot = chemins.slice(i, i + 500);

@@ -31,7 +31,9 @@ export type IdPage =
   | "magasin"
   | "fermeture"
   | "suivi-comptoirs"
-  | "caisse-centrale";
+  | "caisse-centrale"
+  | "validations"
+  | "pertes";
 
 export interface EntreeNavigation {
   id: IdPage;
@@ -87,6 +89,8 @@ export const SECTIONS: SectionNavigation[] = [
       // Suivi en direct (lot 3.2) : ce que chaque comptoir a vendu avant de fermer, et les derniers jours.
       { id: "suivi-comptoirs", libelle: "Suivi des comptoirs", libelleCourt: "Suivi", roles: [Role.PATRON, Role.COMPTABLE], disponible: true },
       { id: "fermeture", libelle: "Fermer la journée", libelleCourt: "Fermeture", roles: [...CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER], disponible: true },
+      // Pertes et casse (lot 4.2) : déclarées par le comptoir, le restaurant, le magasin ; le stock baisse à la validation.
+      { id: "pertes", libelle: "Pertes et casse", libelleCourt: "Pertes", roles: [Role.CAFETARIA, Role.RESTAURANT, Role.MAGASINIER], disponible: true },
     ],
   },
   {
@@ -113,7 +117,9 @@ export const SECTIONS: SectionNavigation[] = [
       { id: "rapports", libelle: "Rapports", libelleCourt: "Rapports", roles: TOUS, disponible: true },
       // Dépenses (07/10/2026) : saisies par la réception et la cafétaria,
       // consultées par le patron (filtrage par rôle dans l'écran + l'API).
-      { id: "depenses", libelle: "Dépenses", libelleCourt: "Dépenses", roles: TOUS, disponible: true },
+      { id: "depenses", libelle: "Dépenses", libelleCourt: "Dépenses", roles: [...TOUS, Role.RESTAURANT, Role.MAGASINIER, Role.COMPTABLE, Role.CAISSIER], disponible: true },
+      // À valider (lot 4.2) : dépenses demandées et pertes déclarées ; le comptable, le patron au-dessus du seuil.
+      { id: "validations", libelle: "À valider", libelleCourt: "À valider", roles: [Role.PATRON, Role.COMPTABLE], disponible: true },
       { id: "taux-de-change", libelle: "Taux de change", libelleCourt: "Taux", roles: [Role.PATRON], disponible: true },
     ],
   },

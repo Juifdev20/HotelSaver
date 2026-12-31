@@ -27,3 +27,4 @@ export * from "./fermeture-journee";
 export * from "./suivi-comptoirs";
 export * from "./fiche-fermeture";
 export * from "./caisse-centrale";
+export * from "./validations";

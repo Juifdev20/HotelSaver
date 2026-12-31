@@ -1,7 +1,7 @@
 import { BadRequestException } from "@nestjs/common";
 import sharp from "sharp";
 
-export type UsageImage = "chambre" | "couverture" | "galerie" | "produit";
+export type UsageImage = "chambre" | "couverture" | "galerie" | "produit" | "justificatif";
 
 /** Dimensions maximales (la plus grande image tient dans ce cadre, jamais
  * agrandie). Volontairement modestes : c'est ce qui garde la base et le
@@ -13,6 +13,8 @@ const CADRES: Record<UsageImage, { largeur: number; hauteur: number }> = {
   // Photo de plat : vignette sur la page « Cuisine » du site — pas besoin de
   // plus grand qu'une chambre.
   produit: { largeur: 1024, hauteur: 768 },
+  // Lot 4.2 : photo d'une facture ou d'un reçu — assez grande pour lire les chiffres, ~100–200 Ko.
+  justificatif: { largeur: 1600, hauteur: 1600 },
 };
 
 export const TAILLE_MAX_ENVOI_OCTETS = 10 * 1024 * 1024;

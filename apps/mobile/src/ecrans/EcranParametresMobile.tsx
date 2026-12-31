@@ -14,6 +14,7 @@ import { EnteteRetour } from "../composants/EnteteRetour";
 import { ConteneurFormulaire } from "../composants/ConteneurFormulaire";
 import { messageErreur } from "../messagesErreur";
 import { BlocSecuriteMobile } from "../composants/BlocSecuriteMobile";
+import { BlocOrganisationMobile } from "../composants/BlocOrganisationMobile";
 import { useSession } from "../contexteSession";
 import { URL_SUPPRESSION_COMPTE, ouvrirLienSur } from "../liens";
 import { CarteApparence } from "../composants/CarteApparence";
@@ -265,6 +266,9 @@ export function EcranParametresMobile({ client, onRetour, utilisateur, onChanger
               </View>
             </View>
           )}
+
+          {/* Organisation de l'hôtel (lot 4.2) : modules des grands hôtels et seuil d'approbation du patron. */}
+          {utilisateur?.role === Role.PATRON && <BlocOrganisationMobile client={client} utilisateur={utilisateur} onProfilModifie={onProfilModifie} />}
 
           <Text style={styles.titreGroupe}>AIDE</Text>
           <View style={styles.groupe}>

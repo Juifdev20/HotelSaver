@@ -14,6 +14,8 @@ export const CLES_REFERENCE = [
   "transfertId",
   "demandeId",
   "versementId",
+  "depenseId",
+  "perteId",
 ] as const;
 
 export function uuid(): string {

@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import type { ClientApi } from "@hotel-chicago/api-client";
-import type { Devise, ProfilConnecte, VersementCaisse } from "@hotel-chicago/types";
+import type { Depense, Devise, ProfilConnecte, VersementCaisse } from "@hotel-chicago/types";
 import {
   ecartVersement,
   LIBELLE_SOURCE_VERSEMENT,
@@ -11,6 +11,7 @@ import {
   peutTenirCaisse,
   raisonRefusNouveauVersement,
   raisonRefusReceptionVersement,
+  sortiesDesDepenses,
   type SourceVersement,
 } from "@hotel-chicago/regles";
 import { Button, StatusBadge, formatMontant as formatMontantUi } from "@hotel-chicago/ui";
@@ -18,7 +19,7 @@ import { Landmark, RefreshCw } from "lucide-react";
 import { enregistrerClasseur, imprimerTableau } from "../fiche-imprimable";
 
 type Code = "USD" | "CDF";
-type Onglet = "recevoir" | "livre" | "versements" | "entree";
+type Onglet = "recevoir" | "payer" | "livre" | "versements" | "entree";
 const formatMontant = (n: number, d: Code) => formatMontantUi(n, d as Devise);
 const deux = (usd: number, cdf: number) => [cdf ? formatMontant(cdf, "CDF") : "", usd ? formatMontant(usd, "USD") : ""].filter(Boolean).join(" + ") || "0";
 const heure = (iso: string | number | null) =>
@@ -59,8 +60,41 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
   // Nouvelle entrée
   const [entree, setEntree] = useState({ source: "RECEPTION" as Exclude<SourceVersement, "COMPTOIR">, libelle: "", remisParNom: "", USD: "", CDF: "" });
 
+  // Lot 4.2 : dépenses validées (à payer) et payées par la caisse (sorties du livre).
+  const [aPayer, setAPayer] = useState<Depense[]>([]);
+  const [payees, setPayees] = useState<Depense[]>([]);
+  const [envoiPhoto, setEnvoiPhoto] = useState<string | null>(null);
+
   function charger() {
     client.listerVersements().then(setVersements).catch((e: Error) => setErreur(e.message));
+    client.listerDepensesEnCours("VALIDEE").then(setAPayer).catch(() => undefined);
+    client.listerDepensesEnCours("PAYEE").then(setPayees).catch(() => undefined);
+  }
+
+  async function joindrePhoto(d: Depense, fichier: File | undefined) {
+    if (!fichier) return;
+    setEnvoiPhoto(d.id);
+    setErreur(null);
+    try {
+      const corps = new FormData();
+      corps.append("fichier", fichier);
+      await client.joindreJustificatif(d.id, corps);
+      setMessage(`✓ Pièce justificative jointe à « ${d.motif} ».`);
+      charger();
+    } catch (e) {
+      setErreur(e instanceof Error ? `${e.message} (la photo demande une connexion)` : "Erreur inconnue.");
+    } finally {
+      setEnvoiPhoto(null);
+    }
+  }
+
+  async function voirPhoto(d: Depense) {
+    try {
+      const { url } = await client.lienJustificatif(d.id);
+      window.open(url, "_blank", "noopener");
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Erreur inconnue.");
+    }
   }
   useEffect(() => {
     charger();
@@ -120,12 +154,13 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
   // ─── Livre
   const livre = useMemo(() => {
     const { du, au } = bornesMois(mois);
-    return livreDeCaisse(mouvementsDesVersements(versements), devise, du, au);
-  }, [versements, devise, mois]);
+    return livreDeCaisse([...mouvementsDesVersements(versements), ...sortiesDesDepenses(payees)], devise, du, au);
+  }, [versements, payees, devise, mois]);
   const moisDisponibles = useMemo(() => {
-    const m = new Set([moisCourant(), ...versements.filter((v) => v.recuLe).map((v) => new Date(new Date(v.recuLe!).getTime() + 2 * 3_600_000).toISOString().slice(0, 7))]);
+    const dates = [...versements.map((v) => v.recuLe), ...payees.map((d) => d.payeeLe)].filter((x): x is string => !!x);
+    const m = new Set([moisCourant(), ...dates.map((t) => new Date(new Date(t).getTime() + 2 * 3_600_000).toISOString().slice(0, 7))]);
     return [...m].sort().reverse();
-  }, [versements]);
+  }, [versements, payees]);
   const libelleMois = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
   const lignesLivre = livre.lignes.map((l) => [
     l.genre === "MOUVEMENT" ? heure(l.date) : jour(l.jour),
@@ -157,6 +192,11 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
         {tient && (
           <button type="button" className="puce" aria-pressed={onglet === "recevoir"} onClick={() => setOnglet("recevoir")}>
             À recevoir{aRecevoir.length ? ` (${aRecevoir.length})` : ""}
+          </button>
+        )}
+        {tient && (
+          <button type="button" className="puce" aria-pressed={onglet === "payer"} onClick={() => setOnglet("payer")}>
+            À payer{aPayer.length ? ` (${aPayer.length})` : ""}
           </button>
         )}
         <button type="button" className="puce" aria-pressed={onglet === "livre"} onClick={() => setOnglet("livre")}>Livre de caisse</button>
@@ -237,6 +277,81 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
         </>
       )}
 
+      {onglet === "payer" && (
+        <>
+          {aPayer.length === 0 ? (
+            <div className="etat-vide">
+              <Landmark size={32} strokeWidth={1.5} aria-hidden="true" />
+              <p className="hc-text-subheading">Aucune dépense à payer.</p>
+              <p className="hc-text-body texte-discret">Une dépense apparaît ici quand le comptable (ou le patron) l'a validée.</p>
+            </div>
+          ) : (
+            <div className="carte-tableau">
+              <table className="tableau tableau--une-ligne tableau--dense">
+                <thead>
+                  <tr>
+                    <th>Demandée par</th>
+                    <th>Motif</th>
+                    <th>Validée par</th>
+                    <th style={{ textAlign: "right" }}>Montant</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {aPayer.map((d) => (
+                    <tr key={d.id}>
+                      <td>{d.creeParNom}</td>
+                      <td>{d.motif}</td>
+                      <td>{d.valideParNom ?? "—"}</td>
+                      <td style={{ textAlign: "right" }}><strong>{formatMontant(Number(d.montant), d.devise as Code)}</strong></td>
+                      <td style={{ textAlign: "right" }}>
+                        <Button type="button" size="sm" disabled={enEnvoi}
+                          onClick={() => agir(() => client.payerDepense(d.id), `✓ ${formatMontant(Number(d.montant), d.devise as Code)} payés pour « ${d.motif} ». Joignez la photo du reçu ci-dessous.`)}>
+                          Payer
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {payees.filter((d) => !d.justificatif).length > 0 && (
+            <>
+              <h2 className="hc-text-heading" style={{ marginTop: "var(--hc-space-4)" }}>Payées sans pièce justificative</h2>
+              <p className="hc-text-body texte-discret">Prenez en photo la facture ou le reçu et joignez-la (connexion nécessaire).</p>
+              <div className="carte-tableau">
+                <table className="tableau tableau--une-ligne tableau--dense">
+                  <tbody>
+                    {payees.filter((d) => !d.justificatif).slice(-30).reverse().map((d) => (
+                      <tr key={d.id}>
+                        <td>{heure(d.payeeLe ?? null)}</td>
+                        <td>{d.motif}</td>
+                        <td style={{ textAlign: "right" }}>{formatMontant(Number(d.montant), d.devise as Code)}</td>
+                        <td style={{ textAlign: "right" }}>
+                          <label className="hc-text-label" style={{ cursor: "pointer" }}>
+                            {envoiPhoto === d.id ? "Envoi…" : "Joindre la photo"}
+                            <input type="file" accept="image/*" hidden onChange={(e) => void joindrePhoto(d, e.target.files?.[0])} />
+                          </label>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+          {payees.some((d) => d.justificatif) && (
+            <p className="hc-text-caption texte-discret">
+              Dernières pièces jointes :{" "}
+              {payees.filter((d) => d.justificatif).slice(-5).reverse().map((d) => (
+                <Button key={d.id} type="button" size="sm" variant="secondary" onClick={() => void voirPhoto(d)} style={{ marginRight: 8 }}>{d.motif}</Button>
+              ))}
+            </p>
+          )}
+        </>
+      )}
+
       {onglet === "livre" && (
         <>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--hc-space-3)", alignItems: "flex-end" }}>
@@ -286,7 +401,7 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
               </table>
             </div>
           )}
-          <p className="hc-text-caption texte-discret">Les sorties (dépenses payées par la caisse) s'ajouteront ici à l'étape suivante.</p>
+          <p className="hc-text-caption texte-discret">Entrées : l'argent reçu par la caisse. Sorties : les dépenses validées et payées par la caisse.</p>
         </>
       )}
 

@@ -360,4 +360,44 @@ export const messages = {
       lien: { ecran: "caisse-centrale", id: p.versementId },
     };
   },
+  depenseAValider(p: { par: string; motif: string; montant: string; patron: boolean; depenseId: string }): MessageNotification {
+    return {
+      type: "DEPENSE_A_VALIDER",
+      titre: `Dépense à valider : ${p.montant}`,
+      corps: `${p.par} demande « ${p.motif} ».${p.patron ? " Ce montant dépasse le seuil : votre accord est nécessaire." : ""}`,
+      lien: { ecran: "validations", id: p.depenseId },
+    };
+  },
+  depenseAPayer(p: { motif: string; montant: string; validePar: string; depenseId: string }): MessageNotification {
+    return {
+      type: "DEPENSE_A_PAYER",
+      titre: `Dépense à payer : ${p.montant}`,
+      corps: `${p.validePar} a validé « ${p.motif} ». Payez puis joignez la pièce justificative.`,
+      lien: { ecran: "caisse-centrale", id: p.depenseId },
+    };
+  },
+  depenseRefusee(p: { motif: string; montant: string; par: string; raison: string; depenseId: string }): MessageNotification {
+    return {
+      type: "DEPENSE_REFUSEE",
+      titre: `Dépense refusée : ${p.montant}`,
+      corps: `${p.par} a refusé « ${p.motif} ». Raison : ${p.raison}.`,
+      lien: { ecran: "depenses", id: p.depenseId },
+    };
+  },
+  perteAValider(p: { par: string; produit: string; quantite: string; valeur: string; patron: boolean; perteId: string }): MessageNotification {
+    return {
+      type: "PERTE_A_VALIDER",
+      titre: `Perte à valider : ${p.quantite} × ${p.produit}`,
+      corps: `${p.par} déclare une perte de ${p.valeur}.${p.patron ? " Ce montant dépasse le seuil : votre accord est nécessaire." : ""} Le stock ne bouge qu'après validation.`,
+      lien: { ecran: "validations", id: p.perteId },
+    };
+  },
+  perteRefusee(p: { produit: string; quantite: string; par: string; raison: string; perteId: string }): MessageNotification {
+    return {
+      type: "PERTE_REFUSEE",
+      titre: `Perte refusée : ${p.quantite} × ${p.produit}`,
+      corps: `${p.par} a refusé la perte déclarée. Raison : ${p.raison}. Le stock n'a pas bougé.`,
+      lien: { ecran: "pertes", id: p.perteId },
+    };
+  },
 };

@@ -149,6 +149,9 @@ model Hotel {
   caisseCentraleActive       Boolean       @default(false)
   tablesServeursActive       Boolean       @default(false)
   locationEspacesActive      Boolean       @default(false)
+  // Lot 4.2 (01/01/2027) : au-dessus de ce montant, seul le patron valide une dépense ou une perte. null = pas de seuil (le comptable valide tout).
+  seuilApprobationUSD        Decimal?
+  seuilApprobationCDF        Decimal?
   emailContact               String?
   telephoneContact           String?
   adresse                    String?
@@ -189,6 +192,7 @@ model Hotel {
   livraisonsStock      LivraisonStock[]
   fermeturesJournee    FermetureJournee[]
   versementsCaisse     VersementCaisse[]
+  declarationsPerte    DeclarationPerte[]
   historiquePrix       HistoriquePrix[]
   chambres             Chambre[]
   clients              Client[]
@@ -1211,11 +1215,61 @@ model Depense {
   creeParNom  String
   annulee     Boolean            @default(false)
   annuleeLe   DateTime?
+  /// Lot 4.2 : DEMANDEE → VALIDEE → PAYEE (ou REFUSEE) quand l'hôtel a une caisse centrale ; sinon PAYEE dès la saisie (comme avant).
+  statut      String             @default("PAYEE")
+  /// Comptoir, restaurant ou magasin de l'auteur (null = réception, comptable, caisse, ou dépense d'avant le lot 4).
+  pointDeVenteId String?
+  valideParId  String?
+  valideParNom String?
+  valideLe     DateTime?
+  motifRefus   String?
+  /// Paiement par la caisse centrale (null = petit hôtel : payée dès la saisie, sans caisse).
+  payeeParId   String?
+  payeeParNom  String?
+  payeeLe      DateTime?
+  /// Photo de la pièce justificative (bucket privé « justificatifs ») : chemin, jamais une URL publique.
+  justificatif String?
+  /// Trace de chaque geste : [{ action, par, le, motif? }].
+  historique   Json               @default("[]")
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
   syncVersion Int                @default(1)
 
   @@index([hotelId, departement, date])
+  @@index([hotelId, statut])
+}
+
+/// Perte ou casse déclarée par un service (lot 4.2, 01/01/2027) : le stock ne bouge qu'à la validation (comptable, ou patron au-dessus du seuil).
+model DeclarationPerte {
+  id             String    @id @default(uuid())
+  hotel          Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId        String
+  produitId      String
+  produitNom     String
+  /// Emplacement du stock perdu (null = comptoir principal).
+  pointDeVenteId String?
+  quantite       Decimal
+  /// MOISIE, CASSE ou AUTRE.
+  categorie      String
+  motif          String
+  /// Valeur au prix d'achat (sinon au prix de vente) au moment de la déclaration, dans la devise du produit.
+  valeur         Decimal
+  devise         String
+  statut         String    @default("DECLAREE")
+  declareParId   String
+  declareParNom  String
+  valideParId    String?
+  valideParNom   String?
+  valideLe       DateTime?
+  motifRefus     String?
+  /// Mouvement PERTE créé à la validation.
+  mouvementId    String?
+  historique     Json      @default("[]")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  syncVersion    Int       @default(1)
+
+  @@index([hotelId, statut])
 }
 
 /// Menu du jour : liste de produits mis en avant pour une journée donnée,

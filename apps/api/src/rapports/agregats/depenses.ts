@@ -33,7 +33,8 @@ export async function agregatDepenses(
   bornes: BornesMois
 ): Promise<AgregatDepenses> {
   const lignes = await prisma.depense.findMany({
-    where: { hotelId, departement, annulee: false, date: bornesJours(bornes) },
+    // Lot 4.2 : seules les dépenses payées comptent (une demande en attente ou refusée n'est pas de l'argent sorti).
+    where: { hotelId, departement, annulee: false, statut: "PAYEE", date: bornesJours(bornes) },
     orderBy: [{ date: "asc" }, { createdAt: "asc" }],
   });
   const total = { usd: 0, cdf: 0 };

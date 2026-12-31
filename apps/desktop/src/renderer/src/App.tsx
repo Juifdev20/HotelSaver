@@ -38,6 +38,8 @@ import { EcranTableauMagasin } from "./screens/EcranTableauMagasin";
 import { EcranFermetureJournee } from "./screens/EcranFermetureJournee";
 import { EcranSuiviComptoirs } from "./screens/EcranSuiviComptoirs";
 import { EcranCaisseCentrale } from "./screens/EcranCaisseCentrale";
+import { EcranValidations } from "./screens/EcranValidations";
+import { EcranPertes } from "./screens/EcranPertes";
 import { EcranMenu } from "./screens/EcranMenu";
 import { EcranStock } from "./screens/EcranStock";
 import { EcranRapports } from "./screens/EcranRapports";
@@ -796,6 +798,10 @@ export function App() {
       );
     } else if (page === "fournisseurs") {
       contenu = <EcranFournisseurs client={client} />;
+    } else if (page === "validations") {
+      contenu = <EcranValidations client={client} utilisateur={utilisateur} />;
+    } else if (page === "pertes") {
+      contenu = <EcranPertes client={client} utilisateur={utilisateur} />;
     } else if (page === "caisse-centrale") {
       contenu = <EcranCaisseCentrale client={client} utilisateur={utilisateur} />;
     } else if (page === "suivi-comptoirs") {

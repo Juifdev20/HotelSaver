@@ -4471,3 +4471,41 @@ comptoirs, autres pertes et ajustements ne sont pas des colonnes du papier : ils
 **Limites assumées.** Le livre n'a pour l'instant que des entrées : les sorties arrivent avec les dépenses (4.2). Annuler une réception
 change aussi le livre des jours passés. La recette de la réception n'est pas versée automatiquement (entrée directe à la main). Pas encore
 de numéros de bons BE/BS (4.3).
+
+## 01/01/2027 — Grands hôtels, lot 4, étape 2 : dépenses et pertes validées
+
+**Contexte.** Dans le grand hôtel visité, les dépenses et la casse passent sur papier : le service demande, le comptable signe, la caisse paie.
+Le cahier exige un seuil au-dessus duquel seul le patron décide, et que le stock ne bouge qu'une fois la perte validée.
+
+**Décisions.**
+- **Dépense** (`Depense.statut`) : avec une caisse centrale, `DEMANDEE` → `VALIDEE` → `PAYEE` (ou `REFUSEE`, motif obligatoire). Sans caisse
+  centrale, `PAYEE` dès la saisie : un petit hôtel ne voit aucun changement. Les lignes existantes sont `PAYEE` (valeur par défaut).
+- **Qui valide** : `raisonRefusValidation` (packages/regles/validations.ts). C'est la tâche `VALIDER_DEPENSE` (le comptable, sinon le patron).
+  Au-dessus du seuil de l'hôtel (`Hotel.seuilApprobationUSD/CDF`, vide = pas de seuil), le patron seul. **Personne ne valide sa propre
+  demande.** Refuser suit la même règle, sauf le seuil.
+- **Payer** : la personne qui tient la caisse (4.1). Une dépense payée devient une **sortie du livre de caisse** (`sortiesDesDepenses`, à la
+  date du paiement). Elle ne se modifie plus et ne s'annule plus. Une dépense validée peut seulement être annulée.
+- **Saisie** : aussi par le restaurant et le magasin (département cafétaria), le comptable et la caisse (ils choisissent le département).
+  Le patron consulte seulement, comme avant. Qui voit quoi : `departementDesDepenses` ; le comptable, la caisse et le patron voient tout l'hôtel.
+- **Rapports, PDF et totaux** : seules les dépenses `PAYEE` non annulées comptent (`depenseComptee`).
+- **Pièce justificative** : une photo (WebP réduite à 1600 px) dans un bucket **privé** `justificatifs`, ouverte par un lien de 5 minutes.
+  Elle demande une connexion (trop lourde pour la file hors ligne). Elle est supprimée avec l'hôtel (`supprimerDossierHotel`).
+- **Perte** (`DeclarationPerte`, nouvelle table) : déclarée par un comptoir, le restaurant ou le magasin. Valeur = quantité × prix d'achat
+  (sinon prix de vente). Le comptable, ou le patron au-dessus du seuil, valide : c'est **seulement là** qu'un mouvement `PERTE` (avec son
+  genre : moisie, casse) baisse le stock de l'endroit, dans la même transaction.
+- **Hors ligne** : ordres `ActionDepense` (VALIDER, REFUSER, PAYER), `ActionPerte` (VALIDER, REFUSER), création `DeclarationPerte`.
+  Mêmes règles et mêmes messages dans `Ecritures`. Le profil local porte `organisation` (caisse centrale, seuils) et `rolesPresents`.
+- **Notifications** : `DEPENSE_A_VALIDER` et `PERTE_A_VALIDER` (au comptable, ou au patron au-dessus du seuil), `DEPENSE_A_PAYER` (caisse),
+  `DEPENSE_REFUSEE` et `PERTE_REFUSEE` (au rôle de l'auteur).
+- **Écrans** (bureau et mobile) : « À valider » (comptable, patron), « Pertes et casse » (comptoir, restaurant, magasin), onglet « À payer »
+  de la caisse centrale avec la photo, statut des dépenses. Le bloc **« Organisation de l'hôtel »** des Paramètres du patron (prévu au lot 1)
+  arrive enfin : magasin, caisse centrale, tables, espaces, et le seuil d'approbation.
+
+**Limites assumées.**
+- Les pertes comptées à la fermeture de journée (lot 3) et les manques à la réception d'un envoi (lot 2.3) restent directs : ils sont déjà
+  contrôlés par le comptable via la fiche et l'écart.
+- La caisse peut payer même si son solde devient négatif (aucun blocage).
+- Une notification « refusée » va à tout le rôle de l'auteur, pas à la personne seule.
+- Pas encore de bons BE/BS numérotés ni de montant en lettres (4.3).
+- Vérifié : tests unitaires et typecheck de toutes les applications. NON vérifié : les tests sur vraie base (`isolation`, `appareil`) et les
+  écrans à l'usage (pas de PostgreSQL local sur ce poste).
