@@ -32,6 +32,8 @@ import { CreateFactureDto } from "../factures/dto/create-facture.dto";
 import { EncaisserCompteDto } from "../cafeteria/dto/encaisser-compte.dto";
 import { MajStatutLigneDto } from "../cafeteria/dto/maj-statut-ligne.dto";
 import { ConflitTransitoireException } from "../common/conflit-transitoire.exception";
+import { ApprovisionnementService } from "../approvisionnement/approvisionnement.service";
+import { ActionDemandeDto, ActionTransfertDto, CreerDemandeDto, CreerLivraisonDto, CreerTransfertDto } from "../approvisionnement/dto/approvisionnement.dto";
 import { departementDuRole } from "../common/departement";
 import { ACCESSEUR_PRISMA, ACTIONS_RESERVATION, ENTITES_PULL, EntitePull, EntitePush, TypeOperationPush } from "./entites-synchronisables";
 import { SyncPushDto } from "./dto/sync-push.dto";
@@ -86,6 +88,10 @@ const ROLES_LECTURE: Record<EntitePull, Role[]> = {
   VenteCafeteria: [Role.CAFETARIA, Role.PATRON],
   Depense: [Role.RECEPTIONNISTE, Role.CAFETARIA, Role.PATRON],
   StockEmplacement: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT],
+  TransfertStock: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
+  DemandeStock: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
+  LivraisonStock: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
+  Fournisseur: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
 };
 
 /** Fonction d'abonnement qu'exige chaque entité (les dépenses, communes aux deux services, n'en exigent aucune). Un appareil dont la formule ne
@@ -104,6 +110,13 @@ const FONCTION_PAR_ENTITE: Partial<Record<TypeOperationPush | EntitePull, string
   LigneCommande: "CAFETERIA",
   VenteCafeteria: "CAFETERIA",
   ActionCompte: "CAFETERIA",
+  // Approvisionnement (lot 2.3) : fonction MAGASIN, comme les routes /approvisionnement.
+  TransfertStock: "MAGASIN",
+  DemandeStock: "MAGASIN",
+  LivraisonStock: "MAGASIN",
+  ActionTransfert: "MAGASIN",
+  ActionDemande: "MAGASIN",
+  Fournisseur: "MAGASIN",
 };
 
 const ouverte = (currentUser: UtilisateurAuthentifie, entite: string): boolean => {
@@ -123,7 +136,22 @@ const FILTRE_LECTURE: Partial<Record<EntitePull, (user: UtilisateurAuthentifie) 
   // Un vendeur ne reçoit que le stock de SON comptoir (aucun s'il vend sur le principal : son stock est le total du produit).
   StockEmplacement: (user) =>
     user.role === Role.CAFETARIA || user.role === Role.RESTAURANT ? { pointDeVenteId: user.pointDeVenteId ?? "__aucun__" } : {},
+  // Un vendeur ne reçoit que les envois et les demandes de SON point (le principal s'il n'est affecté nulle part), comme GET /approvisionnement.
+  TransfertStock: (user) => {
+    const point = pointVendeur(user);
+    return point ? { OR: [{ sourceId: point }, { destinationId: point }] } : {};
+  },
+  DemandeStock: (user) => {
+    const point = pointVendeur(user);
+    return point ? { pointDeVenteId: point } : {};
+  },
 };
+
+/** Point de vente d'un vendeur (« __aucun__ » s'il n'en a pas) ; null pour les autres rôles, qui voient tout. */
+function pointVendeur(user: UtilisateurAuthentifie): string | null {
+  if (user.role !== Role.CAFETARIA && user.role !== Role.RESTAURANT) return null;
+  return user.pointDeVenteId ?? user.pointDeVentePrincipalId ?? "__aucun__";
+}
 
 /** Opérations du quotidien (séparation des tâches) : la synchronisation applique la même règle que les routes
  * HTTP marquées @Operationnel — sinon le patron les contournerait en passant par l'écriture hors ligne. */
@@ -133,7 +161,7 @@ const ENTITES_OPERATIONNELLES: ReadonlySet<TypeOperationPush> = new Set<TypeOper
 
 /** Champs du payload qui désignent une autre ligne. Hors ligne, l'appareil ne connaît parfois que l'identifiant LOCAL d'une
  * ligne créée plus tôt dans la même file (réservation puis check-in puis facture…) : le serveur le remplace par le vrai. */
-const CLES_REFERENCE = ["chambreId", "clientId", "reservationId", "reservationLieeId", "compteId", "sousCompteId", "produitId", "ligneId"] as const;
+const CLES_REFERENCE = ["chambreId", "clientId", "reservationId", "reservationLieeId", "compteId", "sousCompteId", "produitId", "ligneId", "transfertId", "demandeId"] as const;
 
 /** Une réservation « EN_COURS » plus ancienne que ça vient d'un traitement interrompu (serveur arrêté en plein travail). */
 const DELAI_RESERVATION_PERIMEE_MS = 2 * 60_000;
@@ -162,7 +190,8 @@ export class SyncService {
     private readonly depensesService: DepensesService,
     private readonly facturesService: FacturesService,
     private readonly clientsService: ClientsService,
-    private readonly notifications: NotificationsService
+    private readonly notifications: NotificationsService,
+    private readonly approvisionnement: ApprovisionnementService
   ) {
     // Chaque entité délègue à son service métier existant plutôt qu'à un
     // passthrough Prisma générique : ça réutilise gratuitement toute la
@@ -305,6 +334,60 @@ export class SyncService {
             ventesLocalIds[i + 1] ? [{ entiteType: "VenteCafeteria" as const, localId: ventesLocalIds[i + 1], remoteId: v.id, syncVersion: v.syncVersion }] : []
           );
           return { id: premiere.id, syncVersion: premiere.syncVersion, enfants };
+        },
+      },
+      // Approvisionnement (lot 2.3) : mêmes services et mêmes règles que les routes /approvisionnement. Un envoi fait sans connexion a déjà
+      // eu lieu : le stock du départ peut devenir négatif sur le serveur plutôt que de perdre l'envoi.
+      TransfertStock: {
+        rolesCreate: [Role.MAGASINIER, Role.PATRON, Role.COMPTABLE],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const t = await this.approvisionnement.creerTransfert(await this.valider(CreerTransfertDto, payload), currentUser, { horsLigne: true });
+          return { id: t.id, syncVersion: t.syncVersion };
+        },
+      },
+      DemandeStock: {
+        rolesCreate: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const d = await this.approvisionnement.creerDemande(await this.valider(CreerDemandeDto, payload), currentUser);
+          return { id: d.id, syncVersion: d.syncVersion };
+        },
+      },
+      LivraisonStock: {
+        rolesCreate: [Role.MAGASINIER, Role.PATRON, Role.COMPTABLE],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const l = await this.approvisionnement.creerLivraison(await this.valider(CreerLivraisonDto, payload), currentUser);
+          return { id: l.id, syncVersion: l.syncVersion };
+        },
+      },
+      ActionTransfert: {
+        rolesCreate: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const transfertId = texteCourt(payload.transfertId);
+          if (!transfertId) throw new BadRequestException("transfertId est obligatoire.");
+          const dto = await this.valider(ActionTransfertDto, payload);
+          const t =
+            dto.action === "RECEVOIR"
+              ? await this.approvisionnement.recevoirTransfert(transfertId, dto, currentUser)
+              : await this.approvisionnement.annulerTransfert(transfertId, dto.motif, currentUser);
+          return { id: transfertId, syncVersion: t.syncVersion };
+        },
+      },
+      ActionDemande: {
+        rolesCreate: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const demandeId = texteCourt(payload.demandeId);
+          if (!demandeId) throw new BadRequestException("demandeId est obligatoire.");
+          const dto = await this.valider(ActionDemandeDto, payload);
+          const d =
+            dto.action === "REFUSER"
+              ? await this.approvisionnement.refuserDemande(demandeId, dto.motif, currentUser)
+              : await this.approvisionnement.annulerDemande(demandeId, currentUser);
+          return { id: demandeId, syncVersion: d.syncVersion };
         },
       },
       // Ordres (check-in, annulation…) : voir COMMANDES_PUSH.
@@ -614,6 +697,13 @@ export class SyncService {
       const v = payload[cle];
       if (typeof v === "string" && vers.has(v)) payload[cle] = vers.get(v);
     }
+    // Lignes d'un document d'approvisionnement (lot 2.3) : un article créé plus tôt dans la même file.
+    if (Array.isArray(payload.lignes)) {
+      payload.lignes = payload.lignes.map((l: unknown) => {
+        const ligne = l as { produitId?: unknown };
+        return ligne && typeof ligne.produitId === "string" && vers.has(ligne.produitId) ? { ...ligne, produitId: vers.get(ligne.produitId) } : l;
+      });
+    }
     return { ...operation, payload, remoteId: operation.remoteId ? vers.get(operation.remoteId) ?? operation.remoteId : operation.remoteId };
   }
 
@@ -729,5 +819,7 @@ function referencesDe(operation: PushOperationDto): Set<string> {
     const v = operation.payload?.[cle];
     if (typeof v === "string") refs.add(v);
   }
+  const lignes = operation.payload?.lignes;
+  if (Array.isArray(lignes)) for (const l of lignes) if (l && typeof (l as { produitId?: unknown }).produitId === "string") refs.add((l as { produitId: string }).produitId);
   return refs;
 }

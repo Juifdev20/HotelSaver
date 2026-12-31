@@ -15,7 +15,7 @@ const INTERVALLE_MS = 30_000;
 
 /** Vue de l'onglet « Plus » à ouvrir (les écrans qui n'ont pas leur propre onglet). */
 export interface DemandePlus {
-  vue: "stock" | "rapports" | "comptes-ouverts" | "compte" | "synchronisation" | "abonnement" | "remboursements" | "fonction-non-incluse" | "mise-a-jour";
+  vue: "stock" | "rapports" | "comptes-ouverts" | "compte" | "synchronisation" | "abonnement" | "remboursements" | "fonction-non-incluse" | "mise-a-jour" | "approvisionnement";
   /** Compte cafétéria à ouvrir directement (deep-link notification). */
   compteId?: string;
   /** Avec « fonction-non-incluse » : la fonction que la formule de l'hôtel n'ouvre pas. */
@@ -107,7 +107,9 @@ export function cibleDeLien(lien: LienNotification, role: Role, fonctions?: read
             ? si("plus", "stock")
             : lien.ecran === "rapports"
               ? si("plus", "rapports")
-              : null;
+              : lien.ecran === "approvisionnement"
+                ? si("plus", "approvisionnement")
+                : null;
   return cible ?? { onglet: "tableau-de-bord" };
 }
 

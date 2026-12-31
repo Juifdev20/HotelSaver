@@ -58,6 +58,7 @@ import { EcranClients } from "./EcranClients";
 import { EcranJourneeReception } from "./EcranJourneeReception";
 import { EcranTauxChange } from "./EcranTauxChange";
 import { EcranFournisseurs } from "./EcranFournisseurs";
+import { EcranApprovisionnement } from "./EcranApprovisionnement";
 import { EcranJournalRecus } from "./EcranJournalRecus";
 import { EcranRapports } from "./EcranRapports";
 import { AvatarUtilisateur } from "../composants/AvatarUtilisateur";
@@ -97,6 +98,7 @@ type VuePlus =
   | { id: "clients" }
   | { id: "taux-de-change" }
   | { id: "fournisseurs" }
+  | { id: "approvisionnement" }
   | { id: "journal-recus" }
   | { id: "rapports" }
   | { id: "depenses" }
@@ -323,6 +325,9 @@ export function EcranPlus() {
   if (vue.id === "fournisseurs") {
     return <EcranFournisseurs onRetour={() => setVue(VUE_LISTE)} />;
   }
+  if (vue.id === "approvisionnement") {
+    return <EcranApprovisionnement onRetour={() => setVue(VUE_LISTE)} />;
+  }
   if (vue.id === "taux-de-change") {
     return <EcranTauxChange onRetour={() => setVue(VUE_LISTE)} />;
   }
@@ -402,7 +407,7 @@ export function EcranPlus() {
                         </View>
                       ) : undefined
                     }
-                    onPress={() => setVue({ id: entree.id as "caisse" | "comptes-ouverts" | "menu" | "stock" | "utilisateurs" | "remboursements" | "site-hotel" | "planning" | "journal-journee" | "clients" | "taux-de-change" | "fournisseurs" | "journal-recus" | "rapports" | "depenses" })}
+                    onPress={() => setVue({ id: entree.id as "caisse" | "comptes-ouverts" | "menu" | "stock" | "utilisateurs" | "remboursements" | "site-hotel" | "planning" | "journal-journee" | "clients" | "taux-de-change" | "fournisseurs" | "approvisionnement" | "journal-recus" | "rapports" | "depenses" })}
                   />
                 );
               })}

@@ -1,4 +1,4 @@
-import { acomptesEncaisses, emplacementSepare, idStockEmplacement } from "@hotel-chicago/regles";
+import { acomptesEncaisses, emplacementSepare, idStockEmplacement, pointDuVendeur, roleAffecteAUnPointDeVente } from "@hotel-chicago/regles";
 import {
   ClientApi,
   ErreurApi,
@@ -10,6 +10,9 @@ import {
   type DonneesModificationProduit,
   type DonneesModificationReservation,
   type DonneesMouvementStock,
+  type DonneesDemandeStock,
+  type DonneesLivraison,
+  type DonneesTransfert,
   type DonneesOuvrirCompte,
   type DonneesProduit,
   type DonneesReservation,
@@ -23,6 +26,11 @@ import {
   type VenteAnnulee,
 } from "@hotel-chicago/api-client";
 import type {
+  DemandeStock,
+  Fournisseur,
+  LivraisonStock,
+  PointDeVente,
+  TransfertStock,
   Chambre,
   CompteCafeteria,
   CreerDepense,
@@ -362,6 +370,89 @@ export class ClientHorsLigne extends ClientApi {
 
   override async creerMouvementStock(donnees: DonneesMouvementStock): Promise<MouvementStock> {
     return (await this.ecritures.creerMouvementStock(donnees)) as unknown as MouvementStock;
+  }
+
+  // ================================================================== Approvisionnement (lot 2.3)
+
+  /** Les points de vente ne sont pas dans le miroir : dernière liste connue, pour travailler sans connexion (et nommer départ et arrivée). */
+  override async listerPointsDeVente(): Promise<PointDeVente[]> {
+    return this.avecCache("pointsDeVente", () => super.listerPointsDeVente(), 5 * 60_000);
+  }
+
+  /** Un vendeur ne voit que ce qui concerne SON point (comme le serveur). */
+  private pointSiVendeur(): string | null | undefined {
+    const u = this.ctx.utilisateur();
+    return roleAffecteAUnPointDeVente(u.role) ? pointDuVendeur(u) : undefined;
+  }
+
+  private recents(collection: "TransfertStock" | "DemandeStock" | "LivraisonStock", garder: (d: Doc) => boolean = () => true): Doc[] {
+    return this.s
+      .lister(collection)
+      .filter(garder)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .slice(0, 300);
+  }
+
+  override async listerTransferts(): Promise<TransfertStock[]> {
+    if (!this.local()) return super.listerTransferts();
+    const point = this.pointSiVendeur();
+    return this.recents("TransfertStock", (t) => point === undefined || t.sourceId === point || t.destinationId === point) as unknown as TransfertStock[];
+  }
+
+  override async listerDemandesStock(): Promise<DemandeStock[]> {
+    if (!this.local()) return super.listerDemandesStock();
+    const point = this.pointSiVendeur();
+    return this.recents("DemandeStock", (d) => point === undefined || d.pointDeVenteId === point) as unknown as DemandeStock[];
+  }
+
+  override async listerLivraisons(): Promise<LivraisonStock[]> {
+    if (!this.local()) return super.listerLivraisons();
+    return this.recents("LivraisonStock") as unknown as LivraisonStock[];
+  }
+
+  override async listerFournisseurs(): Promise<Fournisseur[]> {
+    if (!this.local()) return super.listerFournisseurs();
+    const locaux = this.s.lister("Fournisseur");
+    // Hôtel sans la fonction MAGASIN (rien de synchronisé) : la liste du serveur.
+    if (locaux.length === 0) return super.listerFournisseurs();
+    return locaux
+      .map((f) => ({ id: f.id, nom: f.nom, telephone: f.telephone ?? null, note: f.note ?? null, actif: f.actif !== false }))
+      .sort((a, b) => Number(b.actif) - Number(a.actif) || a.nom.localeCompare(b.nom));
+  }
+
+  override async creerTransfert(donnees: DonneesTransfert): Promise<TransfertStock> {
+    return (await this.ecritures.creerTransfert(donnees)) as unknown as TransfertStock;
+  }
+
+  override async recevoirTransfert(id: string, donnees: { lignes?: { produitId: string; quantiteRecue: number }[]; motif?: string }): Promise<TransfertStock> {
+    return (await this.ecritures.recevoirTransfert(id, donnees)) as unknown as TransfertStock;
+  }
+
+  override async annulerTransfert(id: string, motif: string): Promise<TransfertStock> {
+    return (await this.ecritures.annulerTransfert(id, motif)) as unknown as TransfertStock;
+  }
+
+  override async creerDemandeStock(donnees: DonneesDemandeStock): Promise<DemandeStock> {
+    return (await this.ecritures.creerDemandeStock(donnees)) as unknown as DemandeStock;
+  }
+
+  override async refuserDemandeStock(id: string, motif: string): Promise<DemandeStock> {
+    return (await this.ecritures.refuserDemandeStock(id, motif)) as unknown as DemandeStock;
+  }
+
+  override async annulerDemandeStock(id: string): Promise<DemandeStock> {
+    return (await this.ecritures.annulerDemandeStock(id)) as unknown as DemandeStock;
+  }
+
+  override async creerLivraison(donnees: DonneesLivraison): Promise<LivraisonStock> {
+    return (await this.ecritures.creerLivraison(donnees)) as unknown as LivraisonStock;
+  }
+
+  /** Valider les prix change les prix d'achat des produits : en ligne seulement, sur une livraison déjà enregistrée au serveur. */
+  override async validerLivraison(id: string): Promise<LivraisonStock> {
+    const livraison = await super.validerLivraison(this.exigerEnregistre(id, "Cette livraison"));
+    await this.s.appliquerLignesServeur("LivraisonStock", [livraison]);
+    return livraison;
   }
 
   override async stockBas(): Promise<Produit[]> {

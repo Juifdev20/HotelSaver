@@ -125,4 +125,26 @@ describe("StockService — stock par emplacement", () => {
       ],
     });
   });
+  describe("mouvements automatiques de l'approvisionnement (lot 2.3)", () => {
+    it("un envoi depuis le principal ne puise pas dans le stock rangé ailleurs", async () => {
+      const prisma = prismaFactice();
+      // Total 30, dont 25 au VIP : le principal n'a que 5.
+      prisma.stockEmplacement.findMany.mockResolvedValue([{ quantite: new Prisma.Decimal(25) }]);
+      const service = new StockService(prisma, { emettre: jest.fn() } as any, {} as any);
+      const base = { hotelId: HOTEL, produitId: PRODUIT, pointDeVenteId: null, type: "TRANSFERT" as const, motif: "Envoi", createdBy: "u1" };
+      await expect(service.mouvementAutomatique(prisma, { ...base, quantite: -6 })).rejects.toThrow("5 en stock, 6 demandé(s)");
+      await service.mouvementAutomatique(prisma, { ...base, quantite: -5 });
+      expect(prisma.produit.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { stockActuel: 25, syncVersion: { increment: 1 } } }));
+      expect(prisma.mouvementStock.create).toHaveBeenCalledWith({ data: expect.objectContaining({ type: "TRANSFERT", quantite: -5, pointDeVenteId: null }) });
+    });
+
+    it("une perte se journalise en positif et retire le stock de l'emplacement", async () => {
+      const prisma = prismaFactice();
+      prisma.stockEmplacement.findUnique.mockResolvedValue({ quantite: new Prisma.Decimal(24), hotelId: HOTEL });
+      const service = new StockService(prisma, { emettre: jest.fn() } as any, {} as any);
+      await service.mouvementAutomatique(prisma, { hotelId: HOTEL, produitId: PRODUIT, pointDeVenteId: VIP, type: "PERTE", quantite: 2, motif: "Manque", createdBy: "u1", autoriserNegatif: true });
+      expect(prisma.stockEmplacement.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { quantite: 22, syncVersion: { increment: 1 } } }));
+      expect(prisma.mouvementStock.create).toHaveBeenCalledWith({ data: expect.objectContaining({ type: "PERTE", quantite: 2, pointDeVenteId: VIP }) });
+    });
+  });
 });

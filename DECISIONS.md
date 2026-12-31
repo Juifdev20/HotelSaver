@@ -4323,3 +4323,31 @@ Le lot 2 (magasin et comptoirs) est découpé : 2.1 catalogue (cette section), 2
 **Limites assumées (étapes suivantes).** Le transfert magasin → comptoir arrive à l'étape 2.3 (livraisons, distribution confirmée, demandes) ;
 d'ici là, on alimente un comptoir par une entrée « Où ? ». L'alerte de stock garde le seuil global du produit. L'inventaire physique et les
 rapports portent sur le total. La commande en ligne du site vend depuis le comptoir principal. La vue « Par comptoir » ne s'affiche qu'en ligne.
+
+## 31/12/2026 — Grands hôtels, lot 2, étape 3 : livraisons, envois confirmés, demandes des comptoirs
+
+**Décision.** Trois documents à statut (`LivraisonStock`, `TransfertStock`, `DemandeStock`, lignes en JSON), module `/approvisionnement`
+ouvert par la fonction MAGASIN, écran « Approvisionnement » (bureau et mobile, onglets Envois / Demandes / Livraisons). Règles et messages dans
+`packages/regles/src/approvisionnement.ts`, partagés par le serveur et `Ecritures` (hors ligne).
+- **Livraison** (magasinier, comptable, patron) : fournisseur, lignes en casiers ou en pièces avec prix ; elle fait une `ENTREE` au point d'arrivée
+  tout de suite. Le comptable (ou le patron) **valide les prix** : `Produit.prixAchat` change par `ProduitsService.update`, donc avec l'historique
+  des prix. Validation **en ligne seulement**. Notification `LIVRAISON_A_VALIDER` au responsable de `FIXER_PRIX`.
+- **Envoi** (magasin → comptoir, ou entre points) : la marchandise **quitte le départ à l'envoi** (`TRANSFERT` −q) et n'est comptée nulle part
+  pendant le trajet (le total baisse). Le point d'arrivée **confirme** ce qu'il a compté : `TRANSFERT` +envoyé à l'arrivée, puis une `PERTE` pour le
+  manque, motif obligatoire, notification `ECART_RECEPTION` au comptable et au patron. On ne peut pas recevoir plus qu'envoyé. Annulation par
+  l'expéditeur tant que rien n'est reçu : `TRANSFERT` +q au départ, et la demande servie repasse en attente. Hors ligne, un envoi peut rendre le
+  stock du départ négatif (comme une vente).
+- **Demande** d'un comptoir (« envoyez 4 eaux ») : notification `DEMANDE_STOCK` au responsable de `GERER_MAGASIN` ; servie par un envoi lié,
+  refusée avec motif (`DEMANDE_STOCK_REFUSEE` au comptoir) ou annulée par le comptoir.
+- **Notifications ciblées sur un point** (`Notification.pointDeVenteId`) : seuls les vendeurs (CAFETARIA, RESTAURANT) sont filtrés sur leur point
+  (le principal couvre aussi les vendeurs sans point) ; les autres rôles voient tout. Le vendeur ne voit que les envois et demandes de son point.
+- Une sortie du comptoir principal ne contrôle que **sa part** (total − autres emplacements).
+- Synchronisation : `TransfertStock`, `DemandeStock`, `LivraisonStock` en écriture, ordres `ActionTransfert` (RECEVOIR, ANNULER) et
+  `ActionDemande` (REFUSER, ANNULER), `Fournisseur` lu par les appareils ; `lignes[].produitId`, `transfertId`, `demandeId` traduits comme les
+  autres références locales.
+- Migration `20261231210000_approvisionnement` (appliquée sur Test). `isolation.e2e-spec.ts` et `appareil.e2e-spec.ts` (scénario « lot 2.3 »)
+  complétés, non lancés ici (pas de PostgreSQL local).
+
+**Limites assumées.** Pas encore de photo de la facture du fournisseur ni de bon de commande (prévu avec la caisse). Une livraison ne s'annule pas :
+on corrige par un ajustement. Les fournisseurs se lisent hors ligne mais se créent en ligne. Dans les rapports, les transferts tombent dans
+« ajustements ». La fonction MAGASIN doit être cochée dans les formules du super-admin.

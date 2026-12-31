@@ -55,6 +55,9 @@ import {
   Fournisseur,
   ChangementPrix,
   RepartitionStock,
+  TransfertStock,
+  DemandeStock,
+  LivraisonStock,
   VenteCafeteria,
   VentesRecentes,
 } from "@hotel-chicago/types";
@@ -360,6 +363,29 @@ export type ReglagesHotel = { patronPeutOperer: boolean; cuisineActivee: boolean
 // Synchronisation hors-ligne (apps/api/src/sync/)
 // ---------------------------------------------------------------------
 
+/** Lot 2.3 : corps des créations d'approvisionnement (quantités en pièces). */
+export interface DonneesTransfert {
+  sourceId: string;
+  destinationId: string;
+  demandeId?: string;
+  note?: string;
+  lignes: { produitId: string; quantite: number }[];
+}
+
+export interface DonneesDemandeStock {
+  pointDeVenteId: string;
+  note?: string;
+  lignes: { produitId: string; quantite: number }[];
+}
+
+export interface DonneesLivraison {
+  fournisseurId?: string;
+  pointDeVenteId: string;
+  reference?: string;
+  note?: string;
+  lignes: { produitId: string; quantite: number; colis?: number; prixAchatUnitaire?: number }[];
+}
+
 /** Miroir exact de apps/api/src/sync/entites-synchronisables.ts. */
 export const ENTITES_PUSH = [
   "Chambre",
@@ -373,18 +399,21 @@ export const ENTITES_PUSH = [
   "Facture",
   "VenteCafeteria",
   "Client",
+  "TransfertStock",
+  "DemandeStock",
+  "LivraisonStock",
 ] as const;
 export type EntitePush = (typeof ENTITES_PUSH)[number];
 
 /** Ordres qui font évoluer une ligne existante (check-in, annulation, avancement en cuisine) : jamais lus, seulement envoyés. */
-export const COMMANDES_PUSH = ["ActionReservation", "ActionLigne", "ActionCompte"] as const;
+export const COMMANDES_PUSH = ["ActionReservation", "ActionLigne", "ActionCompte", "ActionTransfert", "ActionDemande"] as const;
 export type CommandePush = (typeof COMMANDES_PUSH)[number];
 export type TypeOperationPush = EntitePush | CommandePush;
 export const ACTIONS_RESERVATION = ["CONFIRMER", "ANNULER", "CHECK_IN", "CHECK_OUT"] as const;
 export type ActionReservation = (typeof ACTIONS_RESERVATION)[number];
 
 /** Lues seulement : `StockEmplacement` (lot 2.2) change par les ventes et les mouvements, jamais directement. Miroir de entites-synchronisables.ts. */
-export const ENTITES_PULL = [...ENTITES_PUSH, "StockEmplacement"] as const;
+export const ENTITES_PULL = [...ENTITES_PUSH, "StockEmplacement", "Fournisseur"] as const;
 export type EntitePull = (typeof ENTITES_PULL)[number];
 
 /** Un élément de `SyncPushDto.operations` (apps/api/src/sync/dto). */
@@ -874,6 +903,54 @@ export class ClientApi {
   /** Lot 2.2 : stock de chaque article dans chaque point de vente actif (patron, comptable, magasin). En ligne seulement. */
   async repartitionStock(): Promise<{ pointsDeVente: { id: string; nom: string; type: string; principal: boolean }[]; produits: RepartitionStock[] }> {
     return this.requete("/stock/emplacements");
+  }
+
+  // ── Approvisionnement (lot 2.3) ────────────────────────────────────────
+
+  async listerTransferts(): Promise<TransfertStock[]> {
+    return this.requete<TransfertStock[]>("/approvisionnement/transferts");
+  }
+
+  async creerTransfert(donnees: DonneesTransfert): Promise<TransfertStock> {
+    return this.requete<TransfertStock>("/approvisionnement/transferts", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  /** `lignes` : seulement les articles où la quantité comptée diffère de l'envoi ; `motif` obligatoire s'il manque quelque chose. */
+  async recevoirTransfert(id: string, donnees: { lignes?: { produitId: string; quantiteRecue: number }[]; motif?: string }): Promise<TransfertStock> {
+    return this.requete<TransfertStock>(`/approvisionnement/transferts/${id}/recevoir`, { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  async annulerTransfert(id: string, motif: string): Promise<TransfertStock> {
+    return this.requete<TransfertStock>(`/approvisionnement/transferts/${id}/annuler`, { method: "POST", body: JSON.stringify({ motif }) });
+  }
+
+  async listerDemandesStock(): Promise<DemandeStock[]> {
+    return this.requete<DemandeStock[]>("/approvisionnement/demandes");
+  }
+
+  async creerDemandeStock(donnees: DonneesDemandeStock): Promise<DemandeStock> {
+    return this.requete<DemandeStock>("/approvisionnement/demandes", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  async refuserDemandeStock(id: string, motif: string): Promise<DemandeStock> {
+    return this.requete<DemandeStock>(`/approvisionnement/demandes/${id}/refuser`, { method: "POST", body: JSON.stringify({ motif }) });
+  }
+
+  async annulerDemandeStock(id: string): Promise<DemandeStock> {
+    return this.requete<DemandeStock>(`/approvisionnement/demandes/${id}/annuler`, { method: "POST", body: JSON.stringify({}) });
+  }
+
+  async listerLivraisons(): Promise<LivraisonStock[]> {
+    return this.requete<LivraisonStock[]>("/approvisionnement/livraisons");
+  }
+
+  async creerLivraison(donnees: DonneesLivraison): Promise<LivraisonStock> {
+    return this.requete<LivraisonStock>("/approvisionnement/livraisons", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  /** Comptable ou patron : les prix d'achat saisis deviennent ceux des produits (historisés). En ligne seulement. */
+  async validerLivraison(id: string): Promise<LivraisonStock> {
+    return this.requete<LivraisonStock>(`/approvisionnement/livraisons/${id}/valider`, { method: "POST", body: JSON.stringify({}) });
   }
 
   async creerMouvementStock(donnees: DonneesMouvementStock): Promise<MouvementStock> {

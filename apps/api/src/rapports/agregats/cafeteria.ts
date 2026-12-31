@@ -44,6 +44,7 @@ export function signeMouvement(type: string): number {
   if (type === "ENTREE") return 1;
   if (type === "AJUSTEMENT") return 1; // la quantité porte déjà son signe
   if (type === "RETOUR_VENTE") return 1;
+  if (type === "TRANSFERT") return 1; // envoi entre deux points (lot 2.3) : signé, comme un ajustement
   return -1; // SORTIE_VENTE, PERTE
 }
 

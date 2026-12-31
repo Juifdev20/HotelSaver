@@ -33,6 +33,11 @@ export interface JeuHotel {
   /** Lot 2 (31/12/2026). */
   fournisseurId: string;
   pointDeVenteId: string;
+  /** Lot 2.3 : un second point de vente (magasin), un envoi en route, une demande en attente, une livraison à valider. */
+  magasinId: string;
+  transfertId: string;
+  demandeId: string;
+  livraisonId: string;
   jetonSuivi: string;
 }
 
@@ -40,7 +45,7 @@ const PALETTE = { claire: { primary: "#123456" }, sombre: { primary: "#654321" }
 const TABLES = [
   "NotificationLue", "AppareilPush", "Notification", "InventairePhysiqueItem", "InventairePhysique", "MenuDuJourItem", "MenuDuJour",
   "RapportMensuel", "GuideUtilisation", "Depense", "VenteCafeteria", "LigneCommande", "SousCompte", "CompteCafeteria", "MouvementStock", "Facture",
-  "Reservation", "Client", "Chambre", "HistoriquePrix", "StockEmplacement", "Produit", "Fournisseur", "TauxChange", "Remboursement", "PaiementReservation", "PaiementAbonnement", "PaiementLicence", "HotelSite", "HotelBranding", "Utilisateur", "PointDeVente", "SuperAdmin", "Hotel",
+  "Reservation", "Client", "Chambre", "TransfertStock", "DemandeStock", "LivraisonStock", "HistoriquePrix", "StockEmplacement", "Produit", "Fournisseur", "TauxChange", "Remboursement", "PaiementReservation", "PaiementAbonnement", "PaiementLicence", "HotelSite", "HotelBranding", "Utilisateur", "PointDeVente", "SuperAdmin", "Hotel",
 ];
 
 export async function viderBase(prisma: PrismaClient): Promise<void> {
@@ -106,6 +111,13 @@ export async function creerHotel(prisma: PrismaClient, prefixe: string, over: { 
   const fournisseur = await p.fournisseur.create({ data: { hotelId, nom: `Fournisseur-${prefixe}`, telephone: "0990000000" } });
   const pointDeVente = await p.pointDeVente.create({ data: { hotelId, nom: `Comptoir-${prefixe}` } });
   await p.stockEmplacement.create({ data: { id: `${produit.id}:${pointDeVente.id}`, hotelId, produitId: produit.id, pointDeVenteId: pointDeVente.id, quantite: 4 } });
+  const magasinPdv = await p.pointDeVente.create({ data: { hotelId, nom: `Magasin-${prefixe}`, type: "MAGASIN" } });
+  const lignesEnvoi = [{ produitId: produit.id, nom: produit.nom, quantiteEnvoyee: 2, quantiteRecue: null }];
+  const transfert = await p.transfertStock.create({ data: { hotelId, sourceId: magasinPdv.id, destinationId: pointDeVente.id, lignes: lignesEnvoi, envoyeParId: patron.id, envoyeParNom: `Patron ${prefixe}` } });
+  const demande = await p.demandeStock.create({ data: { hotelId, pointDeVenteId: pointDeVente.id, lignes: [{ produitId: produit.id, nom: produit.nom, quantite: 3 }], demandeParId: caf.id, demandeParNom: `Caf ${prefixe}` } });
+  const livraison = await p.livraisonStock.create({
+    data: { hotelId, fournisseurId: fournisseur.id, fournisseurNom: fournisseur.nom, pointDeVenteId: magasinPdv.id, lignes: [{ produitId: produit.id, nom: produit.nom, quantite: 6, colis: null, prixAchatUnitaire: "1.5", devise: "USD" }], creeParId: patron.id, creeParNom: `Patron ${prefixe}` },
+  });
   await p.historiquePrix.create({ data: { hotelId, produitId: produit.id, champ: "PRIX", ancien: 2, nouveau: 3, devise: "USD", auteurId: patron.id, auteurNom: `Patron ${prefixe}` } });
   const rapport = await p.rapportMensuel.create({
     data: { hotelId, departement: "CAFETERIA", periode: "2026-09", numero: `RAP-${prefixe}-1`, fichier: `${hotelId}/rapport.pdf`, genereParId: patron.id, genereParNom: `Patron ${prefixe}`, chiffres: {}, empreinte: "abc" },
@@ -118,6 +130,7 @@ export async function creerHotel(prisma: PrismaClient, prefixe: string, over: { 
     produitId: produit.id, platId: plat.id, mouvementId: mouvement.id, compteId: compte.id, compteReference: compte.id, sousCompteId: sousCompte.id, ligneId: ligne.id,
     compteFermeId: compteFerme.id, venteId: vente.id, depenseId: depense.id, menuItemId: menuItem.id, inventaireId: inventaire.id, notificationId: notification.id,
     rapportId: rapport.id, jetonSuivi: reservation.jetonSuivi, fournisseurId: fournisseur.id, pointDeVenteId: pointDeVente.id,
+    magasinId: magasinPdv.id, transfertId: transfert.id, demandeId: demande.id, livraisonId: livraison.id,
   };
 }
 
@@ -130,7 +143,7 @@ export function marqueurs(j: JeuHotel): string[] {
 /** Photographie de toutes les lignes d'un hôtel (JSON), pour prouver qu'une requête étrangère n'y a rien changé. */
 export async function instantane(prisma: PrismaClient, hotelId: string): Promise<string> {
   const p = prisma as any;
-  const tables = ["chambre", "client", "reservation", "facture", "produit", "mouvementStock", "compteCafeteria", "sousCompte", "ligneCommande", "venteCafeteria", "depense", "tauxChange", "utilisateur", "notification", "rapportMensuel", "menuDuJour", "fournisseur", "pointDeVente", "historiquePrix", "stockEmplacement"];
+  const tables = ["chambre", "client", "reservation", "facture", "produit", "mouvementStock", "compteCafeteria", "sousCompte", "ligneCommande", "venteCafeteria", "depense", "tauxChange", "utilisateur", "notification", "rapportMensuel", "menuDuJour", "fournisseur", "pointDeVente", "historiquePrix", "stockEmplacement", "transfertStock", "demandeStock", "livraisonStock"];
   const out: Record<string, unknown> = {};
   for (const t of tables) out[t] = await p[t].findMany({ where: { hotelId }, orderBy: { id: "asc" } });
   out.hotel = await p.hotel.findUnique({ where: { id: hotelId } });

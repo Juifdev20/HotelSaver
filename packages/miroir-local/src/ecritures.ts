@@ -22,6 +22,34 @@ import {
   roleAffecteAUnPointDeVente,
   ErreurRegle,
   numeroRecuProvisoire,
+  emplacementDuPoint,
+  lignesRecues,
+  manquesTransfert,
+  messageStockInsuffisant,
+  MESSAGE_ANNULATION_DEMANDE_RESERVEE,
+  MESSAGE_ANNULATION_ENVOI_RESERVEE,
+  MESSAGE_ARTICLES_INCONNUS,
+  MESSAGE_DEMANDE_AUTRE_DESTINATION,
+  MESSAGE_DEMANDE_DEJA_TRAITEE,
+  MESSAGE_DEMANDE_INCONNUE,
+  MESSAGE_ENVOI_INCONNU,
+  MESSAGE_ENVOI_RESERVE,
+  MESSAGE_FOURNISSEUR_INCONNU,
+  MESSAGE_LIVRAISON_RESERVEE,
+  MESSAGE_MEME_POINT,
+  MESSAGE_MOTIF_OBLIGATOIRE,
+  MESSAGE_PLATS_SANS_STOCK,
+  MESSAGE_RECEPTION_AUTRE_POINT,
+  MESSAGE_REFUS_RESERVE,
+  MESSAGE_TRANSFERT_DEJA_TRAITE,
+  peutAnnulerDemande,
+  peutEnregistrerLivraison,
+  peutEnvoyer,
+  peutRecevoir,
+  raisonRefusDemande,
+  raisonRefusLignes,
+  raisonRefusReception,
+  stockDuPrincipal,
   jourCompact,
   repartirEnParts,
   sechevauchent,
@@ -212,6 +240,196 @@ export class Ecritures {
       )
     );
     return { ...mouvement, produit: variation.produitMaj };
+  }
+
+  // =============================================================== Approvisionnement (lot 2.3)
+  // Mêmes règles et mêmes messages que apps/api/src/approvisionnement (packages/regles). Les lignes du journal (MouvementStock) sont écrites
+  // par le serveur et arrivent à la synchronisation ; ici, seuls le document et le stock changent, protégés jusqu'à confirmation.
+
+  /** Articles cités, avec les mêmes refus que le serveur (inconnu, plat). */
+  private articles(lignes: readonly { produitId: string; quantite: number }[]): Doc[] {
+    const refus = raisonRefusLignes(lignes.map((l) => ({ produitId: l.produitId, quantite: Number(l.quantite) })));
+    if (refus) throw erreur(400, refus);
+    return lignes.map((l) => {
+      const p = this.v.produit(l.produitId);
+      if (!p) throw erreur(400, MESSAGE_ARTICLES_INCONNUS);
+      if (p.typeProduit === "PLAT") throw erreur(400, MESSAGE_PLATS_SANS_STOCK);
+      return p;
+    });
+  }
+
+  /** Stock d'un article à un emplacement (null = principal : le total moins ce qui est rangé ailleurs, d'après ce que l'appareil connaît). */
+  private disponible(produit: Doc, emplacement: string | null): number {
+    if (emplacement !== null) return Number(this.s.obtenir("StockEmplacement", idStockEmplacement(produit.id, emplacement))?.quantite ?? 0);
+    return stockDuPrincipal(produit.stockActuel, this.s.lister("StockEmplacement").filter((l) => l.produitId === produit.id));
+  }
+
+  private principal(): string | null {
+    return this.ctx.utilisateur().pointDeVentePrincipalId ?? null;
+  }
+
+  /** Applique plusieurs variations de stock (une par article) et rassemble écritures et lignes protégées. */
+  private variations(liste: { produit: Doc; emplacement: string | null; delta: number }[]) {
+    const ecritures: OperationMagasin[] = [];
+    const touche: NonNullable<Operation["touche"]> = [];
+    for (const { produit, emplacement, delta } of liste) {
+      if (delta === 0) continue;
+      const v = this.varierStock(produit, emplacement, delta);
+      ecritures.push(...v.ecritures);
+      touche.push(...v.touche);
+    }
+    return { ecritures, touche };
+  }
+
+  async creerTransfert(d: { sourceId: string; destinationId: string; demandeId?: string; note?: string; lignes: { produitId: string; quantite: number }[] }) {
+    const u = this.ctx.utilisateur();
+    if (!peutEnvoyer(u.role)) throw erreur(403, MESSAGE_ENVOI_RESERVE);
+    const produits = this.articles(d.lignes);
+    if (d.sourceId === d.destinationId) throw erreur(400, MESSAGE_MEME_POINT);
+    const demande = d.demandeId ? this.s.obtenir("DemandeStock", d.demandeId) : undefined;
+    if (demande && demande.statut !== "EN_ATTENTE") throw erreur(409, MESSAGE_DEMANDE_DEJA_TRAITEE);
+    if (demande && demande.pointDeVenteId !== d.destinationId) throw erreur(400, MESSAGE_DEMANDE_AUTRE_DESTINATION);
+    const depart = emplacementDuPoint(d.sourceId, this.principal());
+    const lignes = d.lignes.map((l, i) => ({ produitId: produits[i].id, nom: produits[i].nom, quantiteEnvoyee: arrondiQuantite(Number(l.quantite)), quantiteRecue: null }));
+    for (let i = 0; i < lignes.length; i++) {
+      const dispo = this.disponible(produits[i], depart);
+      if (dispo - lignes[i].quantiteEnvoyee < 0) throw erreur(409, messageStockInsuffisant(produits[i].nom, dispo, lignes[i].quantiteEnvoyee));
+    }
+    const { ecritures, touche } = this.variations(lignes.map((l, i) => ({ produit: produits[i], emplacement: depart, delta: -l.quantiteEnvoyee })));
+    const maintenant = iso(this.ctx.maintenant());
+    const transfert = this.base({
+      id: uuid(), sourceId: d.sourceId, destinationId: d.destinationId, demandeId: d.demandeId ?? null, lignes, statut: "ENVOYE", note: texte(d.note) || null,
+      envoyeParId: u.userId, envoyeParNom: u.nom, recuParNom: null, recuLe: null, motifEcart: null, annuleParNom: null, annuleLe: null, motifAnnulation: null,
+    });
+    if (demande) {
+      ecritures.push(this.ecrire("DemandeStock", this.touche("DemandeStock", { ...demande, statut: "SERVIE", transfertId: transfert.id, traiteeParNom: u.nom, traiteeLe: maintenant })));
+      touche.push({ entiteType: "DemandeStock", id: demande.id });
+    }
+    const payload = { sourceId: d.sourceId, destinationId: d.destinationId, ...(d.demandeId ? { demandeId: d.demandeId } : {}), ...(texte(d.note) ? { note: texte(d.note) } : {}), lignes: d.lignes };
+    await this.agir([this.ecrire("TransfertStock", transfert), ...ecritures], this.creation("TransfertStock", transfert, payload, touche));
+    return transfert;
+  }
+
+  async recevoirTransfert(id: string, d: { lignes?: { produitId: string; quantiteRecue: number }[]; motif?: string } = {}) {
+    const u = this.ctx.utilisateur();
+    const t = this.s.obtenir("TransfertStock", id);
+    if (!t) throw erreur(404, MESSAGE_ENVOI_INCONNU);
+    if (t.statut !== "ENVOYE") throw erreur(409, MESSAGE_TRANSFERT_DEJA_TRAITE);
+    if (!peutRecevoir(u.role, u, t.destinationId)) throw erreur(403, MESSAGE_RECEPTION_AUTRE_POINT);
+    const recues = Object.fromEntries((d.lignes ?? []).map((l) => [l.produitId, Number(l.quantiteRecue)]));
+    const refus = raisonRefusReception(t.lignes, recues, d.motif);
+    if (refus) throw erreur(400, refus);
+    const apres = lignesRecues(t.lignes as { produitId: string; quantiteEnvoyee: number }[], recues);
+    const manque = manquesTransfert(apres).length > 0;
+    const arrivee = emplacementDuPoint(t.destinationId, this.principal());
+    const { ecritures, touche } = this.variations(
+      apres.flatMap((l) => {
+        const produit = this.v.produit(l.produitId);
+        return produit ? [{ produit, emplacement: arrivee, delta: l.quantiteRecue }] : [];
+      })
+    );
+    const maj = this.touche("TransfertStock", {
+      ...t, statut: "RECU", lignes: apres, recuParId: u.userId, recuParNom: u.nom, recuLe: iso(this.ctx.maintenant()), motifEcart: manque ? texte(d.motif) : null,
+    });
+    touche.push({ entiteType: "TransfertStock", id: t.id });
+    const payload = { transfertId: t.id, action: "RECEVOIR", ...(d.lignes?.length ? { lignes: d.lignes } : {}), ...(texte(d.motif) ? { motif: texte(d.motif) } : {}) };
+    await this.agir([this.ecrire("TransfertStock", maj), ...ecritures], { entiteType: "ActionTransfert", localId: uuid(), operation: "CREATE", payload, touche });
+    return maj;
+  }
+
+  async annulerTransfert(id: string, motifSaisi: string) {
+    const u = this.ctx.utilisateur();
+    if (!peutEnvoyer(u.role)) throw erreur(403, MESSAGE_ANNULATION_ENVOI_RESERVEE);
+    const motif = texte(motifSaisi);
+    if (!motif) throw erreur(400, MESSAGE_MOTIF_OBLIGATOIRE);
+    const t = this.s.obtenir("TransfertStock", id);
+    if (!t) throw erreur(404, MESSAGE_ENVOI_INCONNU);
+    if (t.statut !== "ENVOYE") throw erreur(409, MESSAGE_TRANSFERT_DEJA_TRAITE);
+    const depart = emplacementDuPoint(t.sourceId, this.principal());
+    const { ecritures, touche } = this.variations(
+      (t.lignes as { produitId: string; quantiteEnvoyee: number }[]).flatMap((l) => {
+        const produit = this.v.produit(l.produitId);
+        return produit ? [{ produit, emplacement: depart, delta: l.quantiteEnvoyee }] : [];
+      })
+    );
+    const maj = this.touche("TransfertStock", { ...t, statut: "ANNULE", annuleParNom: u.nom, annuleLe: iso(this.ctx.maintenant()), motifAnnulation: motif });
+    touche.push({ entiteType: "TransfertStock", id: t.id });
+    const demande = t.demandeId ? this.s.obtenir("DemandeStock", t.demandeId) : undefined;
+    if (demande && demande.statut === "SERVIE" && demande.transfertId === t.id) {
+      ecritures.push(this.ecrire("DemandeStock", this.touche("DemandeStock", { ...demande, statut: "EN_ATTENTE", transfertId: null, traiteeParNom: null, traiteeLe: null })));
+      touche.push({ entiteType: "DemandeStock", id: demande.id });
+    }
+    await this.agir([this.ecrire("TransfertStock", maj), ...ecritures], { entiteType: "ActionTransfert", localId: uuid(), operation: "CREATE", payload: { transfertId: t.id, action: "ANNULER", motif }, touche });
+    return maj;
+  }
+
+  async creerDemandeStock(d: { pointDeVenteId: string; note?: string; lignes: { produitId: string; quantite: number }[] }) {
+    const u = this.ctx.utilisateur();
+    const interdit = raisonRefusDemande(u.role, u, d.pointDeVenteId);
+    if (interdit) throw erreur(403, interdit);
+    const produits = this.articles(d.lignes);
+    const demande = this.base({
+      id: uuid(), pointDeVenteId: d.pointDeVenteId, note: texte(d.note) || null, statut: "EN_ATTENTE", demandeParId: u.userId, demandeParNom: u.nom,
+      traiteeParNom: null, traiteeLe: null, motifRefus: null, transfertId: null,
+      lignes: d.lignes.map((l, i) => ({ produitId: produits[i].id, nom: produits[i].nom, quantite: arrondiQuantite(Number(l.quantite)) })),
+    });
+    const payload = { pointDeVenteId: d.pointDeVenteId, ...(texte(d.note) ? { note: texte(d.note) } : {}), lignes: d.lignes };
+    await this.agir([this.ecrire("DemandeStock", demande)], this.creation("DemandeStock", demande, payload));
+    return demande;
+  }
+
+  private demandeEnAttente(id: string): Doc {
+    const demande = this.s.obtenir("DemandeStock", id);
+    if (!demande) throw erreur(404, MESSAGE_DEMANDE_INCONNUE);
+    if (demande.statut !== "EN_ATTENTE") throw erreur(409, MESSAGE_DEMANDE_DEJA_TRAITEE);
+    return demande;
+  }
+
+  async refuserDemandeStock(id: string, motifSaisi: string) {
+    const u = this.ctx.utilisateur();
+    if (!peutEnvoyer(u.role)) throw erreur(403, MESSAGE_REFUS_RESERVE);
+    const motif = texte(motifSaisi);
+    if (!motif) throw erreur(400, MESSAGE_MOTIF_OBLIGATOIRE);
+    const demande = this.demandeEnAttente(id);
+    const maj = this.touche("DemandeStock", { ...demande, statut: "REFUSEE", motifRefus: motif, traiteeParNom: u.nom, traiteeLe: iso(this.ctx.maintenant()) });
+    await this.agir([this.ecrire("DemandeStock", maj)], {
+      entiteType: "ActionDemande", localId: uuid(), operation: "CREATE", payload: { demandeId: demande.id, action: "REFUSER", motif }, touche: [{ entiteType: "DemandeStock", id: demande.id }],
+    });
+    return maj;
+  }
+
+  async annulerDemandeStock(id: string) {
+    const u = this.ctx.utilisateur();
+    const demande = this.s.obtenir("DemandeStock", id);
+    if (!demande) throw erreur(404, MESSAGE_DEMANDE_INCONNUE);
+    if (!peutAnnulerDemande(u.role, u, demande.pointDeVenteId)) throw erreur(403, MESSAGE_ANNULATION_DEMANDE_RESERVEE);
+    this.demandeEnAttente(id);
+    const maj = this.touche("DemandeStock", { ...demande, statut: "ANNULEE", traiteeParNom: u.nom, traiteeLe: iso(this.ctx.maintenant()) });
+    await this.agir([this.ecrire("DemandeStock", maj)], {
+      entiteType: "ActionDemande", localId: uuid(), operation: "CREATE", payload: { demandeId: demande.id, action: "ANNULER" }, touche: [{ entiteType: "DemandeStock", id: demande.id }],
+    });
+    return maj;
+  }
+
+  async creerLivraison(d: { fournisseurId?: string; pointDeVenteId: string; reference?: string; note?: string; lignes: { produitId: string; quantite: number; colis?: number; prixAchatUnitaire?: number }[] }) {
+    const u = this.ctx.utilisateur();
+    if (!peutEnregistrerLivraison(u.role)) throw erreur(403, MESSAGE_LIVRAISON_RESERVEE);
+    const produits = this.articles(d.lignes);
+    const fournisseur = d.fournisseurId ? this.s.obtenir("Fournisseur", d.fournisseurId) : undefined;
+    if (d.fournisseurId && !fournisseur) throw erreur(400, MESSAGE_FOURNISSEUR_INCONNU);
+    const arrivee = emplacementDuPoint(d.pointDeVenteId, this.principal());
+    const lignes = d.lignes.map((l, i) => ({
+      produitId: produits[i].id, nom: produits[i].nom, quantite: arrondiQuantite(Number(l.quantite)), colis: l.colis ?? null,
+      prixAchatUnitaire: l.prixAchatUnitaire === undefined || l.prixAchatUnitaire === null ? null : String(Math.round(Number(l.prixAchatUnitaire) * 10000) / 10000),
+      devise: produits[i].devise,
+    }));
+    const { ecritures, touche } = this.variations(lignes.map((l, i) => ({ produit: produits[i], emplacement: arrivee, delta: l.quantite })));
+    const livraison = this.base({
+      id: uuid(), fournisseurId: d.fournisseurId ?? null, fournisseurNom: fournisseur?.nom ?? null, pointDeVenteId: d.pointDeVenteId, reference: texte(d.reference).slice(0, 80) || null,
+      note: texte(d.note) || null, lignes, statut: "ENREGISTREE", creeParId: u.userId, creeParNom: u.nom, valideeParNom: null, valideeLe: null,
+    });
+    await this.agir([this.ecrire("LivraisonStock", livraison), ...ecritures], this.creation("LivraisonStock", livraison, { ...d }, touche));
+    return livraison;
   }
 
   // =============================================================== Clients

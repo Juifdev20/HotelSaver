@@ -236,7 +236,8 @@ describe("NotificationsService — effacer et disparition (30 min après lecture
   it("effacer : même portée que la liste (hôtel + rôle), puis la notification est datée d'autrefois pour MOI seulement", async () => {
     const { service, prisma } = creer();
     await service.effacer(CAFETARIA, "n-9");
-    expect(prisma.notification.findFirst).toHaveBeenCalledWith({ where: { id: "n-9", hotelId: "hotel-A", roles: { has: "CAFETARIA" } }, select: { id: true } });
+    // Lot 2.3 : un vendeur ne voit, des notifications ciblées sur un point de vente, que celles de son point (ici : aucun point connu).
+    expect(prisma.notification.findFirst).toHaveBeenCalledWith({ where: { id: "n-9", hotelId: "hotel-A", roles: { has: "CAFETARIA" }, OR: [{ pointDeVenteId: null }] }, select: { id: true } });
     expect(prisma.notificationLue.createMany).toHaveBeenCalledWith({ data: [{ notificationId: "n-9", utilisateurId: "u-caf", luLe: new Date(0) }], skipDuplicates: true });
     expect(prisma.notificationLue.updateMany).toHaveBeenCalledWith({ where: { notificationId: { in: ["n-9"] }, utilisateurId: "u-caf" }, data: { luLe: new Date(0) } });
   });
@@ -299,5 +300,11 @@ describe("NotificationsService.emettre — alerte de stock coupée par un utilis
     const { service, alertesStock } = creer();
     await service.emettre(emission(messages.arriveesDuJour({ arrivees: 1, departs: 0 })));
     expect(alertesStock.utilisateursAyantCoupe).not.toHaveBeenCalled();
+  });
+
+  it("lot 2.3 : un vendeur affecté à un comptoir ne voit que les notifications de SON comptoir (et celles destinées à tous)", async () => {
+    const { service, prisma } = creer();
+    await service.lister({ ...CAFETARIA, pointDeVenteId: "vip", pointDeVentePrincipalId: "principal" }, {});
+    expect(prisma.notification.findMany.mock.calls[0][0].where).toMatchObject({ OR: [{ pointDeVenteId: null }, { pointDeVenteId: "vip" }] });
   });
 });

@@ -12,6 +12,8 @@ export const ALIAS = "_alias";
 export const COLLECTIONS_MIROIR: readonly EntitePull[] = [
   "Chambre", "Reservation", "Client", "Produit", "MouvementStock", "CompteCafeteria", "SousCompte", "LigneCommande", "Depense", "Facture", "VenteCafeteria",
   "StockEmplacement",
+  // Lot 2.3 : approvisionnement (Fournisseur : lu seulement, pour choisir le fournisseur d'une livraison sans connexion).
+  "TransfertStock", "DemandeStock", "LivraisonStock", "Fournisseur",
 ];
 
 interface LigneFile extends LigneFileAttente {

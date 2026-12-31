@@ -13,7 +13,12 @@ export interface EmissionNotification extends MessageNotification {
   roles: Role[];
   /** Même clé = même alerte : n'est émise qu'une fois pour cet hôtel (ex. `depart:<reservationId>`). */
   cleDedup?: string;
+  /** Lot 2.3 : seuls les VENDEURS de ce point de vente la reçoivent (les autres rôles listés la reçoivent tous). */
+  pointDeVenteId?: string | null;
 }
+
+/** Rôles qui travaillent à UN point de vente : une notification ciblée sur un point ne va qu'aux vendeurs de ce point. */
+const ROLES_VENDEURS: RolePrisma[] = ["CAFETARIA", "RESTAURANT"] as RolePrisma[];
 
 const LIMITE_PAR_DEFAUT = 50;
 const JOURS_CONSERVATION_NOTIFICATIONS = 60;
@@ -31,7 +36,15 @@ function visiblesPour(utilisateur: UtilisateurAuthentifie, maintenant = new Date
     hotelId: utilisateur.hotelId,
     roles: { has: enRole(utilisateur.role) },
     NOT: { lectures: { some: { utilisateurId: utilisateur.userId, luLe: { lt: limite } } } },
+    ...ciblagePointDeVente(utilisateur),
   };
+}
+
+/** Un vendeur ne voit, des notifications ciblées sur un point de vente, que celles de SON point (le principal s'il n'est affecté nulle part). */
+function ciblagePointDeVente(utilisateur: UtilisateurAuthentifie): Prisma.NotificationWhereInput {
+  if (!ROLES_VENDEURS.includes(enRole(utilisateur.role))) return {};
+  const point = utilisateur.pointDeVenteId ?? utilisateur.pointDeVentePrincipalId ?? null;
+  return { OR: [{ pointDeVenteId: null }, ...(point ? [{ pointDeVenteId: point }] : [])] };
 }
 
 @Injectable()
@@ -62,6 +75,7 @@ export class NotificationsService {
             roles: emission.roles.map(enRole),
             lien: emission.lien as unknown as Prisma.InputJsonValue,
             cleDedup: emission.cleDedup,
+            pointDeVenteId: emission.pointDeVenteId ?? null,
           },
         });
       } catch (erreur) {
@@ -75,11 +89,12 @@ export class NotificationsService {
         emission.type === "STOCK_BAS" || emission.type === "STOCK_EPUISE"
           ? await this.alertesStock.utilisateursAyantCoupe(emission.hotelId, emission.lien.id)
           : new Set<string>();
+      const cible = emission.pointDeVenteId ? await this.vendeursDuPoint(emission.hotelId, emission.pointDeVenteId) : {};
       const appareils = await this.prisma.appareilPush.findMany({
         where: {
           hotelId: emission.hotelId,
           actif: true,
-          utilisateur: { actif: true, role: { in: emission.roles.map(enRole) }, ...(ayantCoupe.size > 0 ? { id: { notIn: [...ayantCoupe] } } : {}) },
+          utilisateur: { actif: true, role: { in: emission.roles.map(enRole) }, ...(ayantCoupe.size > 0 ? { id: { notIn: [...ayantCoupe] } } : {}), ...cible },
         },
         select: { jeton: true },
       });
@@ -95,6 +110,13 @@ export class NotificationsService {
     } catch (erreur) {
       this.logger.error(`Notification ${emission.type} non émise : ${(erreur as Error).message}`);
     }
+  }
+
+  /** Filtre des destinataires d'une notification ciblée : tout rôle non vendeur, et les vendeurs de CE point (le principal : aussi ceux sans point). */
+  private async vendeursDuPoint(hotelId: string, pointDeVenteId: string): Promise<Prisma.UtilisateurWhereInput> {
+    const hotel = await this.prisma.hotel.findUnique({ where: { id: hotelId }, select: { pointDeVentePrincipalId: true } });
+    const principal = hotel?.pointDeVentePrincipalId === pointDeVenteId;
+    return { OR: [{ role: { notIn: ROLES_VENDEURS } }, { pointDeVenteId }, ...(principal ? [{ pointDeVenteId: null }] : [])] };
   }
 
   /** Notifications de MON hôtel destinées à MON rôle (le `hotelId` vient du jeton, jamais du client). */
@@ -126,7 +148,7 @@ export class NotificationsService {
   async marquerLue(utilisateur: UtilisateurAuthentifie, id: string): Promise<void> {
     // Même portée que la liste : impossible de marquer (ni de deviner) la notification d'un autre hôtel ou d'un autre rôle.
     const notification = await this.prisma.notification.findFirst({
-      where: { id, hotelId: utilisateur.hotelId, roles: { has: enRole(utilisateur.role) } },
+      where: { id, hotelId: utilisateur.hotelId, roles: { has: enRole(utilisateur.role) }, ...ciblagePointDeVente(utilisateur) },
       select: { id: true },
     });
     if (!notification) throw new NotFoundException("Notification introuvable.");
@@ -136,7 +158,7 @@ export class NotificationsService {
   /** Efface UNE notification de MA liste (les autres personnes la gardent). Même portée que la liste : impossible d'effacer celle d'un autre hôtel ou rôle. */
   async effacer(utilisateur: UtilisateurAuthentifie, id: string): Promise<void> {
     const notification = await this.prisma.notification.findFirst({
-      where: { id, hotelId: utilisateur.hotelId, roles: { has: enRole(utilisateur.role) } },
+      where: { id, hotelId: utilisateur.hotelId, roles: { has: enRole(utilisateur.role) }, ...ciblagePointDeVente(utilisateur) },
       select: { id: true },
     });
     if (!notification) throw new NotFoundException("Notification introuvable.");

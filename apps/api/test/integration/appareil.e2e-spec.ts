@@ -278,6 +278,60 @@ decrire("Appareils hors ligne face au vrai serveur", () => {
     await p.utilisateur.update({ where: { id: vendeur.id }, data: { actif: false } });
   });
 
+  it("lot 2.3 — le magasin envoie sans connexion, le comptoir reçoit sans connexion avec un manque : le serveur suit (stocks, perte, envoi reçu)", async () => {
+    // Principal = comptoir du jeu ; magasin du jeu (30 bières) ; « VIP3-A » reçoit. Un magasinier et un vendeur VIP, chacun sur son appareil.
+    await p.hotel.update({ where: { id: A.hotelId }, data: { pointDeVentePrincipalId: A.pointDeVenteId } });
+    const vip = await p.pointDeVente.create({ data: { hotelId: A.hotelId, nom: "VIP3-A" } });
+    const mag = await p.utilisateur.create({ data: { hotelId: A.hotelId, nom: "Magasinier A", role: "MAGASINIER", supabaseAuthId: "A-auth-mag", email: "A-auth-mag@exemple.test" } });
+    const vend = await p.utilisateur.create({ data: { hotelId: A.hotelId, nom: "Vendeur VIP3 A", role: "CAFETARIA", supabaseAuthId: "A-auth-vip3", email: "A-auth-vip3@exemple.test", pointDeVenteId: vip.id } });
+    const ligneMagasin = `${A.produitId}:${A.magasinId}`;
+    const ligneVip = `${A.produitId}:${vip.id}`;
+    await p.stockEmplacement.upsert({ where: { id: ligneMagasin }, create: { id: ligneMagasin, hotelId: A.hotelId, produitId: A.produitId, pointDeVenteId: A.magasinId, quantite: 30 }, update: { quantite: 30 } });
+    await p.produit.update({ where: { id: A.produitId }, data: { stockActuel: { increment: 30 }, syncVersion: { increment: 1 } } });
+    const totalAvant = Number((await p.produit.findUnique({ where: { id: A.produitId } })).stockActuel);
+
+    const ouvrir = async (sub: string, dev: string, profil: Record<string, unknown>) => {
+      const m = await ouvrirMiroir({ persistance: new PersistanceMemoire(), baseUrl: url, getAccessToken: () => jwt.sign({ sub, dev }, SECRET), utilisateur: () => profil as any });
+      appareils.push(m);
+      await synchroniser(m);
+      return m;
+    };
+    const m1 = await ouvrir("A-auth-mag", "M1", { userId: mag.id, hotelId: A.hotelId, role: "MAGASINIER", nom: "Magasinier A", pointDeVentePrincipalId: A.pointDeVenteId });
+    coupes.add("M1");
+    await expect(m1.client.creerTransfert({ sourceId: A.magasinId, destinationId: vip.id, lignes: [{ produitId: A.produitId, quantite: 31 }] })).rejects.toThrow(/Stock insuffisant/);
+    const envoi = await m1.client.creerTransfert({ sourceId: A.magasinId, destinationId: vip.id, lignes: [{ produitId: A.produitId, quantite: 24 }] });
+    expect(envoi.statut).toBe("ENVOYE");
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(m1);
+    expect(await m1.actionsEnAttente()).toBe(0);
+    expect(Number((await p.stockEmplacement.findUnique({ where: { id: ligneMagasin } })).quantite)).toBe(6);
+    expect(Number((await p.produit.findUnique({ where: { id: A.produitId } })).stockActuel)).toBe(totalAvant - 24);
+    const serveur = await p.transfertStock.findFirst({ where: { hotelId: A.hotelId, destinationId: vip.id } });
+    expect(serveur.statut).toBe("ENVOYE");
+
+    const v = await ouvrir("A-auth-vip3", "V3", { userId: vend.id, hotelId: A.hotelId, role: "CAFETARIA", nom: "Vendeur VIP3 A", pointDeVenteId: vip.id, pointDeVentePrincipalId: A.pointDeVenteId });
+    const aRecevoir = (await v.client.listerTransferts()).find((t) => t.id === serveur.id)!;
+    expect(aRecevoir.statut).toBe("ENVOYE");
+    coupes.add("V3");
+    await v.client.recevoirTransfert(serveur.id, { lignes: [{ produitId: A.produitId, quantiteRecue: 22 }], motif: "2 bouteilles cassées" });
+    expect(Number((await v.client.listerProduits()).find((x) => x.id === A.produitId)!.stockActuel)).toBe(22);
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(v);
+    expect(await v.actionsEnAttente()).toBe(0);
+    expect(Number((await p.stockEmplacement.findUnique({ where: { id: ligneVip } })).quantite)).toBe(22);
+    expect(Number((await p.produit.findUnique({ where: { id: A.produitId } })).stockActuel)).toBe(totalAvant - 2);
+    expect(await p.transfertStock.findUnique({ where: { id: serveur.id } })).toMatchObject({ statut: "RECU", recuParNom: "Vendeur VIP3 A", motifEcart: "2 bouteilles cassées" });
+    const perte = await p.mouvementStock.findFirst({ where: { hotelId: A.hotelId, type: "PERTE", pointDeVenteId: vip.id } });
+    expect(Number(perte.quantite)).toBe(2);
+
+    // Remise en état : plus de stock séparé, comptes désactivés, plus de comptoir principal.
+    await p.stockEmplacement.deleteMany({ where: { id: { in: [ligneMagasin, ligneVip] } } });
+    await p.produit.update({ where: { id: A.produitId }, data: { stockActuel: { decrement: 28 } } });
+    await p.utilisateur.updateMany({ where: { id: { in: [mag.id, vend.id] } }, data: { actif: false } });
+  });
+
   it("deux changements d'état d'une chambre faits hors ligne, l'un sur l'autre : aucun faux conflit", async () => {
     const recep = await creerAppareil("R6", A, "recep");
     await synchroniser(recep);

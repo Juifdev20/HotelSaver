@@ -268,4 +268,49 @@ export const messages = {
       lien: { ecran: "comptes-ouverts", id: p.compteId },
     };
   },
+  // ── Approvisionnement (lot 2.3) ──
+  demandeStock(p: { point: string; articles: number; demandeId: string }): MessageNotification {
+    return {
+      type: "DEMANDE_STOCK",
+      titre: `Demande de stock : ${p.point}`,
+      corps: `${p.point} demande ${pluriel(p.articles, "article", "articles")}. À préparer et envoyer.`,
+      lien: { ecran: "approvisionnement", id: p.demandeId },
+    };
+  },
+
+  demandeStockRefusee(p: { point: string; motif: string; demandeId: string }): MessageNotification {
+    return {
+      type: "DEMANDE_STOCK_REFUSEE",
+      titre: "Demande de stock refusée",
+      corps: `Demande de ${p.point} refusée : ${p.motif}`,
+      lien: { ecran: "approvisionnement", id: p.demandeId },
+    };
+  },
+
+  envoiStock(p: { source: string; destination: string; articles: number; transfertId: string }): MessageNotification {
+    return {
+      type: "ENVOI_STOCK",
+      titre: `Stock en route vers ${p.destination}`,
+      corps: `${p.source} envoie ${pluriel(p.articles, "article", "articles")}. Comptez et confirmez la réception.`,
+      lien: { ecran: "approvisionnement", id: p.transfertId },
+    };
+  },
+
+  ecartReception(p: { source: string; destination: string; manques: string; motif: string; transfertId: string }): MessageNotification {
+    return {
+      type: "ECART_RECEPTION",
+      titre: `Écart à la réception : ${p.destination}`,
+      corps: `Envoi de ${p.source} : il manque ${p.manques}. Motif : ${p.motif}`,
+      lien: { ecran: "approvisionnement", id: p.transfertId },
+    };
+  },
+
+  livraisonAValider(p: { fournisseur: string; articles: number; livraisonId: string }): MessageNotification {
+    return {
+      type: "LIVRAISON_A_VALIDER",
+      titre: "Livraison à valider",
+      corps: `${p.fournisseur} · ${pluriel(p.articles, "article", "articles")} reçus. Vérifiez les prix d'achat.`,
+      lien: { ecran: "approvisionnement", id: p.livraisonId },
+    };
+  },
 };

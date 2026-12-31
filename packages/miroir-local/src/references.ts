@@ -10,6 +10,9 @@ export const CLES_REFERENCE = [
   "ligneId",
   "venteId",
   "factureId",
+  // Approvisionnement (lot 2.3) : un envoi qui sert une demande, une demande servie par un envoi, un ordre sur un envoi ou une demande.
+  "transfertId",
+  "demandeId",
 ] as const;
 
 export function uuid(): string {
@@ -30,6 +33,11 @@ export function reecrireReferences<T extends Record<string, any>>(objet: T, anci
       copie ??= { ...objet };
       copie[cle] = nouveau;
     }
+  }
+  // Lignes d'un document d'approvisionnement (lot 2.3) : un article créé sans connexion, enregistré entre-temps.
+  if (Array.isArray(objet.lignes) && objet.lignes.some((l: any) => l?.produitId === ancien)) {
+    copie ??= { ...objet };
+    copie.lignes = objet.lignes.map((l: any) => (l?.produitId === ancien ? { ...l, produitId: nouveau } : l));
   }
   return copie as T | null;
 }

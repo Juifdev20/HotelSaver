@@ -62,6 +62,8 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     ["/sync/pull?depuis=1970-01-01T00:00:00.000Z", "patron", true],
     // Lot 2 (31/12/2026)
     ["/fournisseurs", "patron", true], ["/points-de-vente", "caf", true], ["/stock/emplacements", "patron", true],
+    ["/approvisionnement/transferts", "patron", true], ["/approvisionnement/demandes", "patron", true], ["/approvisionnement/livraisons", "patron", true],
+    ["/approvisionnement/transferts", "caf", true], ["/approvisionnement/demandes", "caf", true],
   ];
 
   describe("une liste ne contient jamais un identifiant de l'autre hôtel", () => {
@@ -102,6 +104,17 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     { nom: "modifier le prix d'un produit (patron)", methode: "patch", chemin: (o) => `/produits/${o.produitId}`, role: "patron", corps: () => ({ prix: 999 }) },
     { nom: "modifier un fournisseur", methode: "patch", chemin: (o) => `/fournisseurs/${o.fournisseurId}`, role: "patron", corps: () => ({ nom: "Piraté" }) },
     { nom: "entrée de stock dans le comptoir d'un autre hôtel", methode: "post", chemin: () => `/stock`, role: "patron", corps: (o, moi) => ({ produitId: moi.produitId, type: "ENTREE", quantite: 3, pointDeVenteId: o.pointDeVenteId }) },
+    { nom: "recevoir l'envoi d'un autre hôtel", methode: "post", chemin: (o) => `/approvisionnement/transferts/${o.transfertId}/recevoir`, role: "patron", corps: () => ({}) },
+    { nom: "annuler l'envoi d'un autre hôtel", methode: "post", chemin: (o) => `/approvisionnement/transferts/${o.transfertId}/annuler`, role: "patron", corps: () => ({ motif: "piraté" }) },
+    { nom: "envoyer du stock entre les points de vente d'un autre hôtel", methode: "post", chemin: () => `/approvisionnement/transferts`, role: "patron", corps: (o, moi) => ({ sourceId: o.magasinId, destinationId: o.pointDeVenteId, lignes: [{ produitId: moi.produitId, quantite: 1 }] }) },
+    { nom: "envoyer un produit d'un autre hôtel", methode: "post", chemin: () => `/approvisionnement/transferts`, role: "patron", corps: (o, moi) => ({ sourceId: moi.magasinId, destinationId: moi.pointDeVenteId, lignes: [{ produitId: o.produitId, quantite: 1 }] }) },
+    { nom: "servir la demande d'un autre hôtel", methode: "post", chemin: () => `/approvisionnement/transferts`, role: "patron", corps: (o, moi) => ({ sourceId: moi.magasinId, destinationId: moi.pointDeVenteId, demandeId: o.demandeId, lignes: [{ produitId: moi.produitId, quantite: 1 }] }) },
+    { nom: "refuser la demande d'un autre hôtel", methode: "post", chemin: (o) => `/approvisionnement/demandes/${o.demandeId}/refuser`, role: "patron", corps: () => ({ motif: "piraté" }) },
+    { nom: "annuler la demande d'un autre hôtel", methode: "post", chemin: (o) => `/approvisionnement/demandes/${o.demandeId}/annuler`, role: "patron", corps: () => ({}) },
+    { nom: "demander du stock pour le comptoir d'un autre hôtel", methode: "post", chemin: () => `/approvisionnement/demandes`, role: "patron", corps: (o, moi) => ({ pointDeVenteId: o.pointDeVenteId, lignes: [{ produitId: moi.produitId, quantite: 1 }] }) },
+    { nom: "valider la livraison d'un autre hôtel", methode: "post", chemin: (o) => `/approvisionnement/livraisons/${o.livraisonId}/valider`, role: "patron", corps: () => ({}) },
+    { nom: "livraison avec le fournisseur d'un autre hôtel", methode: "post", chemin: () => `/approvisionnement/livraisons`, role: "patron", corps: (o, moi) => ({ fournisseurId: o.fournisseurId, pointDeVenteId: moi.magasinId, lignes: [{ produitId: moi.produitId, quantite: 1 }] }) },
+    { nom: "livraison vers le magasin d'un autre hôtel", methode: "post", chemin: () => `/approvisionnement/livraisons`, role: "patron", corps: (o, moi) => ({ pointDeVenteId: o.magasinId, lignes: [{ produitId: moi.produitId, quantite: 1 }] }) },
     { nom: "modifier un point de vente", methode: "patch", chemin: (o) => `/points-de-vente/${o.pointDeVenteId}`, role: "patron", corps: () => ({ actif: false }) },
     { nom: "lire un compte cafétaria", methode: "get", chemin: (o) => `/cafeteria/comptes/${o.compteId}`, role: "caf" },
     { nom: "compte par référence", methode: "get", chemin: (o) => `/cafeteria/comptes/par-reference/${o.compteReference}`, role: "caf" },

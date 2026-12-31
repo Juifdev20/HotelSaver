@@ -19,6 +19,10 @@ export const ENTITES_PUSH = [
   "VenteCafeteria",
   // Fiche client (pièce d'identité, coordonnées) : modifiable hors ligne, jamais créée directement (elle naît dans une réservation).
   "Client",
+  // Approvisionnement (lot 2.3) : envois entre points de vente, demandes des comptoirs, livraisons des fournisseurs.
+  "TransfertStock",
+  "DemandeStock",
+  "LivraisonStock",
 ] as const;
 export type EntitePush = (typeof ENTITES_PUSH)[number];
 
@@ -28,7 +32,7 @@ export type EntitePush = (typeof ENTITES_PUSH)[number];
  * « ordre »), sont rejouables sans effet double, et le serveur applique ses règles habituelles : un ordre devenu
  * impossible (réservation annulée entre-temps) est refusé avec son motif, jamais forcé.
  */
-export const COMMANDES_PUSH = ["ActionReservation", "ActionLigne", "ActionCompte"] as const;
+export const COMMANDES_PUSH = ["ActionReservation", "ActionLigne", "ActionCompte", "ActionTransfert", "ActionDemande"] as const;
 export type CommandePush = (typeof COMMANDES_PUSH)[number];
 
 /** Tout ce que POST /sync/push accepte. */
@@ -38,8 +42,9 @@ export type TypeOperationPush = (typeof TYPES_OPERATION_PUSH)[number];
 export const ACTIONS_RESERVATION = ["CONFIRMER", "ANNULER", "CHECK_IN", "CHECK_OUT"] as const;
 export type ActionReservation = (typeof ACTIONS_RESERVATION)[number];
 
-/** Lus seulement (jamais envoyés tels quels) : `StockEmplacement` (lot 2.2) change par les ventes et les mouvements, jamais directement. */
-export const ENTITES_PULL = [...ENTITES_PUSH, "StockEmplacement"] as const;
+/** Lus seulement (jamais envoyés tels quels) : `StockEmplacement` (lot 2.2) change par les ventes et les mouvements, jamais directement ;
+ * `Fournisseur` (lot 2.3) est lu pour choisir le fournisseur d'une livraison saisie sans connexion (il se crée en ligne). */
+export const ENTITES_PULL = [...ENTITES_PUSH, "StockEmplacement", "Fournisseur"] as const;
 export type EntitePull = (typeof ENTITES_PULL)[number];
 
 /** Nom de l'accesseur PrismaClient correspondant à chaque type d'entité. */
@@ -56,4 +61,8 @@ export const ACCESSEUR_PRISMA: Record<EntitePull, string> = {
   VenteCafeteria: "venteCafeteria",
   Depense: "depense",
   StockEmplacement: "stockEmplacement",
+  TransfertStock: "transfertStock",
+  DemandeStock: "demandeStock",
+  LivraisonStock: "livraisonStock",
+  Fournisseur: "fournisseur",
 };

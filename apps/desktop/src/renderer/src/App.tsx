@@ -33,6 +33,7 @@ import { FournisseurVente, useVente } from "./vente/ContexteVente";
 import { EcranComptesOuverts } from "./screens/EcranComptesOuverts";
 import { EcranCompteCafeteria } from "./screens/EcranCompteCafeteria";
 import { EcranFournisseurs } from "./screens/EcranFournisseurs";
+import { EcranApprovisionnement } from "./screens/EcranApprovisionnement";
 import { EcranMenu } from "./screens/EcranMenu";
 import { EcranStock } from "./screens/EcranStock";
 import { EcranRapports } from "./screens/EcranRapports";
@@ -791,6 +792,8 @@ export function App() {
       );
     } else if (page === "fournisseurs") {
       contenu = <EcranFournisseurs client={client} />;
+    } else if (page === "approvisionnement") {
+      contenu = <EcranApprovisionnement client={client} utilisateur={utilisateur} />;
     } else if (page === "menu") {
       contenu = <EcranMenu client={client} utilisateur={utilisateur} interfaceImprimante={configuration.imprimanteInterface} />;
     } else if (page === "stock" || page === "inventaire") {

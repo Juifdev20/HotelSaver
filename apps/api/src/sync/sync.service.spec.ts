@@ -20,6 +20,10 @@ function creerPrismaMock() {
     venteCafeteria: { findMany: jest.fn().mockResolvedValue([]) },
     depense: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     stockEmplacement: { findMany: jest.fn().mockResolvedValue([]) },
+    transfertStock: { findMany: jest.fn().mockResolvedValue([]) },
+    demandeStock: { findMany: jest.fn().mockResolvedValue([]) },
+    livraisonStock: { findMany: jest.fn().mockResolvedValue([]) },
+    fournisseur: { findMany: jest.fn().mockResolvedValue([]) },
     suppression: { findMany: jest.fn().mockResolvedValue([]) },
     syncCorrespondance: {
       create: jest.fn().mockResolvedValue({ id: "corr-1" }),
@@ -46,6 +50,7 @@ describe("SyncService", () => {
   let cafeteriaService: any;
   let depensesService: any;
   let facturesService: any;
+  let approvisionnement: any;
   let service: SyncService;
 
   beforeEach(() => {
@@ -57,7 +62,71 @@ describe("SyncService", () => {
     cafeteriaService = { ouvrirCompte: jest.fn(), ajouterSousCompte: jest.fn(), ajouterLigne: jest.fn(), fermerCompte: jest.fn(), annulerCompte: jest.fn() };
     depensesService = { creer: jest.fn(), modifier: jest.fn() };
     facturesService = { create: jest.fn() };
-    service = new SyncService(prisma, chambresService, reservationsService, produitsService, stockService, cafeteriaService, depensesService, facturesService, { update: jest.fn() } as any, { emettre: jest.fn() } as any);
+    approvisionnement = {
+      creerTransfert: jest.fn(),
+      recevoirTransfert: jest.fn().mockResolvedValue({ syncVersion: 2 }),
+      annulerTransfert: jest.fn(),
+      creerDemande: jest.fn(),
+      refuserDemande: jest.fn(),
+      annulerDemande: jest.fn(),
+      creerLivraison: jest.fn(),
+    };
+    service = new SyncService(
+      prisma, chambresService, reservationsService, produitsService, stockService, cafeteriaService, depensesService, facturesService,
+      { update: jest.fn() } as any, { emettre: jest.fn() } as any, approvisionnement
+    );
+  });
+
+  describe("approvisionnement (lot 2.3)", () => {
+    const magasinier = { userId: "u-mag", supabaseAuthId: "a4", role: Role.MAGASINIER, nom: "M", hotelId: HOTEL_ID };
+    const P1 = "11111111-1111-4111-8111-111111111111";
+    const P2 = "22222222-2222-4222-8222-222222222222";
+    const A = "33333333-3333-4333-8333-333333333333";
+
+    it("un envoi fait sans connexion passe au service en mode hors ligne, l'article créé plus tôt dans la file remplacé par son vrai identifiant", async () => {
+      prisma.syncCorrespondance.findMany.mockResolvedValue([{ localId: "local-produit", remoteId: A }]);
+      approvisionnement.creerTransfert.mockResolvedValue({ id: "t-1", syncVersion: 1 });
+      const { resultats } = await service.push(
+        {
+          operations: [
+            { entiteType: "TransfertStock", localId: "local-t", operation: "CREATE", payload: { sourceId: P1, destinationId: P2, lignes: [{ produitId: "local-produit", quantite: 6 }] } },
+          ],
+        } as any,
+        magasinier
+      );
+      expect(resultats[0]).toMatchObject({ statut: "SYNCED", remoteId: "t-1" });
+      const [dto, , options] = approvisionnement.creerTransfert.mock.calls[0];
+      expect(dto.lignes[0]).toMatchObject({ produitId: A, quantite: 6 });
+      expect(options).toEqual({ horsLigne: true });
+    });
+
+    it("la réception d'un envoi (ordre ActionTransfert) passe les quantités comptées et le motif", async () => {
+      const { resultats } = await service.push(
+        {
+          operations: [
+            { entiteType: "ActionTransfert", localId: "o-1", operation: "CREATE", payload: { transfertId: "t-1", action: "RECEVOIR", lignes: [{ produitId: A, quantiteRecue: 4 }], motif: "cassé" } },
+          ],
+        } as any,
+        cafetaria
+      );
+      expect(resultats[0]).toMatchObject({ statut: "SYNCED", remoteId: "t-1", syncVersion: 2 });
+      expect(approvisionnement.recevoirTransfert).toHaveBeenCalledWith("t-1", expect.objectContaining({ motif: "cassé", lignes: [expect.objectContaining({ produitId: A, quantiteRecue: 4 })] }), cafetaria);
+    });
+
+    it("un vendeur ne peut pas créer d'envoi", async () => {
+      const { resultats } = await service.push(
+        { operations: [{ entiteType: "TransfertStock", localId: "x", operation: "CREATE", payload: { sourceId: P1, destinationId: P2, lignes: [{ produitId: A, quantite: 1 }] } }] } as any,
+        cafetaria
+      );
+      expect(resultats[0].statut).toBe("ERROR");
+      expect(approvisionnement.creerTransfert).not.toHaveBeenCalled();
+    });
+
+    it("un vendeur ne reçoit que les envois et demandes de son point de vente", async () => {
+      await service.pull({ depuis: "2026-01-01T00:00:00.000Z", entites: "TransfertStock,DemandeStock" } as any, { ...cafetaria, pointDeVenteId: "vip" } as any);
+      expect(prisma.transfertStock.findMany.mock.calls[0][0].where).toMatchObject({ OR: [{ sourceId: "vip" }, { destinationId: "vip" }] });
+      expect(prisma.demandeStock.findMany.mock.calls[0][0].where).toMatchObject({ pointDeVenteId: "vip" });
+    });
   });
 
   describe("push — CREATE", () => {
@@ -314,6 +383,10 @@ describe("SyncService", () => {
           "VenteCafeteria",
           "Depense",
           "StockEmplacement",
+          "TransfertStock",
+          "DemandeStock",
+          "LivraisonStock",
+          "Fournisseur",
           "_meta",
         ].sort()
       );

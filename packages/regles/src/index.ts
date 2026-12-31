@@ -21,3 +21,4 @@ export * from "./acomptes-encaisses";
 export * from "./organisation";
 export * from "./conditionnement";
 export * from "./stock-emplacement";
+export * from "./approvisionnement";

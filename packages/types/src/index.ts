@@ -85,6 +85,90 @@ export interface RepartitionStock {
   parEmplacement: { pointDeVenteId: string; quantite: number }[];
 }
 
+/** Lot 2.3 : une ligne d'envoi entre deux points de vente (quantités en pièces). `quantiteRecue` null tant que l'envoi est en route. */
+export interface LigneTransfert {
+  produitId: string;
+  nom: string;
+  quantiteEnvoyee: number;
+  quantiteRecue: number | null;
+}
+
+/** Envoi de stock d'un point de vente à un autre (magasin → comptoir…), entité synchronisée. */
+export interface TransfertStock {
+  id: string;
+  sourceId: string;
+  destinationId: string;
+  /** Demande du comptoir que cet envoi sert, s'il y en a une. */
+  demandeId: string | null;
+  lignes: LigneTransfert[];
+  statut: "ENVOYE" | "RECU" | "ANNULE";
+  note: string | null;
+  envoyeParNom: string;
+  recuParNom: string | null;
+  recuLe: string | null;
+  motifEcart: string | null;
+  annuleParNom: string | null;
+  annuleLe: string | null;
+  motifAnnulation: string | null;
+  createdAt: string;
+  updatedAt: string;
+  syncVersion: number;
+}
+
+export interface LigneDemande {
+  produitId: string;
+  nom: string;
+  quantite: number;
+}
+
+/** Demande de stock d'un comptoir au magasin, entité synchronisée. */
+export interface DemandeStock {
+  id: string;
+  pointDeVenteId: string;
+  lignes: LigneDemande[];
+  note: string | null;
+  statut: "EN_ATTENTE" | "SERVIE" | "REFUSEE" | "ANNULEE";
+  demandeParNom: string;
+  traiteeParNom: string | null;
+  traiteeLe: string | null;
+  motifRefus: string | null;
+  transfertId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  syncVersion: number;
+}
+
+export interface LigneLivraison {
+  produitId: string;
+  nom: string;
+  /** Pièces reçues (déjà converties depuis les casiers). */
+  quantite: number;
+  /** Nombre de casiers/cartons saisi, pour mémoire. */
+  colis: number | null;
+  /** Prix d'achat d'UNE pièce, dans la devise du produit (texte décimal) ; null = inconnu. */
+  prixAchatUnitaire: string | null;
+  devise: string;
+}
+
+/** Livraison d'un fournisseur reçue à un point de vente (le magasin en général), entité synchronisée. */
+export interface LivraisonStock {
+  id: string;
+  fournisseurId: string | null;
+  fournisseurNom: string | null;
+  pointDeVenteId: string;
+  /** N° de la facture ou du bon du fournisseur. */
+  reference: string | null;
+  note: string | null;
+  lignes: LigneLivraison[];
+  statut: "ENREGISTREE" | "VALIDEE";
+  creeParNom: string;
+  valideeParNom: string | null;
+  valideeLe: string | null;
+  createdAt: string;
+  updatedAt: string;
+  syncVersion: number;
+}
+
 /** Un fournisseur de l'hôtel (GET /fournisseurs, lot 2). */
 export interface Fournisseur {
   id: string;
@@ -938,6 +1022,12 @@ export const TYPES_NOTIFICATION = [
   "RESERVATION_HORS_LIGNE_REFUSEE",
   "MISE_A_JOUR",
   "TEST_NOTIFICATION",
+  // Lot 2.3 : approvisionnement.
+  "DEMANDE_STOCK",
+  "DEMANDE_STOCK_REFUSEE",
+  "ENVOI_STOCK",
+  "ECART_RECEPTION",
+  "LIVRAISON_A_VALIDER",
 ] as const;
 export type TypeNotification = (typeof TYPES_NOTIFICATION)[number];
 
@@ -969,6 +1059,11 @@ export const CATEGORIE_PAR_TYPE: Record<TypeNotification, CategorieNotification>
   PRE_ENREGISTREMENT: "reservations",
   MISE_A_JOUR: "securite",
   TEST_NOTIFICATION: "securite",
+  DEMANDE_STOCK: "stock",
+  DEMANDE_STOCK_REFUSEE: "stock",
+  ENVOI_STOCK: "stock",
+  ECART_RECEPTION: "securite",
+  LIVRAISON_A_VALIDER: "stock",
 };
 
 /** GET /notifications/push/etat — où en sont les notifications « téléphone fermé » pour CET utilisateur. */
@@ -992,7 +1087,7 @@ export interface ResultatTestPush {
 }
 
 /** Écrans que le clic sur une notification peut ouvrir (mêmes ids que la navigation des apps). */
-export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour";
+export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement";
 
 export interface LienNotification {
   ecran: EcranNotification;

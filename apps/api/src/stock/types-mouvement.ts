@@ -8,3 +8,7 @@ export type TypeMouvement = (typeof TYPES_MOUVEMENT)[number];
  * cafétaria (15/10/2026). Compte en + dans le stock et réduit les ventes
  * nettes de l'inventaire. */
 export const TYPE_RETOUR_VENTE = "RETOUR_VENTE";
+
+/** Mouvement AUTOMATIQUE d'un envoi entre deux points de vente (lot 2.3) : quantité SIGNÉE comme un ajustement (− au départ, + à l'arrivée).
+ * Ce qui manque à l'arrivée est une PERTE du point d'arrivée, enregistrée à part. */
+export const TYPE_TRANSFERT = "TRANSFERT";

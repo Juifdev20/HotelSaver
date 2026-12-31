@@ -20,7 +20,7 @@ import { messages } from "../notifications/messages";
 import { CreateMouvementDto } from "./dto/create-mouvement.dto";
 import { FindMouvementsQueryDto } from "./dto/find-mouvements.query.dto";
 import { LancerInventaireDto } from "./dto/lancer-inventaire.dto";
-import { TYPE_RETOUR_VENTE, TypeMouvement } from "./types-mouvement";
+import { TYPE_RETOUR_VENTE, TYPE_TRANSFERT, TypeMouvement } from "./types-mouvement";
 import { BrandingPdf } from "../rapports/pdf/commun";
 import { genererPdfInventaire } from "../rapports/pdf/inventaire";
 
@@ -292,6 +292,42 @@ export class StockService {
     });
   }
 
+  /**
+   * Mouvement AUTOMATIQUE de l'approvisionnement (lot 2.3) : livraison (ENTREE), envoi et réception (TRANSFERT, quantité signée), manque à
+   * l'arrivée (PERTE). Stock de l'emplacement + total, puis la ligne du journal. `pointDeVenteId` null = comptoir principal : une sortie du
+   * principal ne peut pas puiser dans le stock rangé ailleurs (on contrôle SA part, pas le total).
+   */
+  async mouvementAutomatique(
+    client: ClientOuTransaction,
+    p: { hotelId: string; produitId: string; pointDeVenteId: string | null; type: "ENTREE" | "PERTE" | typeof TYPE_TRANSFERT; quantite: number; motif: string; createdBy: string; autoriserNegatif?: boolean }
+  ) {
+    const delta = p.type === "PERTE" ? -Math.abs(p.quantite) : p.type === "ENTREE" ? Math.abs(p.quantite) : p.quantite;
+    if (delta === 0) return null;
+    if (delta < 0 && p.pointDeVenteId === null && !p.autoriserNegatif) {
+      const [produit, autres] = await Promise.all([
+        client.produit.findUnique({ where: { id: p.produitId, hotelId: p.hotelId }, select: { nom: true, stockActuel: true } }),
+        client.stockEmplacement.findMany({ where: { hotelId: p.hotelId, produitId: p.produitId }, select: { quantite: true } }),
+      ]);
+      if (!produit) throw new NotFoundException(`Aucun produit trouvé avec l'identifiant ${p.produitId}.`);
+      const dispo = stockDuPrincipal(produit.stockActuel.toString(), autres.map((a) => ({ quantite: a.quantite.toString() })));
+      if (dispo + delta < 0) throw new ConflictException(`Stock insuffisant pour "${produit.nom}" : ${dispo} en stock, ${Math.abs(delta)} demandé(s).`);
+    }
+    await this.decrementerStock(client, { hotelId: p.hotelId, produitId: p.produitId, type: "AJUSTEMENT", quantite: delta, pointDeVenteId: p.pointDeVenteId }, undefined, {
+      autoriserNegatif: p.autoriserNegatif,
+    });
+    return client.mouvementStock.create({
+      data: {
+        hotelId: p.hotelId,
+        produitId: p.produitId,
+        quantite: p.type === TYPE_TRANSFERT ? delta : Math.abs(delta),
+        type: p.type,
+        motif: p.motif.slice(0, 300),
+        createdBy: p.createdBy,
+        pointDeVenteId: p.pointDeVenteId,
+      },
+    });
+  }
+
   /** Défait un décrément (compensation d'une vente dont la ligne n'a pas pu être écrite) : emplacement et total, sans mouvement d'audit. */
   async restaurer(client: ClientOuTransaction, params: { hotelId: string; produitId: string; quantite: number; pointDeVenteId?: string | null }): Promise<void> {
     if (params.pointDeVenteId) {
@@ -373,7 +409,7 @@ export class StockService {
       let entrees = 0, sortiesVentes = 0, pertes = 0, ajustements = 0;
       for (const m of mouvs) {
         const q    = Number(m.quantite);
-        const signe = m.type === "ENTREE" || m.type === "AJUSTEMENT" || m.type === TYPE_RETOUR_VENTE ? 1 : -1;
+        const signe = m.type === "ENTREE" || m.type === "AJUSTEMENT" || m.type === TYPE_RETOUR_VENTE || m.type === TYPE_TRANSFERT ? 1 : -1;
         if (m.createdAt > fin) {
           apresFin += signe * q;
           continue;

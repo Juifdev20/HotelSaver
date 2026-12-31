@@ -26,7 +26,8 @@ export type IdPage =
   | "guides"
   | "synchronisation"
   | "taux-de-change"
-  | "fournisseurs";
+  | "fournisseurs"
+  | "approvisionnement";
 
 export interface EntreeNavigation {
   id: IdPage;
@@ -84,6 +85,8 @@ export const SECTIONS: SectionNavigation[] = [
     // Magasin (lot 2, 31/12/2026) : ouvert par la fonction MAGASIN de la formule (FONCTION_PAR_PAGE) ; un petit hôtel ne le voit pas.
     titre: "Magasin",
     entrees: [
+      // Approvisionnement (lot 2.3) : livraisons, envois aux comptoirs, demandes ; les vendeurs y reçoivent et demandent.
+      { id: "approvisionnement", libelle: "Approvisionnement", libelleCourt: "Appro.", roles: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.CAFETARIA, Role.RESTAURANT], disponible: true },
       { id: "fournisseurs", libelle: "Fournisseurs", libelleCourt: "Fourniss.", roles: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
     ],
   },
