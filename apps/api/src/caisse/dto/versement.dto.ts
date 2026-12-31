@@ -24,6 +24,17 @@ export class RecevoirVersementDto {
   @IsString()
   @MaxLength(300)
   motif?: string;
+
+  /** Lot 4.3 : mode de paiement de la liste de l'hôtel (absent = espèces) ; n° de transaction exigé hors espèces (vérifié par le service). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  modePaiement?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  referencePaiement?: string;
 }
 
 export class AnnulerReceptionDto {

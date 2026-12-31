@@ -2,7 +2,7 @@ import * as React from "react";
 import { useEffect, useState } from "react";
 import type { ClientApi } from "@hotel-chicago/api-client";
 import type { UtilisateurAuthentifie } from "@hotel-chicago/types";
-import { raisonRefusSeuil } from "@hotel-chicago/regles";
+import { modesDeLHotel, raisonRefusListeModes, raisonRefusPrefixe, raisonRefusSeuil } from "@hotel-chicago/regles";
 import { Button } from "@hotel-chicago/ui";
 import { Building2 } from "lucide-react";
 
@@ -25,6 +25,21 @@ export function BlocOrganisation({ client, utilisateur, onProfilModifie }: { cli
   const [erreur, setErreur] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   useEffect(() => setSeuils({ USD: o?.seuilApprobationUSD ?? "", CDF: o?.seuilApprobationCDF ?? "" }), [o?.seuilApprobationUSD, o?.seuilApprobationCDF]);
+  // Lot 4.3 : carnets de bons (préfixes) et modes de paiement de l'hôtel, un par ligne.
+  const [bons, setBons] = useState({ entree: o?.prefixeBonEntree ?? "BE", sortie: o?.prefixeBonSortie ?? "BS", modes: modesDeLHotel(o?.modesPaiement).join("\n") });
+  useEffect(
+    () => setBons({ entree: o?.prefixeBonEntree ?? "BE", sortie: o?.prefixeBonSortie ?? "BS", modes: modesDeLHotel(o?.modesPaiement).join("\n") }),
+    [o?.prefixeBonEntree, o?.prefixeBonSortie, (o?.modesPaiement ?? []).join("|")],
+  );
+
+  function enregistrerBons() {
+    const entree = bons.entree.trim().toUpperCase();
+    const sortie = bons.sortie.trim().toUpperCase();
+    const modes = bons.modes.split("\n").map((m) => m.trim()).filter(Boolean);
+    const refus = raisonRefusPrefixe(entree) ?? raisonRefusPrefixe(sortie) ?? raisonRefusListeModes(modes);
+    if (refus) return setErreur(refus);
+    void envoyer({ prefixeBonEntree: entree, prefixeBonSortie: sortie, modesPaiement: modes }, "✓ Bons de caisse et modes de paiement enregistrés.");
+  }
 
   async function envoyer(donnees: Parameters<ClientApi["modifierReglagesHotel"]>[0], message: string) {
     setEnCours(true);
@@ -84,6 +99,26 @@ export function BlocOrganisation({ client, utilisateur, onProfilModifie }: { cli
         </div>
       </div>
       <Button type="button" size="sm" disabled={enCours} onClick={enregistrerSeuils}>Enregistrer le seuil</Button>
+
+      <p className="hc-text-label" style={{ marginTop: "var(--hc-space-3)" }}>Bons de caisse et modes de paiement</p>
+      <p className="hc-text-caption texte-discret">
+        Chaque argent reçu par la caisse donne un bon d'entrée, chaque dépense payée un bon de sortie, numérotés tout seuls (ex. {bons.entree || "BE"}-{new Date().getFullYear()}-0001).
+      </p>
+      <div className="champs-grille">
+        <div className="champ">
+          <label className="hc-text-label" htmlFor="prefixe-be">Préfixe des bons d'entrée</label>
+          <input id="prefixe-be" value={bons.entree} maxLength={6} onChange={(e) => setBons({ ...bons, entree: e.target.value })} />
+        </div>
+        <div className="champ">
+          <label className="hc-text-label" htmlFor="prefixe-bs">Préfixe des bons de sortie</label>
+          <input id="prefixe-bs" value={bons.sortie} maxLength={6} onChange={(e) => setBons({ ...bons, sortie: e.target.value })} />
+        </div>
+      </div>
+      <div className="champ">
+        <label className="hc-text-label" htmlFor="modes-paiement">Modes de paiement (un par ligne ; « Espèces » reste toujours)</label>
+        <textarea id="modes-paiement" rows={7} value={bons.modes} onChange={(e) => setBons({ ...bons, modes: e.target.value })} />
+      </div>
+      <Button type="button" size="sm" disabled={enCours} onClick={enregistrerBons}>Enregistrer les bons et les modes</Button>
       {erreur && <p role="alert" className="hc-text-body texte-erreur">{erreur}</p>}
       {ok && <p className="hc-text-body texte-succes">{ok}</p>}
     </div>

@@ -11,8 +11,11 @@ import {
   MESSAGE_VERSEMENT_PAS_RECU,
   peutTenirCaisse,
   pointDuVendeur,
+  raisonRefusModePaiement,
   raisonRefusNouveauVersement,
   raisonRefusReceptionVersement,
+  raisonRefusVisa,
+  MESSAGE_BON_PAS_A_VISER,
   responsableDe,
   roleAffecteAUnPointDeVente,
 } from "@hotel-chicago/regles";
@@ -21,6 +24,7 @@ import { PRISMA } from "../prisma/prisma.module";
 import { NotificationsService } from "../notifications/notifications.service";
 import { messages } from "../notifications/messages";
 import { CreerVersementDto, RecevoirVersementDto } from "./dto/versement.dto";
+import { attribuerNumeroBon } from "./numero-bon";
 
 type Client = PrismaClient | Prisma.TransactionClient;
 const LIMITE_LISTE = 500;
@@ -65,7 +69,7 @@ export class CaisseService {
     const attendu = { USD: Number(v.attenduUSD), CDF: Number(v.attenduCDF) };
     const recu = { USD: dto.recuUSD ?? 0, CDF: dto.recuCDF ?? 0 };
     const motif = texte(dto.motif);
-    const refus = raisonRefusReceptionVersement(attendu, recu, motif);
+    const refus = raisonRefusReceptionVersement(attendu, recu, motif) ?? raisonRefusModePaiement(dto.modePaiement, dto.referencePaiement, await this.modesDe(user.hotelId));
     if (refus) throw new BadRequestException(refus);
     const ecart = ecartVersement(attendu, recu);
     const le = new Date();
@@ -79,11 +83,13 @@ export class CaisseService {
         recuParId: user.userId,
         recuParNom: user.nom,
         recuLe: le,
+        ...this.paiement(dto),
         historique: [...historique(v.historique), { action: "RECU", par: user.nom, le: le.toISOString(), recuUSD: recu.USD, recuCDF: recu.CDF, motif }],
         syncVersion: { increment: 1 },
       },
     });
     if (count === 0) throw new ConflictException(MESSAGE_VERSEMENT_DEJA_RECU);
+    await attribuerNumeroBon(this.prisma, user.hotelId, "ENTREE", id, le);
     if (ecart.USD || ecart.CDF) {
       void this.notifications.emettre({
         hotelId: user.hotelId,
@@ -115,6 +121,9 @@ export class CaisseService {
         recuParId: null,
         recuParNom: null,
         recuLe: null,
+        viseParId: null,
+        viseParNom: null,
+        viseLe: null,
         historique: [...historique(v.historique), { action: "RECEPTION_ANNULEE", par: user.nom, le: le.toISOString(), recuUSD: Number(v.recuUSD ?? 0), recuCDF: Number(v.recuCDF ?? 0), motif }],
         syncVersion: { increment: 1 },
       },
@@ -126,7 +135,7 @@ export class CaisseService {
   /** La caisse enregistre une entrée qui ne vient pas d'une fermeture de comptoir : reçue d'emblée. */
   async creer(dto: CreerVersementDto, user: UtilisateurAuthentifie, options: { horsLigne?: boolean; id?: string } = {}) {
     await this.exigerCaisse(user);
-    const refus = raisonRefusNouveauVersement(dto);
+    const refus = raisonRefusNouveauVersement(dto) ?? raisonRefusModePaiement(dto.modePaiement, dto.referencePaiement, await this.modesDe(user.hotelId));
     if (refus) throw new BadRequestException(refus);
     if (dto.pointDeVenteId) {
       const point = await this.prisma.pointDeVente.findFirst({ where: { id: dto.pointDeVenteId, hotelId: user.hotelId }, select: { id: true } });
@@ -134,7 +143,7 @@ export class CaisseService {
     }
     const recu = { USD: dto.recuUSD ?? 0, CDF: dto.recuCDF ?? 0 };
     const le = new Date();
-    return this.prisma.versementCaisse.create({
+    const v = await this.prisma.versementCaisse.create({
       data: {
         ...(options.id ? { id: options.id } : {}),
         hotelId: user.hotelId,
@@ -150,11 +159,48 @@ export class CaisseService {
         recuParId: user.userId,
         recuParNom: user.nom,
         recuLe: le,
+        ...this.paiement(dto),
         historique: [{ action: "RECU", par: user.nom, le: le.toISOString(), recuUSD: recu.USD, recuCDF: recu.CDF, motif: null }],
         creeParId: user.userId,
         creeParNom: user.nom,
       },
     });
+    await attribuerNumeroBon(this.prisma, user.hotelId, "ENTREE", v.id, le);
+    return this.prisma.versementCaisse.findUniqueOrThrow({ where: { id: v.id } });
+  }
+
+  /**
+   * Lot 4.3 : le comptable (à défaut le patron) vise le bon d'entrée — la troisième « signature » du carnet papier. Jamais l'argent qu'il a
+   * reçu lui-même (sauf le patron, seul à tout faire dans un petit hôtel).
+   */
+  async viser(id: string, user: UtilisateurAuthentifie, _options: { horsLigne?: boolean } = {}) {
+    const v = await this.prisma.versementCaisse.findFirst({ where: { id, hotelId: user.hotelId } });
+    if (!v) throw new NotFoundException(MESSAGE_VERSEMENT_INCONNU);
+    const refus = raisonRefusVisa({ role: user.role, userId: user.userId, recuParId: v.recuParId, statut: v.statut, viseParNom: v.viseParNom, rolesPresents: await this.rolesPresents(user.hotelId) });
+    if (refus) throw refus === MESSAGE_BON_PAS_A_VISER ? new ConflictException(refus) : new ForbiddenException(refus);
+    const le = new Date();
+    const { count } = await this.prisma.versementCaisse.updateMany({
+      where: { id, hotelId: user.hotelId, statut: "RECU", viseParNom: null },
+      data: {
+        viseParId: user.userId,
+        viseParNom: user.nom,
+        viseLe: le,
+        historique: [...historique(v.historique), { action: "VISE", par: user.nom, le: le.toISOString() }],
+        syncVersion: { increment: 1 },
+      },
+    });
+    if (!count) throw new ConflictException(MESSAGE_BON_PAS_A_VISER);
+    return this.prisma.versementCaisse.findUniqueOrThrow({ where: { id } });
+  }
+
+  private paiement(dto: { modePaiement?: string; referencePaiement?: string }) {
+    return { modePaiement: texte(dto.modePaiement, 30), referencePaiement: texte(dto.referencePaiement, 80) };
+  }
+
+  /** Modes de paiement de l'hôtel (null = liste de départ). */
+  async modesDe(hotelId: string): Promise<string[] | null> {
+    const h = await this.prisma.hotel.findUnique({ where: { id: hotelId }, select: { modesPaiement: true } });
+    return Array.isArray(h?.modesPaiement) ? (h!.modesPaiement as string[]) : null;
   }
 
   // ─────────────────────────────────────────────────────────── Appelé par la fermeture de journée (lot 3)

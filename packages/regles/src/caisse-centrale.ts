@@ -172,6 +172,8 @@ export interface VersementPourLivre {
   recuUSD?: number | string | null;
   recuCDF?: number | string | null;
   reference?: string | null;
+  /** Lot 4.3 : numéro du bon d'entrée (référence du livre). */
+  numeroBon?: string | null;
 }
 
 /** Les entrées du livre qui viennent des versements REÇUS (un versement en deux devises donne deux lignes, une par livre). */
@@ -180,7 +182,7 @@ export function mouvementsDesVersements(versements: readonly VersementPourLivre[
     if (v.statut !== "RECU" || !v.recuLe) return [];
     return (["USD", "CDF"] as const).flatMap((d): MouvementLivre[] => {
       const n = Number((d === "USD" ? v.recuUSD : v.recuCDF) ?? 0);
-      return n ? [{ date: v.recuLe!, devise: d, sens: "ENTREE", montant: n, libelle: v.libelle, reference: v.reference ?? null }] : [];
+      return n ? [{ date: v.recuLe!, devise: d, sens: "ENTREE", montant: n, libelle: v.libelle, reference: v.reference ?? v.numeroBon ?? null }] : [];
     });
   });
 }

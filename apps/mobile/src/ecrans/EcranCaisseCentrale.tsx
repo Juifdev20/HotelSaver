@@ -1,9 +1,16 @@
 import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import type { Depense, VersementCaisse } from "@hotel-chicago/types";
 import {
+  bonDEntree,
+  bonDeSortie,
   ecartVersement,
+  MODE_ESPECES,
+  modesDeLHotel,
+  peutFaire,
+  raisonRefusModePaiement,
+  type BonDeCaisse,
   LIBELLE_SOURCE_VERSEMENT,
   LIBELLE_STATUT_VERSEMENT,
   livreDeCaisse,
@@ -21,7 +28,25 @@ import { useSession } from "../contexteSession";
 import { messageErreur } from "../messagesErreur";
 
 type Code = "USD" | "CDF";
-type Onglet = "recevoir" | "payer" | "livre" | "versements" | "entree";
+type Onglet = "recevoir" | "payer" | "bons" | "livre" | "versements" | "entree";
+type Paiement = { mode: string; reference: string };
+const ESPECES: Paiement = { mode: MODE_ESPECES, reference: "" };
+const donneesPaiement = (p: Paiement) => (p.mode === MODE_ESPECES ? {} : { modePaiement: p.mode, referencePaiement: p.reference.trim() });
+
+/** Lot 4.3 : le bon en texte, à partager (WhatsApp, SMS…) ; l'impression se fait depuis le bureau. */
+function texteDuBon(bon: BonDeCaisse, hotel: string): string {
+  const quand = (iso: string | null) => (iso ? new Date(iso).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lubumbashi" }) : "");
+  return [
+    `${hotel} — ${bon.titre} N° ${bon.numero ?? "provisoire"}${bon.annule ? " (ANNULÉ)" : ""}`,
+    `Date : ${quand(bon.date)}`,
+    `Service : ${bon.service}`,
+    `${bon.genre === "ENTREE" ? "Reçu de" : "Payé à"} : ${bon.personne ?? ""}`,
+    `Motif : ${bon.motif}`,
+    ...bon.montants.map((m) => `Montant : ${montant(m.montant, m.devise)} (${m.lettres})`),
+    `Mode : ${bon.mode}${bon.reference ? ` — n° ${bon.reference}` : ""}`,
+    ...bon.signatures.map((s) => `${s.qui} : ${s.nom ? `✓ ${s.nom} ${quand(s.le)}` : "—"}`),
+  ].join("\n");
+}
 const montant = (n: number, d: Code) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${d === "USD" ? "$" : "FC"}`;
 const deux = (usd: number, cdf: number) => [cdf ? montant(cdf, "CDF") : "", usd ? montant(usd, "USD") : ""].filter(Boolean).join(" + ") || "0";
 const heure = (iso: string | number | null) =>
@@ -41,7 +66,14 @@ const bornesMoisCourant = () => {
 /** Caisse centrale (lot 4.1) — même écran que le bureau (EcranCaisseCentrale.tsx) ; marche sans connexion. */
 export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
   const { client, utilisateur } = useSession();
-  const tient = peutTenirCaisse(utilisateur.role, (utilisateur.rolesPresents as string[] | undefined) ?? ["PATRON", utilisateur.role]);
+  const presents = (utilisateur.rolesPresents as string[] | undefined) ?? ["PATRON", utilisateur.role];
+  const tient = peutTenirCaisse(utilisateur.role, presents);
+  // Lot 4.3 : le comptable (à défaut le patron) vise les bons d'entrée ; modes de paiement de l'hôtel.
+  const vise = peutFaire(utilisateur.role, "CONTROLER_JOURNEE", presents);
+  const modes = modesDeLHotel(utilisateur.organisation?.modesPaiement);
+  const [paiementRecu, setPaiementRecu] = useState<Paiement>(ESPECES);
+  const [paiementEntree, setPaiementEntree] = useState<Paiement>(ESPECES);
+  const [aRegler, setARegler] = useState<{ id: string; payeA: string; paiement: Paiement } | null>(null);
   const [onglet, setOnglet] = useState<Onglet>(tient ? "recevoir" : "livre");
   const [versements, setVersements] = useState<VersementCaisse[]>([]);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -106,19 +138,50 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
 
   async function recevoir() {
     if (!v) return;
-    const refus = raisonRefusReceptionVersement(attendu, { USD: Number.isNaN(saisi.USD) ? -1 : saisi.USD, CDF: Number.isNaN(saisi.CDF) ? -1 : saisi.CDF }, recu.motif);
+    const refus =
+      raisonRefusReceptionVersement(attendu, { USD: Number.isNaN(saisi.USD) ? -1 : saisi.USD, CDF: Number.isNaN(saisi.CDF) ? -1 : saisi.CDF }, recu.motif) ??
+      raisonRefusModePaiement(paiementRecu.mode, paiementRecu.reference, modes);
     if (refus) return setErreur(refus);
-    if (await agir(() => client.recevoirVersement(v.id, { recuUSD: saisi.USD ?? 0, recuCDF: saisi.CDF ?? 0, ...(recu.motif.trim() ? { motif: recu.motif.trim() } : {}) }), `✓ Reçu : ${deux(saisi.USD ?? 0, saisi.CDF ?? 0)}.`)) {
+    if (await agir(() => client.recevoirVersement(v.id, { recuUSD: saisi.USD ?? 0, recuCDF: saisi.CDF ?? 0, ...(recu.motif.trim() ? { motif: recu.motif.trim() } : {}), ...donneesPaiement(paiementRecu) }), `✓ Reçu : ${deux(saisi.USD ?? 0, saisi.CDF ?? 0)}.`)) {
       setChoisi(null);
       setRecu({ USD: "", CDF: "", motif: "" });
+      setPaiementRecu(ESPECES);
     }
   }
 
+  async function payer() {
+    if (!aRegler) return;
+    const d = aPayer.find((x) => x.id === aRegler.id);
+    if (!d) return;
+    const refus = raisonRefusModePaiement(aRegler.paiement.mode, aRegler.paiement.reference, modes);
+    if (refus) return setErreur(refus);
+    if (await agir(() => client.payerDepense(d.id, { ...(aRegler.payeA.trim() ? { payeA: aRegler.payeA.trim() } : {}), ...donneesPaiement(aRegler.paiement) }), `✓ ${montant(Number(d.montant), d.devise as Code)} payés. Joignez la photo du reçu ci-dessous.`)) setARegler(null);
+  }
+
+  const bons = useMemo(() => {
+    const liste: { id: string; bon: BonDeCaisse; versement?: VersementCaisse }[] = [
+      ...versements.flatMap((x) => {
+        const bon = bonDEntree(x);
+        return bon ? [{ id: x.id, bon, versement: x }] : [];
+      }),
+      ...payees.flatMap((d) => {
+        const bon = bonDeSortie(d);
+        return bon ? [{ id: d.id, bon }] : [];
+      }),
+    ];
+    return liste.sort((a, b) => (b.bon.date ?? "").localeCompare(a.bon.date ?? ""));
+  }, [versements, payees]);
+
   async function enregistrerEntree() {
     const d = { source: entree.source, libelle: entree.libelle.trim(), remisParNom: entree.remisParNom.trim() || undefined, recuUSD: nombre(entree.USD) ?? 0, recuCDF: nombre(entree.CDF) ?? 0 };
-    const refus = raisonRefusNouveauVersement({ ...d, recuUSD: Number.isNaN(d.recuUSD) ? -1 : d.recuUSD, recuCDF: Number.isNaN(d.recuCDF) ? -1 : d.recuCDF });
+    const refus =
+      raisonRefusNouveauVersement({ ...d, recuUSD: Number.isNaN(d.recuUSD) ? -1 : d.recuUSD, recuCDF: Number.isNaN(d.recuCDF) ? -1 : d.recuCDF }) ??
+      raisonRefusModePaiement(paiementEntree.mode, paiementEntree.reference, modes);
     if (refus) return setErreur(refus);
-    if (await agir(() => client.creerVersement(d), `✓ Entrée enregistrée : ${deux(d.recuUSD, d.recuCDF)}.`)) setEntree({ ...entree, libelle: "", remisParNom: "", USD: "", CDF: "" });
+    if (await agir(() => client.creerVersement({ ...d, ...donneesPaiement(paiementEntree) }), `✓ Entrée enregistrée : ${deux(d.recuUSD, d.recuCDF)}.`)) {
+      setEntree({ ...entree, libelle: "", remisParNom: "", USD: "", CDF: "" });
+      setPaiementEntree(ESPECES);
+    }
   }
 
   const puce = (actif: boolean, libelle: string, onPress: () => void) => (
@@ -131,6 +194,18 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
       <Text style={secondaire ? styles.boutonSecondaireTexte : styles.boutonTexte}>{libelle}</Text>
     </Pressable>
   );
+  const choixPaiement = (valeur: Paiement, changer: (p: Paiement) => void) => (
+    <>
+      <Text style={styles.label}>Mode de paiement</Text>
+      <View style={styles.puces}>{modes.map((m) => puce(valeur.mode === m, m, () => changer({ ...valeur, mode: m })))}</View>
+      {valeur.mode !== MODE_ESPECES && (
+        <>
+          <Text style={styles.label}>N° de transaction (obligatoire)</Text>
+          <TextInput style={styles.champ} value={valeur.reference} maxLength={80} onChangeText={(t) => changer({ ...valeur, reference: t })} placeholder="Ex. code M-Pesa" />
+        </>
+      )}
+    </>
+  );
 
   return (
     <View style={styles.page}>
@@ -142,6 +217,7 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
         <View style={styles.puces}>
           {tient && puce(onglet === "recevoir", `À recevoir${aRecevoir.length ? ` (${aRecevoir.length})` : ""}`, () => setOnglet("recevoir"))}
           {tient && puce(onglet === "payer", `À payer${aPayer.length ? ` (${aPayer.length})` : ""}`, () => setOnglet("payer"))}
+          {puce(onglet === "bons", `Bons${vise && bons.some((b) => b.versement && !b.versement.viseParNom && !b.bon.annule) ? " (à viser)" : ""}`, () => setOnglet("bons"))}
           {puce(onglet === "livre", "Livre de caisse", () => setOnglet("livre"))}
           {puce(onglet === "versements", "Versements", () => setOnglet("versements"))}
           {tient && puce(onglet === "entree", "Nouvelle entrée", () => setOnglet("entree"))}
@@ -173,6 +249,7 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
                         <TextInput style={styles.champ} value={recu.motif} maxLength={300} onChangeText={(t) => setRecu({ ...recu, motif: t })} placeholder="Ex. billet déchiré refusé" />
                       </>
                     )}
+                    {choixPaiement(paiementRecu, setPaiementRecu)}
                     {bouton(enEnvoi ? "Enregistrement…" : "Confirmer la réception", recevoir, false, enEnvoi)}
                   </View>
                 )}
@@ -189,7 +266,17 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
                 <Text style={styles.nom}>{d.motif}</Text>
                 <Text style={styles.gros}>{montant(Number(d.montant), d.devise as Code)}</Text>
                 <Text style={styles.detail}>Demandée par {d.creeParNom} · validée par {d.valideParNom ?? "—"}</Text>
-                {bouton(enEnvoi ? "Enregistrement…" : "Payer", () => void agir(() => client.payerDepense(d.id), `✓ ${montant(Number(d.montant), d.devise as Code)} payés. Joignez la photo du reçu ci-dessous.`), false, enEnvoi)}
+                {aRegler?.id === d.id ? (
+                  <View style={{ gap: espacements.s2 }}>
+                    <Text style={styles.label}>Payé à (facultatif : sinon {d.creeParNom})</Text>
+                    <TextInput style={styles.champ} value={aRegler.payeA} maxLength={120} onChangeText={(t) => setARegler({ ...aRegler, payeA: t })} placeholder="Ex. Blanchisserie Neema" />
+                    {choixPaiement(aRegler.paiement, (p) => setARegler({ ...aRegler, paiement: p }))}
+                    {bouton(enEnvoi ? "Enregistrement…" : "Confirmer le paiement", () => void payer(), false, enEnvoi)}
+                    {bouton("Annuler", () => setARegler(null), true)}
+                  </View>
+                ) : (
+                  bouton("Payer", () => setARegler({ id: d.id, payeA: "", paiement: ESPECES }), false, enEnvoi)
+                )}
               </View>
             ))}
             {payees.filter((d) => !d.justificatif).length > 0 && <Text style={styles.titreJour}>Payées sans pièce justificative</Text>}
@@ -200,6 +287,31 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
                 <View style={styles.puces}>
                   {bouton("Prendre la photo", () => void agir(async () => { if (!(await joindrePhotoJustificatif(client, d.id, true))) throw new Error("Aucune photo choisie."); }, "✓ Pièce justificative jointe."), true, enEnvoi)}
                   {bouton("Galerie", () => void agir(async () => { if (!(await joindrePhotoJustificatif(client, d.id, false))) throw new Error("Aucune photo choisie."); }, "✓ Pièce justificative jointe."), true, enEnvoi)}
+                </View>
+              </View>
+            ))}
+          </>
+        )}
+
+        {onglet === "bons" && (
+          <>
+            <Text style={styles.detail}>Chaque argent reçu donne un bon d'entrée, chaque dépense payée un bon de sortie. Numéro « provisoire » tant que le téléphone ne s'est pas synchronisé.</Text>
+            {bons.length === 0 && <Text style={styles.detail}>Aucun bon pour l'instant.</Text>}
+            {bons.slice(0, 100).map(({ id, bon, versement }) => (
+              <View key={`${bon.genre}-${id}`} style={styles.carte}>
+                <View style={styles.ligneEntete}>
+                  <Text style={styles.nom}>{bon.numero ?? "Bon provisoire"}</Text>
+                  <Text style={[styles.statut, { color: bon.annule ? couleurs.encreAttenuee : bon.genre === "ENTREE" ? couleurs.succes : couleurs.danger }]}>{bon.annule ? "Annulé" : bon.genre === "ENTREE" ? "Entrée" : "Sortie"}</Text>
+                </View>
+                <Text style={styles.gros}>{bon.montants.map((m) => montant(m.montant, m.devise)).join(" + ")}</Text>
+                {bon.montants.map((m) => <Text key={m.devise} style={styles.petit}>{m.lettres}</Text>)}
+                <Text style={styles.detail}>{bon.motif} · {bon.genre === "ENTREE" ? "reçu de" : "payé à"} {bon.personne ?? "—"}</Text>
+                <Text style={styles.detail}>{bon.mode}{bon.reference ? ` n° ${bon.reference}` : ""} · {heure(bon.date)}</Text>
+                <Text style={styles.petit}>Comptabilité : {bon.signatures[2].nom ? `✓ ${bon.signatures[2].nom}` : "à viser"}</Text>
+                <View style={styles.puces}>
+                  {vise && versement && !versement.viseParNom && !bon.annule && (versement.recuParId !== utilisateur.userId || utilisateur.role === "PATRON") &&
+                    bouton("Viser", () => void agir(() => client.viserVersement(id), "✓ Bon visé."), false, enEnvoi)}
+                  {bouton("Partager", () => void Share.share({ message: texteDuBon(bon, utilisateur.hotelNom) }), true)}
                 </View>
               </View>
             ))}
@@ -223,7 +335,7 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
                 <View key={i} style={styles.ligneLivre}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.nom}>{l.libelle}</Text>
-                    <Text style={styles.petit}>{heure(l.date)}</Text>
+                    <Text style={styles.petit}>{heure(l.date)}{l.reference ? ` · ${l.reference}` : ""}</Text>
                   </View>
                   <View style={{ alignItems: "flex-end" }}>
                     <Text style={[styles.nom, { color: l.entree ? couleurs.succes : couleurs.danger }]}>{l.entree ? `+${montant(l.entree, devise)}` : `−${montant(l.sortie ?? 0, devise)}`}</Text>
@@ -277,6 +389,7 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
             <TextInput style={styles.champ} keyboardType="decimal-pad" value={entree.CDF} placeholder="0" onChangeText={(t) => setEntree({ ...entree, CDF: t })} />
             <Text style={styles.label}>Dollars reçus</Text>
             <TextInput style={styles.champ} keyboardType="decimal-pad" value={entree.USD} placeholder="0" onChangeText={(t) => setEntree({ ...entree, USD: t })} />
+            {choixPaiement(paiementEntree, setPaiementEntree)}
             {bouton(enEnvoi ? "Enregistrement…" : "Enregistrer l'entrée", enregistrerEntree, false, enEnvoi)}
           </View>
         )}

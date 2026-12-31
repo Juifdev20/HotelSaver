@@ -31,6 +31,24 @@ export class DeclarerPerteDto {
   pointDeVenteId?: string;
 }
 
+/** Lot 4.3 : payer une dépense — à qui (absent = l'auteur de la demande), par quel mode, avec quel n° de transaction. */
+export class PayerDepenseDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  payeA?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  modePaiement?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  referencePaiement?: string;
+}
+
 export class FiltreStatutDto {
   @IsOptional()
   @IsString()

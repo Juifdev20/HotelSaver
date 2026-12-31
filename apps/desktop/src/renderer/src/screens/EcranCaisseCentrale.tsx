@@ -3,7 +3,14 @@ import { useEffect, useMemo, useState } from "react";
 import type { ClientApi } from "@hotel-chicago/api-client";
 import type { Depense, Devise, ProfilConnecte, VersementCaisse } from "@hotel-chicago/types";
 import {
+  bonDEntree,
+  bonDeSortie,
   ecartVersement,
+  MODE_ESPECES,
+  modesDeLHotel,
+  peutFaire,
+  raisonRefusModePaiement,
+  type BonDeCaisse,
   LIBELLE_SOURCE_VERSEMENT,
   LIBELLE_STATUT_VERSEMENT,
   livreDeCaisse,
@@ -16,10 +23,33 @@ import {
 } from "@hotel-chicago/regles";
 import { Button, StatusBadge, formatMontant as formatMontantUi } from "@hotel-chicago/ui";
 import { Landmark, RefreshCw } from "lucide-react";
-import { enregistrerClasseur, imprimerTableau } from "../fiche-imprimable";
+import { enregistrerClasseur, imprimerBon, imprimerTableau } from "../fiche-imprimable";
 
 type Code = "USD" | "CDF";
-type Onglet = "recevoir" | "payer" | "livre" | "versements" | "entree";
+type Onglet = "recevoir" | "payer" | "bons" | "livre" | "versements" | "entree";
+type Paiement = { mode: string; reference: string };
+const ESPECES: Paiement = { mode: MODE_ESPECES, reference: "" };
+
+/** Lot 4.3 : mode de paiement (liste de l'hôtel) et n° de transaction hors espèces. */
+function ChoixPaiement({ id, modes, valeur, changer }: { id: string; modes: string[]; valeur: Paiement; changer: (p: Paiement) => void }) {
+  return (
+    <div className="champs-grille">
+      <div className="champ">
+        <label className="hc-text-label" htmlFor={`${id}-mode`}>Mode de paiement</label>
+        <select id={`${id}-mode`} value={valeur.mode} onChange={(e) => changer({ ...valeur, mode: e.target.value })}>
+          {modes.map((m) => <option key={m} value={m}>{m}</option>)}
+        </select>
+      </div>
+      {valeur.mode !== MODE_ESPECES && (
+        <div className="champ">
+          <label className="hc-text-label" htmlFor={`${id}-ref`}>N° de transaction (obligatoire)</label>
+          <input id={`${id}-ref`} value={valeur.reference} maxLength={80} onChange={(e) => changer({ ...valeur, reference: e.target.value })} placeholder="Ex. code M-Pesa, n° de virement" />
+        </div>
+      )}
+    </div>
+  );
+}
+const donneesPaiement = (p: Paiement) => (p.mode === MODE_ESPECES ? {} : { modePaiement: p.mode, referencePaiement: p.reference.trim() });
 const formatMontant = (n: number, d: Code) => formatMontantUi(n, d as Devise);
 const deux = (usd: number, cdf: number) => [cdf ? formatMontant(cdf, "CDF") : "", usd ? formatMontant(usd, "USD") : ""].filter(Boolean).join(" + ") || "0";
 const heure = (iso: string | number | null) =>
@@ -43,7 +73,14 @@ const bornesMois = (m: string) => {
  * confirme ; le livre de caisse (un par devise) se tient tout seul. Tout marche sans connexion.
  */
 export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi; utilisateur: ProfilConnecte }) {
-  const tient = peutTenirCaisse(utilisateur.role, (utilisateur.rolesPresents as string[] | undefined) ?? ["PATRON", utilisateur.role]);
+  const presents = (utilisateur.rolesPresents as string[] | undefined) ?? ["PATRON", utilisateur.role];
+  const tient = peutTenirCaisse(utilisateur.role, presents);
+  // Lot 4.3 : le comptable (à défaut le patron) vise les bons d'entrée.
+  const vise = peutFaire(utilisateur.role, "CONTROLER_JOURNEE", presents);
+  const modes = modesDeLHotel(utilisateur.organisation?.modesPaiement);
+  const [paiementRecu, setPaiementRecu] = useState<Paiement>(ESPECES);
+  const [paiementEntree, setPaiementEntree] = useState<Paiement>(ESPECES);
+  const [aRegler, setARegler] = useState<{ id: string; payeA: string; paiement: Paiement } | null>(null);
   const [onglet, setOnglet] = useState<Onglet>(tient ? "recevoir" : "livre");
   const [versements, setVersements] = useState<VersementCaisse[]>([]);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -130,25 +167,62 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
   const aEcart = ecart.USD !== 0 || ecart.CDF !== 0;
   async function recevoir() {
     if (!versementChoisi) return;
-    const refus = raisonRefusReceptionVersement(attendu, { USD: Number.isNaN(saisi.USD) ? -1 : saisi.USD, CDF: Number.isNaN(saisi.CDF) ? -1 : saisi.CDF }, recu.motif);
+    const refus =
+      raisonRefusReceptionVersement(attendu, { USD: Number.isNaN(saisi.USD) ? -1 : saisi.USD, CDF: Number.isNaN(saisi.CDF) ? -1 : saisi.CDF }, recu.motif) ??
+      raisonRefusModePaiement(paiementRecu.mode, paiementRecu.reference, modes);
     if (refus) return setErreur(refus);
     const fait = await agir(
-      () => client.recevoirVersement(versementChoisi.id, { recuUSD: saisi.USD ?? 0, recuCDF: saisi.CDF ?? 0, ...(recu.motif.trim() ? { motif: recu.motif.trim() } : {}) }),
+      () => client.recevoirVersement(versementChoisi.id, { recuUSD: saisi.USD ?? 0, recuCDF: saisi.CDF ?? 0, ...(recu.motif.trim() ? { motif: recu.motif.trim() } : {}), ...donneesPaiement(paiementRecu) }),
       `✓ ${deux(saisi.USD ?? 0, saisi.CDF ?? 0)} reçus de « ${versementChoisi.libelle} ».${aEcart ? " Le comptable est prévenu de l'écart." : ""}`,
     );
     if (fait) {
       setChoisi(null);
       setRecu({ USD: "", CDF: "", motif: "" });
+      setPaiementRecu(ESPECES);
     }
   }
+
+  // ─── Paiement d'une dépense (lot 4.3 : à qui, par quel mode)
+  async function payer() {
+    if (!aRegler) return;
+    const d = aPayer.find((x) => x.id === aRegler.id);
+    if (!d) return;
+    const refus = raisonRefusModePaiement(aRegler.paiement.mode, aRegler.paiement.reference, modes);
+    if (refus) return setErreur(refus);
+    const fait = await agir(
+      () => client.payerDepense(d.id, { ...(aRegler.payeA.trim() ? { payeA: aRegler.payeA.trim() } : {}), ...donneesPaiement(aRegler.paiement) }),
+      `✓ ${formatMontant(Number(d.montant), d.devise as Code)} payés pour « ${d.motif} ». Le bon de sortie est dans l'onglet « Bons » ; joignez la photo du reçu ci-dessous.`,
+    );
+    if (fait) setARegler(null);
+  }
+
+  // ─── Bons d'entrée et de sortie (lot 4.3)
+  const bons = useMemo(() => {
+    const liste: { id: string; bon: BonDeCaisse; versement?: VersementCaisse }[] = [
+      ...versements.flatMap((v) => {
+        const bon = bonDEntree(v);
+        return bon ? [{ id: v.id, bon, versement: v }] : [];
+      }),
+      ...payees.flatMap((d) => {
+        const bon = bonDeSortie(d);
+        return bon ? [{ id: d.id, bon }] : [];
+      }),
+    ];
+    return liste.sort((a, b) => (b.bon.date ?? "").localeCompare(a.bon.date ?? ""));
+  }, [versements, payees]);
 
   // ─── Nouvelle entrée
   async function enregistrerEntree() {
     const d = { source: entree.source, libelle: entree.libelle.trim(), remisParNom: entree.remisParNom.trim() || undefined, recuUSD: nombre(entree.USD) ?? 0, recuCDF: nombre(entree.CDF) ?? 0 };
-    const refus = raisonRefusNouveauVersement({ ...d, recuUSD: Number.isNaN(d.recuUSD) ? -1 : d.recuUSD, recuCDF: Number.isNaN(d.recuCDF) ? -1 : d.recuCDF });
+    const refus =
+      raisonRefusNouveauVersement({ ...d, recuUSD: Number.isNaN(d.recuUSD) ? -1 : d.recuUSD, recuCDF: Number.isNaN(d.recuCDF) ? -1 : d.recuCDF }) ??
+      raisonRefusModePaiement(paiementEntree.mode, paiementEntree.reference, modes);
     if (refus) return setErreur(refus);
-    const fait = await agir(() => client.creerVersement(d), `✓ Entrée enregistrée : ${deux(d.recuUSD, d.recuCDF)}.`);
-    if (fait) setEntree({ source: entree.source, libelle: "", remisParNom: "", USD: "", CDF: "" });
+    const fait = await agir(() => client.creerVersement({ ...d, ...donneesPaiement(paiementEntree) }), `✓ Entrée enregistrée : ${deux(d.recuUSD, d.recuCDF)}. Son bon d'entrée est dans l'onglet « Bons ».`);
+    if (fait) {
+      setEntree({ source: entree.source, libelle: "", remisParNom: "", USD: "", CDF: "" });
+      setPaiementEntree(ESPECES);
+    }
   }
 
   // ─── Livre
@@ -199,6 +273,9 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
             À payer{aPayer.length ? ` (${aPayer.length})` : ""}
           </button>
         )}
+        <button type="button" className="puce" aria-pressed={onglet === "bons"} onClick={() => setOnglet("bons")}>
+          Bons{vise && bons.some((b) => b.versement && !b.versement.viseParNom && !b.bon.annule) ? " (à viser)" : ""}
+        </button>
         <button type="button" className="puce" aria-pressed={onglet === "livre"} onClick={() => setOnglet("livre")}>Livre de caisse</button>
         <button type="button" className="puce" aria-pressed={onglet === "versements"} onClick={() => setOnglet("versements")}>Tous les versements</button>
         {tient && (
@@ -268,6 +345,7 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
                   </div>
                 </>
               )}
+              <ChoixPaiement id="recu" modes={modes} valeur={paiementRecu} changer={setPaiementRecu} />
               <div style={{ display: "flex", gap: "var(--hc-space-2)", marginTop: "var(--hc-space-3)" }}>
                 <Button type="button" disabled={enEnvoi} onClick={recevoir}>{enEnvoi ? "Enregistrement…" : "Confirmer la réception"}</Button>
                 <Button type="button" variant="secondary" onClick={() => setChoisi(null)}>Annuler</Button>
@@ -305,8 +383,8 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
                       <td>{d.valideParNom ?? "—"}</td>
                       <td style={{ textAlign: "right" }}><strong>{formatMontant(Number(d.montant), d.devise as Code)}</strong></td>
                       <td style={{ textAlign: "right" }}>
-                        <Button type="button" size="sm" disabled={enEnvoi}
-                          onClick={() => agir(() => client.payerDepense(d.id), `✓ ${formatMontant(Number(d.montant), d.devise as Code)} payés pour « ${d.motif} ». Joignez la photo du reçu ci-dessous.`)}>
+                        <Button type="button" size="sm" variant={aRegler?.id === d.id ? "primary" : "secondary"} disabled={enEnvoi}
+                          onClick={() => setARegler({ id: d.id, payeA: "", paiement: ESPECES })}>
                           Payer
                         </Button>
                       </td>
@@ -314,6 +392,20 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+          {aRegler && aPayer.some((d) => d.id === aRegler.id) && (
+            <div className="carte-tableau" style={{ padding: "var(--hc-space-4)", marginTop: "var(--hc-space-3)", maxWidth: 640 }}>
+              <h2 className="hc-text-heading">Payer « {aPayer.find((d) => d.id === aRegler.id)!.motif} »</h2>
+              <div className="champ">
+                <label className="hc-text-label" htmlFor="payer-a">Payé à (facultatif : sinon la personne qui a demandé)</label>
+                <input id="payer-a" value={aRegler.payeA} maxLength={120} onChange={(e) => setARegler({ ...aRegler, payeA: e.target.value })} placeholder="Ex. Blanchisserie Neema, fournisseur de glace" />
+              </div>
+              <ChoixPaiement id="payer" modes={modes} valeur={aRegler.paiement} changer={(p) => setARegler({ ...aRegler, paiement: p })} />
+              <div style={{ display: "flex", gap: "var(--hc-space-2)", marginTop: "var(--hc-space-3)" }}>
+                <Button type="button" disabled={enEnvoi} onClick={payer}>{enEnvoi ? "Enregistrement…" : "Confirmer le paiement"}</Button>
+                <Button type="button" variant="secondary" onClick={() => setARegler(null)}>Annuler</Button>
+              </div>
             </div>
           )}
           {payees.filter((d) => !d.justificatif).length > 0 && (
@@ -349,6 +441,57 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
               ))}
             </p>
           )}
+        </>
+      )}
+
+      {onglet === "bons" && (
+        <>
+          <p className="hc-text-body texte-discret">
+            Chaque argent reçu donne un bon d'entrée, chaque dépense payée un bon de sortie. Le numéro est donné par le serveur : « provisoire » tant que l'appareil ne s'est pas synchronisé.
+            {vise ? " Visez les bons d'entrée : c'est la signature de la comptabilité." : ""}
+          </p>
+          {bons.length === 0 ? (
+            <p className="hc-text-body texte-discret">Aucun bon pour l'instant.</p>
+          ) : (
+            <div className="carte-tableau">
+              <table className="tableau tableau--une-ligne tableau--dense">
+                <thead>
+                  <tr>
+                    <th>N°</th>
+                    <th>Date</th>
+                    <th>Motif</th>
+                    <th>Reçu de / payé à</th>
+                    <th>Mode</th>
+                    <th style={{ textAlign: "right" }}>Montant</th>
+                    <th>Comptabilité</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bons.slice(0, 300).map(({ id, bon, versement }) => (
+                    <tr key={`${bon.genre}-${id}`}>
+                      <td><strong>{bon.numero ?? "provisoire"}</strong>{bon.annule && <div className="hc-text-caption texte-erreur">annulé</div>}</td>
+                      <td>{heure(bon.date)}</td>
+                      <td>{bon.motif}</td>
+                      <td>{bon.personne ?? "—"}</td>
+                      <td>{bon.mode}{bon.reference ? <div className="hc-text-caption texte-discret">n° {bon.reference}</div> : null}</td>
+                      <td style={{ textAlign: "right" }} className={bon.genre === "SORTIE" ? "texte-erreur" : undefined}>
+                        {bon.genre === "SORTIE" ? "− " : ""}{bon.montants.map((m) => formatMontant(m.montant, m.devise)).join(" + ")}
+                      </td>
+                      <td>{bon.signatures[2].nom ? `✓ ${bon.signatures[2].nom}` : <span className="texte-discret">à viser</span>}</td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        {vise && versement && !versement.viseParNom && !bon.annule && (versement.recuParId !== utilisateur.userId || utilisateur.role === "PATRON") && (
+                          <Button type="button" size="sm" disabled={enEnvoi} onClick={() => agir(() => client.viserVersement(id), `✓ Bon ${bon.numero ?? ""} visé.`)} style={{ marginRight: 6 }}>Viser</Button>
+                        )}
+                        <Button type="button" size="sm" variant="secondary" onClick={() => imprimerBon(bon, utilisateur.hotelNom)}>Imprimer</Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="hc-text-caption texte-discret">Le bon de sortie est visé par la validation de la dépense (comptable ou patron). L'impression donne l'original et la copie sur la même feuille.</p>
         </>
       )}
 
@@ -492,6 +635,7 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
               <input id="entree-usd" inputMode="decimal" value={entree.USD} placeholder="0" onChange={(e) => setEntree({ ...entree, USD: e.target.value })} />
             </div>
           </div>
+          <ChoixPaiement id="entree" modes={modes} valeur={paiementEntree} changer={setPaiementEntree} />
           <Button type="button" disabled={enEnvoi} onClick={enregistrerEntree}>{enEnvoi ? "Enregistrement…" : "Enregistrer l'entrée"}</Button>
         </div>
       )}

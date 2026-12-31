@@ -16,6 +16,7 @@ function prismaMock() {
     depense: {
       findFirst: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findMany: jest.fn().mockResolvedValue([]),
       findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "d-1", syncVersion: 2 }),
     },
     produit: { findFirst: jest.fn().mockResolvedValue({ id: "pr-1", nom: "Primus", typeProduit: "ARTICLE", prix: { toString: () => "2" }, prixAchat: { toString: () => "1.5" }, devise: "USD" }) },
@@ -24,6 +25,7 @@ function prismaMock() {
       create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: "p-1", syncVersion: 1, ...data })),
       findFirst: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: "p-1", syncVersion: 2, ...data })),
     },
   };
@@ -63,7 +65,12 @@ describe("ValidationsService (lot 4.2)", () => {
     await expect(service.payerDepense("d-1", vendeur)).rejects.toThrow(ForbiddenException);
     prisma.depense.findFirst.mockResolvedValue(demande({ statut: "VALIDEE" }));
     await service.payerDepense("d-1", caissier);
-    expect(prisma.depense.updateMany.mock.calls.at(-1)[0].data).toMatchObject({ statut: "PAYEE", payeeParNom: "Kim" });
+    expect(prisma.depense.updateMany.mock.calls.filter((c: any) => !c[0].data.numeroBon).at(-1)[0].data).toMatchObject({ statut: "PAYEE", payeeParNom: "Kim" });
+    // Lot 4.3 : le paiement donne un bon de sortie numéroté (BS-…), avec le mode et le bénéficiaire.
+    expect(prisma.depense.updateMany.mock.calls.at(-1)[0].data.numeroBon).toMatch(/^BS-20\d\d-0001$/);
+    await expect(service.payerDepense("d-1", caissier, {}, { modePaiement: "Airtel Money" })).rejects.toThrow("numéro de la transaction");
+    await service.payerDepense("d-1", caissier, {}, { modePaiement: "Airtel Money", referencePaiement: "AM-9", payeA: "Blanchisserie" });
+    expect(prisma.depense.updateMany.mock.calls.filter((c: any) => !c[0].data.numeroBon).at(-1)[0].data).toMatchObject({ payeA: "Blanchisserie", referencePaiement: "AM-9" });
   });
 
   it("refuser exige un motif et prévient l'auteur", async () => {

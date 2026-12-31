@@ -14,13 +14,21 @@ describe("ReglagesHotelService", () => {
 
     const resultat = await service.modifier("hotel-A", { patronPeutOperer: true });
 
-    expect(resultat).toEqual({ patronPeutOperer: true, cuisineActivee: false, commandeWebActivee: false, seuilApprobationUSD: null, seuilApprobationCDF: null });
+    expect(resultat).toEqual({ patronPeutOperer: true, cuisineActivee: false, commandeWebActivee: false, seuilApprobationUSD: null, seuilApprobationCDF: null, modesPaiement: null });
     expect(prisma.hotel.update).toHaveBeenCalledWith({
       where: { id: "hotel-A" },
       data: { patronPeutOperer: true },
       select: expect.objectContaining({ patronPeutOperer: true, cuisineActivee: true, commandeWebActivee: true, magasinActive: true }),
     });
     expect(prisma.ligneCommande.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("lot 4.3 : modes de paiement (Espèces obligatoire) et préfixes en majuscules", async () => {
+    const prisma = prismaFactice();
+    const service = new ReglagesHotelService(prisma);
+    await expect(service.modifier("hotel-A", { modesPaiement: ["M-Pesa"] })).rejects.toThrow("Espèces");
+    await service.modifier("hotel-A", { modesPaiement: [" Espèces ", "M-Pesa"], prefixeBonEntree: "ent" });
+    expect(prisma.hotel.update.mock.calls.at(-1)[0].data).toEqual({ modesPaiement: ["Espèces", "M-Pesa"], prefixeBonEntree: "ENT" });
   });
 
   it("ignore les champs absents du PATCH", async () => {

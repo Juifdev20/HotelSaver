@@ -38,4 +38,11 @@ export class CaisseController {
   annulerReception(@Param("id", ParseUUIDPipe) id: string, @Body() dto: AnnulerReceptionDto, @CurrentUser() u: UtilisateurAuthentifie) {
     return this.service.annulerReception(id, dto.motif, u);
   }
+
+  /** Lot 4.3 : visa du bon d'entrée (comptable, à défaut patron). */
+  @Post("versements/:id/viser")
+  @Roles(Role.PATRON, Role.COMPTABLE)
+  viser(@Param("id", ParseUUIDPipe) id: string, @CurrentUser() u: UtilisateurAuthentifie) {
+    return this.service.viser(id, u);
+  }
 }

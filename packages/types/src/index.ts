@@ -247,6 +247,12 @@ export interface VersementCaisse {
   recuParId: string | null;
   recuParNom: string | null;
   recuLe: string | null;
+  /** Lot 4.3 : bon d'entrée (numéro donné par le serveur ; absent = provisoire), mode de paiement, visa du comptable. */
+  numeroBon?: string | null;
+  modePaiement?: string | null;
+  referencePaiement?: string | null;
+  viseParNom?: string | null;
+  viseLe?: string | null;
   historique: { action: string; par: string; le: string; recuUSD?: number; recuCDF?: number; motif?: string | null }[];
   creeParId: string;
   creeParNom: string;
@@ -305,6 +311,10 @@ export interface OrganisationHotel {
   /** Lot 4.2 : au-dessus de ce montant, seul le patron valide une dépense ou une perte. null / absent = pas de seuil. */
   seuilApprobationUSD?: string | null;
   seuilApprobationCDF?: string | null;
+  /** Lot 4.3 : préfixes des carnets de bons de caisse et modes de paiement de l'hôtel (null / absent = liste de départ). */
+  prefixeBonEntree?: string;
+  prefixeBonSortie?: string;
+  modesPaiement?: string[] | null;
 }
 
 /** Doit rester synchronisé avec l'enum `Devise` de packages/database/prisma/schema.prisma */
@@ -1405,6 +1415,11 @@ export interface Depense {
   payeeLe?: string | null;
   /** Une photo de la pièce justificative est jointe (elle s'ouvre par un lien court, jamais publique). */
   justificatif?: string | null;
+  /** Lot 4.3 : bon de sortie (numéro donné par le serveur), à qui, mode de paiement, n° de transaction. */
+  numeroBon?: string | null;
+  payeA?: string | null;
+  modePaiement?: string | null;
+  referencePaiement?: string | null;
   historique?: { action: string; par: string; le: string; motif?: string }[];
   createdAt: string;
   updatedAt: string;

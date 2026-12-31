@@ -1,4 +1,5 @@
-import { IsBoolean, IsNumber, IsOptional, Max, Min, ValidateIf } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from "class-validator";
+import { MESSAGE_LISTE_MODES, MESSAGE_PREFIXE_BON } from "@hotel-chicago/regles";
 
 export class ModifierReglagesDto {
   /** Le patron peut-il aussi réaliser les opérations du quotidien (réserver, check-in/out, facturer, caisse) ? */
@@ -49,4 +50,22 @@ export class ModifierReglagesDto {
   @Min(0, { message: "Le seuil d'approbation doit être un nombre positif (laissez vide pour aucun seuil)." })
   @Max(1e12)
   seuilApprobationCDF?: number | null;
+
+  /** Lot 4.3 : préfixes des carnets de bons (BE, BS…). */
+  @IsOptional()
+  @Matches(/^[A-Za-z0-9]{1,6}$/, { message: MESSAGE_PREFIXE_BON })
+  prefixeBonEntree?: string;
+
+  @IsOptional()
+  @Matches(/^[A-Za-z0-9]{1,6}$/, { message: MESSAGE_PREFIXE_BON })
+  prefixeBonSortie?: string;
+
+  /** Lot 4.3 : modes de paiement de l'hôtel ; null = revenir à la liste de départ. « Espèces » reste toujours (vérifié par le service). */
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsArray({ message: MESSAGE_LISTE_MODES })
+  @ArrayMaxSize(15, { message: MESSAGE_LISTE_MODES })
+  @IsString({ each: true, message: MESSAGE_LISTE_MODES })
+  @MaxLength(30, { each: true, message: MESSAGE_LISTE_MODES })
+  modesPaiement?: string[] | null;
 }

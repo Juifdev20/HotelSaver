@@ -15,6 +15,7 @@ import {
   type DonneesFermeture,
   type DonneesReceptionVersement,
   type DonneesVersement,
+  type DonneesPaiementDepense,
   type DonneesPerte,
   type PreparationFermeture,
   type DonneesTransfert,
@@ -535,6 +536,10 @@ export class ClientHorsLigne extends ClientApi {
     return (await this.ecritures.creerVersement(donnees)) as unknown as VersementCaisse;
   }
 
+  override async viserVersement(id: string): Promise<VersementCaisse> {
+    return (await this.ecritures.viserVersement(id)) as unknown as VersementCaisse;
+  }
+
   // ─────────────────────────────────────────────────────────── Dépenses et pertes validées (lot 4.2)
   // La pièce justificative (photo) part en ligne seulement : joindreJustificatif / lienJustificatif ne sont pas surchargés.
 
@@ -555,8 +560,8 @@ export class ClientHorsLigne extends ClientApi {
     return (await this.ecritures.refuserDepense(id, motif)) as unknown as Depense;
   }
 
-  override async payerDepense(id: string): Promise<Depense> {
-    return (await this.ecritures.payerDepense(id)) as unknown as Depense;
+  override async payerDepense(id: string, donnees: DonneesPaiementDepense = {}): Promise<Depense> {
+    return (await this.ecritures.payerDepense(id, donnees)) as unknown as Depense;
   }
 
   override async listerPertes(statut?: "DECLAREE" | "VALIDEE" | "REFUSEE"): Promise<DeclarationPerte[]> {

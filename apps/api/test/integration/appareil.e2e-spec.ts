@@ -5,7 +5,7 @@
 import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import * as jwt from "jsonwebtoken";
-import { prisma } from "@hotel-chicago/database";
+import { Prisma, prisma } from "@hotel-chicago/database";
 import { ErreurApi } from "@hotel-chicago/api-client";
 import { PersistanceMemoire, attendreNumeroDefinitif, ouvrirMiroir, retrouverRecu, type Miroir } from "@hotel-chicago/miroir-local";
 import { MESSAGE_ACOMPTE_APRES_ARRIVEE, MESSAGE_SEJOUR_DEJA_REGLE } from "@hotel-chicago/regles";
@@ -537,6 +537,75 @@ decrire("Appareils hors ligne face au vrai serveur", () => {
     await p.stockEmplacement.deleteMany({ where: { pointDeVenteId: bar.id } });
     await p.produit.update({ where: { id: A.produitId }, data: { stockActuel: { decrement: 8 } } });
     await p.utilisateur.updateMany({ where: { id: { in: [vendeur.id, comptable.id, caissier.id] } }, data: { actif: false } });
+  });
+
+  it("lot 4.3 — bons de caisse : deux caisses sans connexion enregistrent chacune une entrée (M-Pesa avec n° de transaction) ; le serveur donne deux numéros BE distincts, le comptable vise hors ligne, le paiement d'une dépense donne un BS", async () => {
+    await p.hotel.update({ where: { id: A.hotelId }, data: { caisseCentraleActive: true, prefixeBonEntree: "BE", prefixeBonSortie: "BS", modesPaiement: ["Espèces", "M-Pesa"] } });
+    const k1 = await p.utilisateur.create({ data: { hotelId: A.hotelId, nom: "Caisse43a A", role: "CAISSIER", supabaseAuthId: "A-auth-k43a", email: "A-auth-k43a@exemple.test" } });
+    const k2 = await p.utilisateur.create({ data: { hotelId: A.hotelId, nom: "Caisse43b A", role: "CAISSIER", supabaseAuthId: "A-auth-k43b", email: "A-auth-k43b@exemple.test" } });
+    const comptable = await p.utilisateur.create({ data: { hotelId: A.hotelId, nom: "Comptable43 A", role: "COMPTABLE", supabaseAuthId: "A-auth-c43", email: "A-auth-c43@exemple.test" } });
+    const presents = ["PATRON", "RECEPTIONNISTE", "CAFETARIA", "COMPTABLE", "CAISSIER"];
+    const organisation = { caisseCentraleActive: true, modesPaiement: ["Espèces", "M-Pesa"] };
+    const ouvrir = async (sub: string, dev: string, profil: Record<string, unknown>) => {
+      const m = await ouvrirMiroir({ persistance: new PersistanceMemoire(), baseUrl: url, getAccessToken: () => jwt.sign({ sub, dev }, SECRET), utilisateur: () => ({ ...profil, rolesPresents: presents, organisation }) as any });
+      appareils.push(m);
+      await synchroniser(m);
+      return m;
+    };
+    const a = await ouvrir("A-auth-k43a", "K43A", { userId: k1.id, hotelId: A.hotelId, role: "CAISSIER", nom: "Caisse43a A" });
+    const b = await ouvrir("A-auth-k43b", "K43B", { userId: k2.id, hotelId: A.hotelId, role: "CAISSIER", nom: "Caisse43b A" });
+    coupes.add("K43A");
+    coupes.add("K43B");
+    await expect(a.client.creerVersement({ source: "AUTRE", libelle: "Bon43 cartons", recuCDF: 50000, modePaiement: "M-Pesa" })).rejects.toThrow(/numéro de la transaction/);
+    const va = await a.client.creerVersement({ source: "AUTRE", libelle: "Bon43 cartons", recuCDF: 50000, modePaiement: "M-Pesa", referencePaiement: "MP-4301" });
+    const vb = await b.client.creerVersement({ source: "RECEPTION", libelle: "Bon43 logement", recuUSD: 40 });
+    expect(va.numeroBon ?? null).toBeNull();
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(a);
+    await synchroniser(b);
+    expect(await a.actionsEnAttente()).toBe(0);
+    expect(await b.actionsEnAttente()).toBe(0);
+    const sa = await p.versementCaisse.findUnique({ where: { id: va.id } });
+    const sb = await p.versementCaisse.findUnique({ where: { id: vb.id } });
+    expect(sa).toMatchObject({ modePaiement: "M-Pesa", referencePaiement: "MP-4301" });
+    expect(sa.numeroBon).toMatch(/^BE-\d{4}-\d{4}$/);
+    expect(sb.numeroBon).toMatch(/^BE-\d{4}-\d{4}$/);
+    expect(sa.numeroBon).not.toBe(sb.numeroBon);
+    // L'appareil reçoit le numéro définitif à la synchronisation suivante.
+    await synchroniser(a);
+    expect((await a.client.listerVersements("RECU")).find((x) => x.id === va.id)?.numeroBon).toBe(sa.numeroBon);
+
+    // Le comptable vise sans connexion ; le caissier ne peut pas viser.
+    await expect(a.client.viserVersement(va.id)).rejects.toThrow(/comptable/);
+    const c = await ouvrir("A-auth-c43", "C43", { userId: comptable.id, hotelId: A.hotelId, role: "COMPTABLE", nom: "Comptable43 A" });
+    coupes.add("C43");
+    await c.client.viserVersement(va.id);
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(c);
+    expect(await c.actionsEnAttente()).toBe(0);
+    expect(await p.versementCaisse.findUnique({ where: { id: va.id } })).toMatchObject({ viseParNom: "Comptable43 A" });
+
+    // Une dépense validée, payée sans connexion par M-Pesa à un fournisseur : bon de sortie BS.
+    const jour = new Date(Date.now() + 2 * 3_600_000).toISOString().slice(0, 10);
+    const dep = await p.depense.create({
+      data: { hotelId: A.hotelId, departement: "CAFETERIA", date: new Date(jour), motif: "Bon43 glace", montant: 12, devise: "USD", creeParId: A.userIds.patron, creeParNom: "Vendeur", statut: "VALIDEE", valideParNom: "Comptable43 A", valideLe: new Date() },
+    });
+    await synchroniser(a);
+    coupes.add("K43A");
+    await a.client.payerDepense(dep.id, { payeA: "Glacier Kasindi", modePaiement: "M-Pesa", referencePaiement: "MP-4302" });
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(a);
+    expect(await a.actionsEnAttente()).toBe(0);
+    const payee = await p.depense.findUnique({ where: { id: dep.id } });
+    expect(payee).toMatchObject({ statut: "PAYEE", payeA: "Glacier Kasindi", modePaiement: "M-Pesa", referencePaiement: "MP-4302" });
+    expect(payee.numeroBon).toMatch(/^BS-\d{4}-\d{4}$/);
+
+    // Remise en état pour les scénarios suivants.
+    await p.hotel.update({ where: { id: A.hotelId }, data: { caisseCentraleActive: false, modesPaiement: Prisma.DbNull } });
+    await p.utilisateur.updateMany({ where: { id: { in: [k1.id, k2.id, comptable.id] } }, data: { actif: false } });
   });
 
   it("deux changements d'état d'une chambre faits hors ligne, l'un sur l'autre : aucun faux conflit", async () => {

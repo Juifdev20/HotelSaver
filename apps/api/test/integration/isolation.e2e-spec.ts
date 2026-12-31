@@ -125,6 +125,7 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     { nom: "déclarer une perte sur un produit d'un autre hôtel", methode: "post", chemin: () => `/validations/pertes`, role: "caf", corps: (o) => ({ produitId: o.produitId, quantite: 1, categorie: "CASSE", motif: "piraté" }) },
     { nom: "recevoir l'argent d'un autre hôtel", methode: "post", chemin: (o) => `/caisse/versements/${o.versementId}/recevoir`, role: "patron", corps: () => ({ recuCDF: 5000 }) },
     { nom: "annuler la réception d'un versement d'un autre hôtel", methode: "post", chemin: (o) => `/caisse/versements/${o.versementId}/annuler-reception`, role: "patron", corps: () => ({ motif: "piraté" }) },
+    { nom: "viser le bon d'entrée d'un autre hôtel", methode: "post", chemin: (o) => `/caisse/versements/${o.versementId}/viser`, role: "patron" },
     { nom: "entrée de caisse rattachée au comptoir d'un autre hôtel", methode: "post", chemin: () => `/caisse/versements`, role: "patron", corps: (o) => ({ source: "AUTRE", libelle: "x", recuCDF: 1, pointDeVenteId: o.pointDeVenteId }) },
     { nom: "rouvrir la journée d'un autre hôtel", methode: "post", chemin: (o) => `/fermetures/${o.fermetureId}/rouvrir`, role: "patron", corps: () => ({ motif: "piraté" }) },
     { nom: "fermer la journée du comptoir d'un autre hôtel", methode: "post", chemin: () => `/fermetures`, role: "patron", corps: (o) => ({ pointDeVenteId: o.pointDeVenteId, comptages: [], especesUSD: 0, especesCDF: 0 }) },

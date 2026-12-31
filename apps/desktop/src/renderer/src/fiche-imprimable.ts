@@ -1,4 +1,4 @@
-import type { FicheFermeture } from "@hotel-chicago/regles";
+import type { BonDeCaisse, FicheFermeture } from "@hotel-chicago/regles";
 import { feuilleDeFiche } from "@hotel-chicago/regles";
 import { classeurXlsx, TYPE_XLSX, type FeuilleClasseur } from "@hotel-chicago/receipts";
 
@@ -96,6 +96,41 @@ export function imprimerTableau(p: { titre: string; entete: [string, string][]; 
     .map((l, r) => `<tr class="${fortes.has(r) ? "total" : ""}">${l.map((v, i) => `<td class="${p.numeriques[i] ? "n" : ""}">${echapper(nombre(v))}</td>`).join("")}</tr>`)
     .join("")}</tbody></table></section>`;
   imprimerHtml(htmlDeFiches([]).replace("<body></body>", `<body>${corps}</body>`).replace("<title>Fiche</title>", `<title>${echapper(p.titre)}</title>`));
+}
+
+/**
+ * Lot 4.3 : un bon d'entrée ou de sortie de caisse, comme le carnet papier — l'original (comptabilité) et la copie (caisse ou service) sur
+ * la même feuille A4, à découper. Les trois validations électroniques y figurent, avec la place pour signer à la main.
+ */
+export function imprimerBon(bon: BonDeCaisse, hotelNom: string): void {
+  const quand = (iso: string | null) =>
+    iso ? new Date(iso).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lubumbashi" }) : "";
+  const ligne = (k: string, v: string | null) => `<tr><th>${echapper(k)}</th><td>${echapper(v ?? "")}</td></tr>`;
+  const montants = bon.montants
+    .map((m) => `<tr><th>Montant (${m.devise === "CDF" ? "FC" : "$"})</th><td><strong>${echapper(m.montant.toLocaleString("fr-FR", { maximumFractionDigits: 2 }))} ${m.devise}</strong><br><em>${echapper(m.lettres)}</em></td></tr>`)
+    .join("");
+  const exemplaire = (nom: string) => `<section class="bon">
+<div class="tete"><div><strong>${echapper(hotelNom)}</strong><br>${echapper(bon.titre)}</div><div class="num">N° ${echapper(bon.numero ?? "provisoire")}<br><span>${echapper(nom)}</span></div></div>
+${bon.annule ? '<p class="annule">ANNULÉ</p>' : ""}
+<table class="champs">${ligne("Date", quand(bon.date))}${ligne("Service / comptoir", bon.service)}${ligne(bon.genre === "ENTREE" ? "Reçu de" : "Payé à", bon.personne)}${ligne("Motif", bon.motif)}${montants}${ligne("Mode de paiement", bon.mode + (bon.reference ? ` — n° ${bon.reference}` : ""))}${ligne("Observation", "")}</table>
+<div class="sign">${bon.signatures.map((s) => `<div><span>${echapper(s.qui)}</span><br>${s.nom ? `✓ ${echapper(s.nom)}<br><small>${echapper(quand(s.le))}</small>` : "<br>"}<br>…………………………</div>`).join("")}</div>
+</section>`;
+  const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${echapper(`${bon.titre} ${bon.numero ?? ""}`)}</title><style>
+@page { size: A4 portrait; margin: 10mm; }
+body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10pt; color: #111; margin: 0; }
+.bon { height: 136mm; border: 1px solid #444; padding: 6mm; box-sizing: border-box; margin-bottom: 4mm; position: relative; }
+.bon + .bon { border-top: 1px dashed #444; }
+.tete { display: flex; justify-content: space-between; font-size: 12pt; margin-bottom: 4mm; }
+.num { text-align: right; font-weight: 700; }
+.num span { font-weight: 400; font-size: 9pt; color: #555; }
+.champs { width: 100%; border-collapse: collapse; }
+.champs th { text-align: left; width: 38mm; color: #444; font-weight: 600; vertical-align: top; padding: 1.5mm 0; }
+.champs td { border-bottom: 1px dotted #999; padding: 1.5mm 0; }
+.sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; margin-top: 5mm; font-size: 9pt; }
+.sign span { color: #444; font-weight: 600; }
+.annule { position: absolute; top: 40mm; left: 0; right: 0; text-align: center; font-size: 40pt; color: rgba(200,0,0,.25); transform: rotate(-15deg); margin: 0; }
+</style></head><body>${exemplaire("Original — comptabilité")}${exemplaire(bon.genre === "ENTREE" ? "Copie — caisse" : "Copie — service")}</body></html>`;
+  imprimerHtml(html);
 }
 
 function imprimerHtml(html: string): void {

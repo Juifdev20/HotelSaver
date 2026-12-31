@@ -177,12 +177,14 @@ export interface DepensePourLivre {
   devise: string;
   payeeLe?: string | Date | null;
   reference?: string | null;
+  /** Lot 4.3 : numéro du bon de sortie (référence du livre). */
+  numeroBon?: string | null;
 }
 
 /** Les sorties du livre : les dépenses PAYÉES PAR LA CAISSE (date du paiement), non annulées. */
 export function sortiesDesDepenses(depenses: readonly DepensePourLivre[]): { date: string | Date; devise: Code; sens: "SORTIE"; montant: number; libelle: string; reference: string | null }[] {
   return depenses.flatMap((d) => {
     if (d.annulee || d.statut !== "PAYEE" || !d.payeeLe || (d.devise !== "USD" && d.devise !== "CDF")) return [];
-    return [{ date: d.payeeLe, devise: d.devise, sens: "SORTIE" as const, montant: Number(d.montant), libelle: d.motif, reference: d.reference ?? null }];
+    return [{ date: d.payeeLe, devise: d.devise, sens: "SORTIE" as const, montant: Number(d.montant), libelle: d.motif, reference: d.reference ?? d.numeroBon ?? null }];
   });
 }

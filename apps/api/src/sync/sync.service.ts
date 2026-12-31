@@ -40,7 +40,7 @@ import { FermeturesService } from "../fermetures/fermetures.service";
 import { FermerJourneeDto } from "../fermetures/dto/fermeture.dto";
 import { departementDesDepenses } from "../common/departement";
 import { ValidationsService } from "../validations/validations.service";
-import { DeclarerPerteDto } from "../validations/dto/validations.dto";
+import { DeclarerPerteDto, PayerDepenseDto } from "../validations/dto/validations.dto";
 import { ACCESSEUR_PRISMA, ACTIONS_RESERVATION, ENTITES_PULL, EntitePull, EntitePush, TypeOperationPush } from "./entites-synchronisables";
 import { SyncPushDto } from "./dto/sync-push.dto";
 import { PushOperationDto } from "./dto/push-operation.dto";
@@ -434,7 +434,11 @@ export class SyncService {
             const v = await this.caisse.annulerReception(versementId, texteCourt(payload.motif, 300), currentUser);
             return { id: versementId, syncVersion: v.syncVersion };
           }
-          throw new BadRequestException("action doit être RECEVOIR ou ANNULER_RECEPTION.");
+          if (action === "VISER") {
+            const v = await this.caisse.viser(versementId, currentUser, { horsLigne: true });
+            return { id: versementId, syncVersion: v.syncVersion };
+          }
+          throw new BadRequestException("action doit être RECEVOIR, ANNULER_RECEPTION ou VISER.");
         },
       },
       // Lot 4.2 : valider / refuser (comptable, patron), payer (caisse) une dépense.
@@ -451,7 +455,7 @@ export class SyncService {
               : action === "REFUSER"
                 ? await this.validations.refuserDepense(depenseId, texteCourt(payload.motif, 300), currentUser)
                 : action === "PAYER"
-                  ? await this.validations.payerDepense(depenseId, currentUser, { horsLigne: true })
+                  ? await this.validations.payerDepense(depenseId, currentUser, { horsLigne: true }, await this.valider(PayerDepenseDto, payload))
                   : null;
           if (!d) throw new BadRequestException("action doit être VALIDER, REFUSER ou PAYER.");
           return { id: depenseId, syncVersion: d.syncVersion };

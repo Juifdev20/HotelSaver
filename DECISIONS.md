@@ -4509,3 +4509,39 @@ Le cahier exige un seuil au-dessus duquel seul le patron décide, et que le stoc
 - Pas encore de bons BE/BS numérotés ni de montant en lettres (4.3).
 - Vérifié : tests unitaires et typecheck de toutes les applications. NON vérifié : les tests sur vraie base (`isolation`, `appareil`) et les
   écrans à l'usage (pas de PostgreSQL local sur ce poste).
+
+## 01/01/2027 — Grands hôtels, lot 4, étape 3 : bons d'entrée et de sortie de caisse (BE / BS)
+
+**Contexte.** L'hôtel visité tient des carnets numérotés « BE-… » et « BS-… » (cahier, section 9.4) : service, reçu de / payé à, motif,
+montant en chiffres et en lettres, mode de paiement, trois signatures. L'application ne connaissait que « espèces / Mobile Money / chambre ».
+
+**Décisions.**
+- **Pas de nouvelle table** : le bon est *calculé* (`bonDEntree`, `bonDeSortie` dans `packages/regles/bons-caisse.ts`) à partir du versement
+  reçu (entrée) ou de la dépense payée par la caisse (sortie). On ne garde en base que son numéro (`numeroBon`), le mode de paiement, le n° de
+  transaction, le bénéficiaire (`payeA`) et le visa (`viseParNom/Le`). Rien n'est stocké deux fois.
+- **Numéro donné par le serveur seulement** (`apps/api/src/caisse/numero-bon.ts`) : `<préfixe>-<année de Lubumbashi>-<rang sur 4 chiffres>`,
+  un carnet par hôtel, par genre et par année. Index unique `(hotelId, numeroBon)` sur les deux tables ; une collision (deux caisses au même
+  instant) fait prendre le suivant. Sans connexion, l'appareil affiche « provisoire » jusqu'à la synchronisation, comme les reçus `TEMP-…`.
+  Le numéro reste attaché au versement même si sa réception est annulée (le bon apparaît « annulé ») : jamais réutilisé.
+- **Montant en lettres** (`montantEnLettres`) : français, orthographe de 1990 (traits d'union partout), « francs congolais » / « dollars
+  américains », centimes ou cents.
+- **Trois validations** : caissier(ère) = qui a reçu ou payé ; versant / bénéficiaire = la personne qui remet (fermeture du comptoir) ou
+  `payeA` (sinon l'auteur de la demande) ; comptabilité / direction = **visa** du bon d'entrée (`POST /caisse/versements/:id/viser`, ordre
+  hors ligne `ActionVersement` VISER, même responsable que le contrôle des journées : comptable, à défaut patron — jamais l'argent qu'on a
+  reçu soi-même, sauf le patron), et pour le bon de sortie la **validation de la dépense** (lot 4.2), qui tient lieu de visa.
+- **Modes de paiement réglables** (`Hotel.modesPaiement`, null = liste de départ : Espèces, M-Pesa, Airtel Money, Orange Money, Afrimoney,
+  Banque, Autre). « Espèces » reste toujours ; hors espèces, le **n° de transaction est obligatoire** (`raisonRefusModePaiement`, même message
+  au serveur et dans `Ecritures`). Préfixes réglables (`prefixeBonEntree` / `prefixeBonSortie`, 1 à 6 lettres ou chiffres). Les deux se
+  règlent dans « Organisation de l'hôtel » et arrivent dans le profil (`organisation`).
+- **Livre de caisse** : la colonne « Référence » porte le numéro du bon.
+- **Écrans** : onglet « Bons » de la caisse centrale (bureau et mobile) avec « Viser ». Le bureau **imprime** l'original et la copie sur une
+  feuille A4 (`imprimerBon`) avec la place pour signer à la main ; le mobile **partage** le bon en texte (pas d'outil d'impression embarqué).
+  Payer une dépense ouvre maintenant un petit formulaire (payé à, mode, n° de transaction).
+
+**Limites assumées.**
+- Les modes de paiement des **reçus de vente** (comptoir, réception) ne changent pas encore : seule la caisse centrale utilise la liste réglable.
+- Le rang se lit par comparaison de nombres sur les bons de l'année : au-delà de quelques dizaines de milliers de bons par an, il faudrait un
+  compteur dédié.
+- Changer de préfixe en cours d'année redémarre la numérotation à 0001 pour le nouveau préfixe (les anciens bons gardent leur numéro).
+- Vérifié : tests unitaires (regles, API, miroir-local) et typecheck de toutes les applications ; migration appliquée sur Test. NON vérifié :
+  tests sur vraie base (`isolation`, `appareil`, scénario « lot 4.3 » écrit) et écrans à l'usage.

@@ -14,6 +14,7 @@ export type {
   DonneesFermeture,
   PreparationFermeture,
   DonneesReceptionVersement,
+  DonneesPaiementDepense,
   DonneesVersement,
   DonneesPerte,
   ModificationReglagesHotel,

@@ -433,6 +433,16 @@ export interface DonneesReceptionVersement {
   recuUSD?: number;
   recuCDF?: number;
   motif?: string;
+  /** Lot 4.3 : mode de paiement de la liste de l'hôtel (absent = espèces) ; n° de transaction exigé hors espèces. */
+  modePaiement?: string;
+  referencePaiement?: string;
+}
+
+/** Lot 4.3 : payer une dépense — à qui (absent = l'auteur), par quel mode, avec quel n° de transaction. */
+export interface DonneesPaiementDepense {
+  payeA?: string;
+  modePaiement?: string;
+  referencePaiement?: string;
 }
 
 /** Une entrée enregistrée directement par la caisse (logement, location d'espace, autre) : reçue d'emblée. */
@@ -1051,6 +1061,11 @@ export class ClientApi {
     return this.requete<VersementCaisse>("/caisse/versements", { method: "POST", body: JSON.stringify(donnees) });
   }
 
+  /** Lot 4.3 : visa du bon d'entrée (comptable, à défaut patron). */
+  async viserVersement(id: string): Promise<VersementCaisse> {
+    return this.requete<VersementCaisse>(`/caisse/versements/${id}/viser`, { method: "POST", body: "{}" });
+  }
+
   // ─────────────────────────────────────────────────────────── Dépenses et pertes validées (lot 4.2)
 
   /** Dépenses à valider et à payer (sans statut : les deux), sans période. Comptable, patron, caisse. */
@@ -1066,8 +1081,8 @@ export class ClientApi {
     return this.requete<Depense>(`/validations/depenses/${id}/refuser`, { method: "POST", body: JSON.stringify({ motif }) });
   }
 
-  async payerDepense(id: string): Promise<Depense> {
-    return this.requete<Depense>(`/validations/depenses/${id}/payer`, { method: "POST", body: "{}" });
+  async payerDepense(id: string, donnees: DonneesPaiementDepense = {}): Promise<Depense> {
+    return this.requete<Depense>(`/validations/depenses/${id}/payer`, { method: "POST", body: JSON.stringify(donnees) });
   }
 
   /** Photo de la pièce justificative (en ligne seulement). `corps` : FormData avec le champ `fichier`, comme `televerserImage`. */

@@ -152,6 +152,10 @@ model Hotel {
   // Lot 4.2 (01/01/2027) : au-dessus de ce montant, seul le patron valide une dépense ou une perte. null = pas de seuil (le comptable valide tout).
   seuilApprobationUSD        Decimal?
   seuilApprobationCDF        Decimal?
+  // Lot 4.3 : bons d'entrée / de sortie de caisse (préfixes des carnets) et modes de paiement de l'hôtel (null = liste de départ).
+  prefixeBonEntree           String        @default("BE")
+  prefixeBonSortie           String        @default("BS")
+  modesPaiement              Json?
   emailContact               String?
   telephoneContact           String?
   adresse                    String?
@@ -887,6 +891,13 @@ model VersementCaisse {
   recuParId      String?
   recuParNom     String?
   recuLe         DateTime?
+  /// Lot 4.3 : bon d'entrée de caisse, numéroté par le serveur à la réception (BE-2027-0001) ; mode et n° de transaction ; visa du comptable.
+  numeroBon         String?
+  modePaiement      String?
+  referencePaiement String?
+  viseParId         String?
+  viseParNom        String?
+  viseLe            DateTime?
   /// Ce qui est arrivé au versement (reçu, réception annulée…) : qui, quand, combien, pourquoi.
   historique     Json      @default("[]")
   creeParId      String
@@ -895,6 +906,7 @@ model VersementCaisse {
   updatedAt      DateTime  @updatedAt
   syncVersion    Int       @default(1)
 
+  @@unique([hotelId, numeroBon])
   @@index([hotelId, statut])
   @@index([hotelId, recuLe])
 }
@@ -1229,12 +1241,18 @@ model Depense {
   payeeLe      DateTime?
   /// Photo de la pièce justificative (bucket privé « justificatifs ») : chemin, jamais une URL publique.
   justificatif String?
+  /// Lot 4.3 : bon de sortie de caisse, numéroté par le serveur au paiement (BS-2027-0001) ; à qui, par quel mode, n° de transaction.
+  numeroBon         String?
+  payeA             String?
+  modePaiement      String?
+  referencePaiement String?
   /// Trace de chaque geste : [{ action, par, le, motif? }].
   historique   Json               @default("[]")
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
   syncVersion Int                @default(1)
 
+  @@unique([hotelId, numeroBon])
   @@index([hotelId, departement, date])
   @@index([hotelId, statut])
 }

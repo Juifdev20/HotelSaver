@@ -20,7 +20,7 @@ export interface UtilisateurLocal {
   /** Lot 4.1 : rôles présents dans l'hôtel (qui tient la caisse, `responsableDe`). Absent = seulement le patron et soi-même. */
   rolesPresents?: string[];
   /** Organisation de l'hôtel (lot 1) et seuils d'approbation du patron (lot 4.2). Absent = petit hôtel, aucun seuil. */
-  organisation?: { caisseCentraleActive?: boolean; seuilApprobationUSD?: string | number | null; seuilApprobationCDF?: string | number | null } | null;
+  organisation?: { caisseCentraleActive?: boolean; seuilApprobationUSD?: string | number | null; seuilApprobationCDF?: string | number | null; modesPaiement?: string[] | null } | null;
 }
 
 export interface Contexte {

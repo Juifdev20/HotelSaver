@@ -16,6 +16,7 @@ import {
   peutFaire,
   peutTenirCaisse,
   raisonRefusDeclarationPerte,
+  raisonRefusModePaiement,
   raisonRefusValidation,
   responsableDe,
   roleAffecteAUnPointDeVente,
@@ -31,7 +32,8 @@ import { SupabaseStorageService } from "../common/supabase-storage/supabase-stor
 import { departementDesDepenses } from "../common/departement";
 import { StockService } from "../stock/stock.service";
 import { traiterImage } from "../media/traiter-image";
-import { DeclarerPerteDto } from "./dto/validations.dto";
+import { DeclarerPerteDto, PayerDepenseDto } from "./dto/validations.dto";
+import { attribuerNumeroBon } from "../caisse/numero-bon";
 
 const LIMITE_LISTE = 500;
 const montantLisible = (n: number | string, devise: string) => `${Number(n).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${devise === "USD" ? "$" : "FC"}`;
@@ -110,11 +112,15 @@ export class ValidationsService {
   }
 
   /** La caisse paie une dépense VALIDÉE : elle devient une sortie du livre de caisse. */
-  async payerDepense(id: string, user: UtilisateurAuthentifie, _options: { horsLigne?: boolean } = {}) {
+  async payerDepense(id: string, user: UtilisateurAuthentifie, _options: { horsLigne?: boolean } = {}, dto: PayerDepenseDto = {}) {
     await this.exigerCaisse(user);
     const d = await this.prisma.depense.findFirst({ where: { id, hotelId: user.hotelId } });
     if (!d) throw new NotFoundException("Dépense introuvable.");
     if (d.statut !== "VALIDEE" || d.annulee) throw new ConflictException(MESSAGE_DEPENSE_PAS_A_PAYER);
+    const hotel = await this.prisma.hotel.findUnique({ where: { id: user.hotelId }, select: { modesPaiement: true } });
+    const refus = raisonRefusModePaiement(dto.modePaiement, dto.referencePaiement, Array.isArray(hotel?.modesPaiement) ? (hotel!.modesPaiement as string[]) : null);
+    if (refus) throw new BadRequestException(refus);
+    const propre = (v: string | undefined, max: number) => (v ?? "").trim().slice(0, max) || null;
     const le = new Date();
     const { count } = await this.prisma.depense.updateMany({
       where: { id, hotelId: user.hotelId, statut: "VALIDEE", annulee: false },
@@ -123,11 +129,15 @@ export class ValidationsService {
         payeeParId: user.userId,
         payeeParNom: user.nom,
         payeeLe: le,
+        payeA: propre(dto.payeA, 120),
+        modePaiement: propre(dto.modePaiement, 30),
+        referencePaiement: propre(dto.referencePaiement, 80),
         historique: [...trace(d.historique), { action: "PAYEE", par: user.nom, le: le.toISOString() }],
         syncVersion: { increment: 1 },
       },
     });
     if (!count) throw new ConflictException(MESSAGE_DEPENSE_PAS_A_PAYER);
+    await attribuerNumeroBon(this.prisma, user.hotelId, "SORTIE", id, le);
     return this.prisma.depense.findUniqueOrThrow({ where: { id } });
   }
 

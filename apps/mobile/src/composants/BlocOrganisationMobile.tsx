@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import type { ClientApi } from "@hotel-chicago/api-client";
 import type { UtilisateurAuthentifie } from "@hotel-chicago/types";
-import { raisonRefusSeuil } from "@hotel-chicago/regles";
+import { modesDeLHotel, raisonRefusListeModes, raisonRefusPrefixe, raisonRefusSeuil } from "@hotel-chicago/regles";
 import { couleurs, espacements, rayons } from "../tokens";
 import { messageErreur } from "../messagesErreur";
 
@@ -20,6 +20,21 @@ export function BlocOrganisationMobile({ client, utilisateur, onProfilModifie }:
   const [enCours, setEnCours] = useState(false);
   const [seuils, setSeuils] = useState({ USD: o?.seuilApprobationUSD ?? "", CDF: o?.seuilApprobationCDF ?? "" });
   useEffect(() => setSeuils({ USD: o?.seuilApprobationUSD ?? "", CDF: o?.seuilApprobationCDF ?? "" }), [o?.seuilApprobationUSD, o?.seuilApprobationCDF]);
+  // Lot 4.3 : préfixes des carnets de bons et modes de paiement (un par ligne).
+  const [bons, setBons] = useState({ entree: o?.prefixeBonEntree ?? "BE", sortie: o?.prefixeBonSortie ?? "BS", modes: modesDeLHotel(o?.modesPaiement).join("\n") });
+  useEffect(
+    () => setBons({ entree: o?.prefixeBonEntree ?? "BE", sortie: o?.prefixeBonSortie ?? "BS", modes: modesDeLHotel(o?.modesPaiement).join("\n") }),
+    [o?.prefixeBonEntree, o?.prefixeBonSortie, (o?.modesPaiement ?? []).join("|")],
+  );
+
+  function enregistrerBons() {
+    const entree = bons.entree.trim().toUpperCase();
+    const sortie = bons.sortie.trim().toUpperCase();
+    const modes = bons.modes.split("\n").map((m) => m.trim()).filter(Boolean);
+    const refus = raisonRefusPrefixe(entree) ?? raisonRefusPrefixe(sortie) ?? raisonRefusListeModes(modes);
+    if (refus) return Alert.alert("Réglage invalide", refus);
+    void envoyer({ prefixeBonEntree: entree, prefixeBonSortie: sortie, modesPaiement: modes }, "Bons de caisse et modes de paiement enregistrés.");
+  }
 
   async function envoyer(donnees: Parameters<ClientApi["modifierReglagesHotel"]>[0], ok?: string) {
     setEnCours(true);
@@ -64,6 +79,17 @@ export function BlocOrganisationMobile({ client, utilisateur, onProfilModifie }:
       </View>
       <Pressable style={[styles.bouton, enCours && { opacity: 0.5 }]} disabled={enCours} onPress={enregistrerSeuils} accessibilityRole="button">
         <Text style={styles.boutonTexte}>Enregistrer le seuil</Text>
+      </Pressable>
+      <Text style={[styles.nom, { marginTop: espacements.s3 }]}>Bons de caisse et modes de paiement</Text>
+      <Text style={styles.aide}>Chaque argent reçu donne un bon d'entrée, chaque dépense payée un bon de sortie, numérotés tout seuls.</Text>
+      <View style={styles.rangee}>
+        <TextInput style={styles.champ} value={bons.entree} maxLength={6} autoCapitalize="characters" onChangeText={(t) => setBons({ ...bons, entree: t })} placeholder="BE" accessibilityLabel="Préfixe des bons d'entrée" />
+        <TextInput style={styles.champ} value={bons.sortie} maxLength={6} autoCapitalize="characters" onChangeText={(t) => setBons({ ...bons, sortie: t })} placeholder="BS" accessibilityLabel="Préfixe des bons de sortie" />
+      </View>
+      <Text style={styles.aide}>Modes de paiement, un par ligne (« Espèces » reste toujours) :</Text>
+      <TextInput style={[styles.champ, { minHeight: 140, textAlignVertical: "top", paddingVertical: espacements.s2 }]} multiline value={bons.modes} onChangeText={(t) => setBons({ ...bons, modes: t })} accessibilityLabel="Modes de paiement" />
+      <Pressable style={[styles.bouton, enCours && { opacity: 0.5 }]} disabled={enCours} onPress={enregistrerBons} accessibilityRole="button">
+        <Text style={styles.boutonTexte}>Enregistrer les bons et les modes</Text>
       </Pressable>
     </View>
   );

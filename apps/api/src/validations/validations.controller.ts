@@ -9,7 +9,7 @@ import { Roles } from "../common/decorators/roles.decorator";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { PRISMA } from "../prisma/prisma.module";
 import { TAILLE_MAX_ENVOI_OCTETS } from "../media/traiter-image";
-import { DeclarerPerteDto, FiltreStatutDto, RefuserDto } from "./dto/validations.dto";
+import { DeclarerPerteDto, FiltreStatutDto, PayerDepenseDto, RefuserDto } from "./dto/validations.dto";
 import { ValidationsService } from "./validations.service";
 
 const VALIDATEURS = [Role.COMPTABLE, Role.PATRON];
@@ -59,8 +59,8 @@ export class ValidationsController {
 
   @Post("depenses/:id/payer")
   @Roles(...CAISSE)
-  payerDepense(@Param("id", ParseUUIDPipe) id: string, @CurrentUser() user: UtilisateurAuthentifie) {
-    return this.validations.payerDepense(id, user);
+  payerDepense(@Param("id", ParseUUIDPipe) id: string, @Body() dto: PayerDepenseDto, @CurrentUser() user: UtilisateurAuthentifie) {
+    return this.validations.payerDepense(id, user, {}, dto);
   }
 
   /** multipart/form-data, champ `fichier` : photo de la facture ou du reçu (réduite en WebP, bucket privé). */
