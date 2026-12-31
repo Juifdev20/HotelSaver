@@ -19,6 +19,7 @@ import {
   HandCoins,
   Wallet,
   LayoutDashboard,
+  Warehouse,
   LogOut,
   LucideIcon,
   Menu,
@@ -101,6 +102,7 @@ const ICONES: Record<IdPage, LucideIcon> = {
   "taux-de-change": Coins,
   fournisseurs: Truck,
   approvisionnement: PackageCheck,
+  magasin: Warehouse,
 };
 
 const LIBELLE_ROLE: Record<Role, string> = { ...LIBELLE_ROLE_PARTAGE, [Role.RECEPTIONNISTE]: "Réceptionniste" };

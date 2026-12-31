@@ -1,4 +1,4 @@
-import { acomptesEncaisses, emplacementSepare, idStockEmplacement, pointDuVendeur, roleAffecteAUnPointDeVente } from "@hotel-chicago/regles";
+import { acomptesEncaisses, emplacementSepare, repartitionDuStock, idStockEmplacement, pointDuVendeur, roleAffecteAUnPointDeVente } from "@hotel-chicago/regles";
 import {
   ClientApi,
   ErreurApi,
@@ -375,6 +375,21 @@ export class ClientHorsLigne extends ClientApi {
   // ================================================================== Approvisionnement (lot 2.3)
 
   /** Les points de vente ne sont pas dans le miroir : dernière liste connue, pour travailler sans connexion (et nommer départ et arrivée). */
+  /** Lot 2.4 : la répartition se calcule sur l'appareil (même fonction que le serveur), donc aussi sans connexion. */
+  override async repartitionStock(): ReturnType<ClientApi["repartitionStock"]> {
+    if (!this.local()) return super.repartitionStock();
+    const pointsDeVente = (await this.listerPointsDeVente())
+      .filter((p) => p.actif)
+      .map((p) => ({ id: p.id, nom: p.nom, type: p.type, principal: !!p.principal }));
+    const produits = this.s
+      .lister("Produit")
+      .filter((p) => p.actif && p.typeProduit === "ARTICLE")
+      .sort((a, b) => String(a.categorie).localeCompare(String(b.categorie)) || String(a.nom).localeCompare(String(b.nom)))
+      .map((p) => ({ id: String(p.id), nom: String(p.nom), categorie: String(p.categorie), stockActuel: String(p.stockActuel) }));
+    const lignes = this.s.lister("StockEmplacement").map((l) => ({ produitId: String(l.produitId), pointDeVenteId: String(l.pointDeVenteId), quantite: String(l.quantite) }));
+    return { pointsDeVente, produits: repartitionDuStock(pointsDeVente, produits, lignes) };
+  }
+
   override async listerPointsDeVente(): Promise<PointDeVente[]> {
     return this.avecCache("pointsDeVente", () => super.listerPointsDeVente(), 5 * 60_000);
   }

@@ -7,6 +7,7 @@ import {
   MESSAGE_EMPLACEMENT_VENDEUR,
   raisonRefusMouvementStock,
   roleAffecteAUnPointDeVente,
+  repartitionDuStock,
   stockDuPrincipal,
   type PosteDeVente,
 } from "@hotel-chicago/regles";
@@ -109,28 +110,9 @@ export class StockService {
       this.prisma.stockEmplacement.findMany({ where: { hotelId }, select: { produitId: true, pointDeVenteId: true, quantite: true } }),
     ]);
     const principalId = hotel?.pointDeVentePrincipalId ?? null;
-    const parProduit = new Map<string, { pointDeVenteId: string; quantite: number }[]>();
-    for (const l of lignes) {
-      const liste = parProduit.get(l.produitId) ?? [];
-      liste.push({ pointDeVenteId: l.pointDeVenteId, quantite: Number(l.quantite) });
-      parProduit.set(l.produitId, liste);
-    }
-    return {
-      pointsDeVente: points.map((p) => ({ ...p, principal: p.id === principalId })),
-      produits: produits.map((p) => {
-        const autres = parProduit.get(p.id) ?? [];
-        return {
-          produitId: p.id,
-          nom: p.nom,
-          categorie: p.categorie,
-          total: Number(p.stockActuel),
-          parEmplacement: points.map((pt) => ({
-            pointDeVenteId: pt.id,
-            quantite: pt.id === principalId ? stockDuPrincipal(p.stockActuel.toString(), autres) : (autres.find((a) => a.pointDeVenteId === pt.id)?.quantite ?? 0),
-          })),
-        };
-      }),
-    };
+    const pointsDeVente = points.map((p) => ({ ...p, principal: p.id === principalId }));
+    // Même calcul que l'appareil (tableau du magasin, hors ligne) : packages/regles.
+    return { pointsDeVente, produits: repartitionDuStock(pointsDeVente, produits.map((p) => ({ ...p, stockActuel: p.stockActuel.toString() })), lignes.map((l) => ({ ...l, quantite: Number(l.quantite) }))) };
   }
 
   /**

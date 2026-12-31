@@ -357,6 +357,8 @@ export interface Produit {
    * ajoutés pour le miroir hors ligne Cafétaria (Phase 6, 26/09/2026), voir
    * apps/mobile/src/stockage/stockageLocalMobile.ts. */
   updatedAt: string;
+  /** Date de création (articles qui « dorment », lot 2.4). */
+  createdAt?: string;
   syncVersion: number;
 }
 
@@ -557,6 +559,8 @@ export interface MouvementStock {
   quantite: string;
   type: string;
   motif: string | null;
+  /** Emplacement (lot 2.2) ; null = comptoir principal. */
+  pointDeVenteId?: string | null;
   createdBy: string;
   createdAt: string;
   produit: Produit;

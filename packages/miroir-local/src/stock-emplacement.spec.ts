@@ -80,4 +80,21 @@ describe("stock par emplacement, hors ligne", () => {
     const produits = await client.listerProduits();
     expect(produits[0].stockActuel).toBe("4");
   });
+
+  it("lot 2.4 : la répartition par comptoir se calcule sur l'appareil, sans connexion (points de vente pris dans le cache)", async () => {
+    const magasinier: UtilisateurLocal = { userId: "u-mag", hotelId: "h1", role: "MAGASINIER", nom: "Jules", pointDeVentePrincipalId: PRINCIPAL };
+    const { stockage } = await monter(magasinier, "12");
+    const points = [
+      { id: PRINCIPAL, nom: "Cafétéria", type: "COMPTOIR", actif: true, ordre: 0, nombreEmployes: 1, principal: true },
+      { id: VIP, nom: "VIP", type: "COMPTOIR", actif: true, ordre: 1, nombreEmployes: 1 },
+      { id: "pdv-ferme", nom: "Ancien", type: "COMPTOIR", actif: false, ordre: 2, nombreEmployes: 0 },
+    ];
+    await stockage.ecrireMeta("cache:pointsDeVente", { valeur: points, le: Date.now() });
+    const client = new ClientHorsLigne("http://localhost:0", () => null, {
+      stockage, vues: new Vues(stockage), utilisateur: () => magasinier, declencher: () => undefined, codePoste: () => "P1", maintenant: () => new Date(), amorce: () => true,
+    } as any);
+    const r = await client.repartitionStock();
+    expect(r.pointsDeVente.map((p) => [p.id, p.principal])).toEqual([[PRINCIPAL, true], [VIP, false]]);
+    expect(r.produits).toEqual([{ produitId: "p-biere", nom: "Primus", categorie: "Boissons", total: 30, parEmplacement: [{ pointDeVenteId: PRINCIPAL, quantite: 18 }, { pointDeVenteId: VIP, quantite: 12 }] }]);
+  });
 });

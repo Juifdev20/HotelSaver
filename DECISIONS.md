@@ -4351,3 +4351,24 @@ ouvert par la fonction MAGASIN, écran « Approvisionnement » (bureau et mobile
 **Limites assumées.** Pas encore de photo de la facture du fournisseur ni de bon de commande (prévu avec la caisse). Une livraison ne s'annule pas :
 on corrige par un ajustement. Les fournisseurs se lisent hors ligne mais se créent en ligne. Dans les rapports, les transferts tombent dans
 « ajustements ». La fonction MAGASIN doit être cochée dans les formules du super-admin.
+
+## 31/12/2026 — Grands hôtels, lot 2, étape 4 : tableau du magasin
+
+**Décision.** Un écran « Tableau du magasin » (bureau `EcranTableauMagasin.tsx`, mobile idem), **accueil du magasinier et du comptable** quand
+la formule ouvre la fonction MAGASIN (sinon leur espace en préparation), ouvert aussi au patron (section Magasin / Plus). Tout est **calculé sur
+l'appareil** par `packages/regles/src/tableau-magasin.ts`, depuis le miroir local : il marche sans connexion et ne coûte rien au serveur.
+- **À faire** : demandes à servir, envois pas encore confirmés, livraisons dont les prix attendent le comptable ; plus ancien d'abord, en rouge
+  après 24 h (`HEURES_RETARD_MAGASIN`).
+- **Valeur du stock** par point de vente et pour tout l'hôtel : au prix d'achat, au prix de vente, et bénéfice attendu, par devise (jamais
+  additionnées). Un article sans prix d'achat est compté dans la vente seulement, et signalé. Un stock négatif ne vaut rien.
+- **À envoyer** : un article vide dans un point alors qu'il en reste ailleurs, avec le point qui en a le plus. Le magasin (type MAGASIN) n'est
+  jamais proposé comme destinataire : il se remplit par les livraisons.
+- **Ne se vendent pas** : en stock, aucune vente, perte ou envoi depuis 30 jours (`JOURS_ARTICLE_DORMANT`), article créé depuis plus longtemps.
+  Basé sur les mouvements connus de l'appareil.
+- **Mouvements** filtrés par article, point de vente (null = comptoir principal) et période.
+- `repartitionDuStock` est désormais la seule implémentation de la répartition : le serveur (GET /stock/emplacements) et `ClientHorsLigne`
+  (calcul local, points de vente lus dans le cache) l'utilisent. La vue « Par comptoir » de l'écran Stock marche donc aussi sans connexion.
+
+**Limites assumées.** Pas encore de seuil d'alerte par emplacement (le seuil reste celui du produit, sur le total) : « À envoyer » le remplace
+pour l'instant par « vide ici, disponible là ». Les boutons « Envoyer » ouvrent l'écran Approvisionnement sans pré-remplir l'envoi. Pas de
+migration à cette étape.

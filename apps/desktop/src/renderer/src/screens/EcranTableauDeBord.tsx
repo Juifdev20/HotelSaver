@@ -12,6 +12,7 @@ import {
   estRoleHistorique,
 } from "@hotel-chicago/types";
 import { EspaceEnPreparation } from "./EspaceEnPreparation";
+import { EcranTableauMagasin } from "./EcranTableauMagasin";
 import { DashboardStat, Donut, formatMontant } from "@hotel-chicago/ui";
 import {
   Banknote,
@@ -116,9 +117,16 @@ const SLOGAN_PAR_DEFAUT = "Gestion simple. Séjour exceptionnel.";
 const REPARTITION_LIMITE_INITIALE = 6;
 const REPARTITION_LIMITE_ETENDUE = 20;
 
-/** Accueil : le tableau de bord des postes d'origine ; les postes des grands hôtels (31/12/2026) voient leur espace en préparation. */
+/**
+ * Accueil : le tableau de bord des postes d'origine. Le magasinier et le comptable ont le tableau du magasin (lot 2.4) quand la formule ouvre
+ * le magasin ; les autres postes des grands hôtels voient leur espace en préparation.
+ */
 export function EcranTableauDeBord(props: EcranTableauDeBordProps) {
-  if (!estRoleHistorique(props.utilisateur.role)) return <EspaceEnPreparation utilisateur={props.utilisateur} />;
+  const role = props.utilisateur.role;
+  if ((role === Role.MAGASINIER || role === Role.COMPTABLE) && fonctionOuverte(props.utilisateur, "MAGASIN")) {
+    return <EcranTableauMagasin client={props.client} utilisateur={props.utilisateur} onNaviguer={props.onNaviguer} />;
+  }
+  if (!estRoleHistorique(role)) return <EspaceEnPreparation utilisateur={props.utilisateur} />;
   return <TableauDeBordHistorique {...props} />;
 }
 

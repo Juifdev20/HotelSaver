@@ -41,6 +41,7 @@ import { EnteteMobile } from "../composants/EnteteMobile";
 import { AvatarUtilisateur } from "../composants/AvatarUtilisateur";
 import { LIBELLE_ROLE } from "../navigation";
 import { EspaceEnPreparation } from "./EspaceEnPreparation";
+import { EcranTableauMagasin } from "./EcranTableauMagasin";
 import { useNotifications } from "../notifications/ContexteNotifications";
 import { useDonnee } from "../hooks/useDonnee";
 import { useRemboursementsAFaire } from "../hooks/useRemboursementsAFaire";
@@ -135,6 +136,9 @@ function CarteAccueil({ utilisateur }: { utilisateur: ProfilConnecte }) {
 
 /** Accueil : le tableau de bord des postes d'origine ; les postes des grands hôtels (31/12/2026) voient leur espace en préparation. */
 export function EcranTableauDeBord(props: EcranTableauDeBordProps) {
+  // Lot 2.4 : le magasinier et le comptable ont le tableau du magasin, si la formule ouvre le magasin.
+  const role = props.utilisateur.role;
+  if ((role === Role.MAGASINIER || role === Role.COMPTABLE) && fonctionOuverte(props.utilisateur.fonctions, "MAGASIN")) return <EcranTableauMagasin />;
   if (!estRoleHistorique(props.utilisateur.role)) return <EspaceEnPreparation utilisateur={props.utilisateur} />;
   return <TableauDeBordHistorique {...props} />;
 }

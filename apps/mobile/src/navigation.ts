@@ -61,6 +61,7 @@ const FONCTION_PAR_ECRAN: Record<string, CodeFonction | "AU_MOINS_UNE"> = {
   // Magasin (lot 2)
   fournisseurs: "MAGASIN",
   approvisionnement: "MAGASIN",
+  magasin: "MAGASIN",
 };
 
 /** Fonctions qui font le travail d'un rôle (le patron suit les deux services). */
@@ -145,6 +146,8 @@ export const SECTIONS_PLUS: SectionMenuPlus[] = [
     // Magasin (lot 2) : ouvert par la fonction MAGASIN de la formule (FONCTION_PAR_ECRAN) ; un petit hôtel ne le voit pas.
     titre: "Magasin",
     entrees: [
+      // Tableau du magasin (lot 2.4) : accueil du magasinier et du comptable ; le patron l'ouvre ici.
+      { id: "magasin", libelle: "Tableau du magasin", roles: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
       // Approvisionnement (lot 2.3) : livraisons, envois aux comptoirs, demandes ; les vendeurs y reçoivent et demandent.
       { id: "approvisionnement", libelle: "Approvisionnement", roles: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.CAFETARIA, Role.RESTAURANT], disponible: true },
       { id: "fournisseurs", libelle: "Fournisseurs", roles: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER], disponible: true },
