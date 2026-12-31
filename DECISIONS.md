@@ -4446,3 +4446,28 @@ Casse, SF, valeur ; total dû, remis, différence), imprimée ou dans Excel.
 
 **Limites assumées.** Pas de PDF direct sur le téléphone. La colonne « PU » est du texte (elle porte sa devise). Les envois vers d'autres
 comptoirs, autres pertes et ajustements ne sont pas des colonnes du papier : ils sont dans SF et signalés par une remarque.
+
+## 01/01/2027 — Grands hôtels, lot 4, étape 1 : versements à la caisse centrale et livre de caisse
+
+**Contexte.** Après la fermeture, l'argent du comptoir part à la caisse centrale. Sur papier, la caissière le compte et l'écrit dans le
+« livre de caisse de centralisation » (un livre par devise, « solde à nouveau » chaque jour).
+
+**Décisions.**
+- Nouvelle table `VersementCaisse` (synchronisée). Statuts : `A_RECEVOIR`, `RECU`, `ANNULE`. Chaque geste (création, réception, annulation)
+  ajoute une ligne au JSON `historique` (qui, quand, montants, motif) : rien ne s'efface.
+- Si `hotel.caisseCentraleActive`, **fermer une journée crée le versement attendu** (les espèces remises, par devise) dans la MÊME
+  transaction. Montant nul = pas de versement. La caisse reçoit une notification `VERSEMENT_A_RECEVOIR`.
+- **Qui reçoit** : `peutTenirCaisse` (règle `TENIR_CAISSE`) = le caissier, sinon le comptable, sinon le patron (`responsableDe`). Le
+  miroir local reçoit `rolesPresents` dans le profil pour appliquer la même règle hors ligne.
+- La caisse **compte** : un écart exige un motif, et le comptable et le patron reçoivent `ECART_VERSEMENT`.
+- La caisse peut aussi enregistrer une **entrée directe** (logement, espace, autre), reçue tout de suite.
+- **Annuler une réception** (motif obligatoire) : un versement de fermeture redevient « à recevoir », une entrée directe devient « annulée ».
+- **Rouvrir une journée** dont l'argent est déjà reçu est refusé (il faut d'abord annuler la réception) ; sinon le versement attendu est annulé.
+- **Livre de caisse** : calculé sur l'appareil (`livreDeCaisse` de `packages/regles`), aucune table. Lignes « Solde à nouveau », mouvements
+  et total du jour, une devise à la fois. Imprimable et exportable en Excel sur le bureau.
+- Écran « Caisse centrale » (page `caisse-centrale` : l'id `caisse` est déjà la page Vente), bureau et mobile. Fonction d'abonnement
+  `CAISSE_CENTRALE`.
+
+**Limites assumées.** Le livre n'a pour l'instant que des entrées : les sorties arrivent avec les dépenses (4.2). Annuler une réception
+change aussi le livre des jours passés. La recette de la réception n'est pas versée automatiquement (entrée directe à la main). Pas encore
+de numéros de bons BE/BS (4.3).

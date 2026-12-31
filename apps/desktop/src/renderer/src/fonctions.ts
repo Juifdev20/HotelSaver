@@ -30,6 +30,7 @@ export const FONCTION_PAR_PAGE: Record<string, Fonction> = {
   magasin: "MAGASIN",
   fermeture: "CAFETERIA",
   "suivi-comptoirs": "CAFETERIA",
+  "caisse-centrale": "CAISSE_CENTRALE",
 };
 
 /** Nom de la fonction, dit simplement, pour les panneaux « non incluse ». */

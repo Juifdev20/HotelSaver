@@ -65,6 +65,8 @@ const FONCTION_PAR_ECRAN: Record<string, CodeFonction | "AU_MOINS_UNE"> = {
   // Fermer la journée (lot 3)
   fermeture: "CAFETERIA",
   "suivi-comptoirs": "CAFETERIA",
+  // Caisse centrale (lot 4)
+  "caisse-centrale": "CAISSE_CENTRALE",
 };
 
 /** Fonctions qui font le travail d'un rôle (le patron suit les deux services). */
@@ -148,6 +150,11 @@ export const SECTIONS_PLUS: SectionMenuPlus[] = [
       { id: "suivi-comptoirs", libelle: "Suivi des comptoirs", roles: [Role.PATRON, Role.COMPTABLE], disponible: true },
       { id: "fermeture", libelle: "Fermer la journée", roles: [...CAFETARIA_ROLES, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER], disponible: true },
     ],
+  },
+  {
+    // Caisse centrale (lot 4) : ouverte par la fonction CAISSE_CENTRALE de la formule.
+    titre: "Caisse",
+    entrees: [{ id: "caisse-centrale", libelle: "Caisse centrale", roles: [Role.PATRON, Role.COMPTABLE, Role.CAISSIER], disponible: true }],
   },
   {
     // Magasin (lot 2) : ouvert par la fonction MAGASIN de la formule (FONCTION_PAR_ECRAN) ; un petit hôtel ne le voit pas.

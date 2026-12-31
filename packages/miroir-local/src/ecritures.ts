@@ -68,6 +68,16 @@ import {
   raisonRefusFermeture,
   MESSAGE_POINT_FERMETURE_INCONNU,
   type ComptageArticle,
+  ecartVersement,
+  MESSAGE_CAISSE_RESERVEE,
+  MESSAGE_MOTIF_ANNULATION_RECEPTION,
+  MESSAGE_VERSEMENT_ANNULE,
+  MESSAGE_VERSEMENT_DEJA_RECU,
+  MESSAGE_VERSEMENT_INCONNU,
+  MESSAGE_VERSEMENT_PAS_RECU,
+  peutTenirCaisse,
+  raisonRefusNouveauVersement,
+  raisonRefusReceptionVersement,
 } from "@hotel-chicago/regles";
 import type { EntitePull, TypeOperationPush } from "@hotel-chicago/api-client";
 import type { LigneFileAttente } from "@hotel-chicago/sync-engine";
@@ -1044,5 +1054,89 @@ export class Ecritures {
     const maj = this.touche("Depense", { ...dep, ...champs });
     await this.agir([this.ecrire("Depense", maj)], this.modification("Depense", dep, d as Record<string, unknown>));
     return { ...maj, date: String(maj.date).slice(0, 10) };
+  }
+
+  // =============================================================== Caisse centrale (lot 4.1)
+
+  private exigerCaisse() {
+    const u = this.ctx.utilisateur();
+    if (!peutTenirCaisse(u.role, u.rolesPresents ?? ["PATRON", u.role])) throw erreur(403, MESSAGE_CAISSE_RESERVEE);
+    return u;
+  }
+
+  /** La caisse confirme l'argent compté ; mêmes règles que le serveur (motif s'il y a un écart). */
+  async recevoirVersement(id: string, d: { recuUSD?: number; recuCDF?: number; motif?: string }) {
+    const u = this.exigerCaisse();
+    const v = this.s.obtenir("VersementCaisse", id);
+    if (!v) throw erreur(404, MESSAGE_VERSEMENT_INCONNU);
+    if (v.statut === "RECU") throw erreur(409, MESSAGE_VERSEMENT_DEJA_RECU);
+    if (v.statut === "ANNULE") throw erreur(409, MESSAGE_VERSEMENT_ANNULE);
+    const attendu = { USD: Number(v.attenduUSD ?? 0), CDF: Number(v.attenduCDF ?? 0) };
+    const recu = { USD: Number(d.recuUSD ?? 0), CDF: Number(d.recuCDF ?? 0) };
+    const motif = texte(d.motif) || null;
+    const refus = raisonRefusReceptionVersement(attendu, { USD: d.recuUSD ?? null, CDF: d.recuCDF ?? null }, motif);
+    if (refus) throw erreur(400, refus);
+    const ecart = ecartVersement(attendu, recu);
+    const le = iso(this.ctx.maintenant());
+    const maj = this.touche("VersementCaisse", {
+      ...v,
+      statut: "RECU",
+      recuUSD: String(recu.USD),
+      recuCDF: String(recu.CDF),
+      motifEcart: ecart.USD || ecart.CDF ? motif : null,
+      recuParId: u.userId,
+      recuParNom: u.nom,
+      recuLe: le,
+      historique: [...(Array.isArray(v.historique) ? v.historique : []), { action: "RECU", par: u.nom, le, recuUSD: recu.USD, recuCDF: recu.CDF, motif }],
+    });
+    const payload = { versementId: v.id, action: "RECEVOIR", recuUSD: recu.USD, recuCDF: recu.CDF, ...(motif ? { motif } : {}) };
+    await this.agir([this.ecrire("VersementCaisse", maj)], { entiteType: "ActionVersement", localId: uuid(), operation: "CREATE", payload, touche: [{ entiteType: "VersementCaisse", id: v.id }] });
+    return maj;
+  }
+
+  async annulerReceptionVersement(id: string, motifSaisi: string) {
+    const u = this.exigerCaisse();
+    const motif = texte(motifSaisi);
+    if (!motif) throw erreur(400, MESSAGE_MOTIF_ANNULATION_RECEPTION);
+    const v = this.s.obtenir("VersementCaisse", id);
+    if (!v) throw erreur(404, MESSAGE_VERSEMENT_INCONNU);
+    if (v.statut !== "RECU") throw erreur(409, MESSAGE_VERSEMENT_PAS_RECU);
+    const le = iso(this.ctx.maintenant());
+    const maj = this.touche("VersementCaisse", {
+      ...v,
+      statut: v.fermetureId ? "A_RECEVOIR" : "ANNULE",
+      recuUSD: null,
+      recuCDF: null,
+      motifEcart: null,
+      recuParId: null,
+      recuParNom: null,
+      recuLe: null,
+      historique: [...(Array.isArray(v.historique) ? v.historique : []), { action: "RECEPTION_ANNULEE", par: u.nom, le, recuUSD: Number(v.recuUSD ?? 0), recuCDF: Number(v.recuCDF ?? 0), motif }],
+    });
+    await this.agir([this.ecrire("VersementCaisse", maj)], {
+      entiteType: "ActionVersement", localId: uuid(), operation: "CREATE", payload: { versementId: v.id, action: "ANNULER_RECEPTION", motif }, touche: [{ entiteType: "VersementCaisse", id: v.id }],
+    });
+    return maj;
+  }
+
+  /** Entrée directe de la caisse (logement, location d'espace, autre) : reçue d'emblée. */
+  async creerVersement(d: { source: "RECEPTION" | "ESPACE" | "AUTRE"; libelle: string; remisParNom?: string; pointDeVenteId?: string; recuUSD?: number; recuCDF?: number }) {
+    const u = this.exigerCaisse();
+    const refus = raisonRefusNouveauVersement(d);
+    if (refus) throw erreur(400, refus);
+    const recu = { USD: Number(d.recuUSD ?? 0), CDF: Number(d.recuCDF ?? 0) };
+    const le = iso(this.ctx.maintenant());
+    const versement = this.base({
+      id: uuid(), source: d.source, pointDeVenteId: d.pointDeVenteId ?? null, fermetureId: null, libelle: texte(d.libelle).slice(0, 200),
+      attenduUSD: String(recu.USD), attenduCDF: String(recu.CDF), recuUSD: String(recu.USD), recuCDF: String(recu.CDF), motifEcart: null, statut: "RECU",
+      remisParNom: texte(d.remisParNom) || null, recuParId: u.userId, recuParNom: u.nom, recuLe: le,
+      historique: [{ action: "RECU", par: u.nom, le, recuUSD: recu.USD, recuCDF: recu.CDF, motif: null }], creeParId: u.userId, creeParNom: u.nom,
+    });
+    const payload = {
+      source: d.source, libelle: versement.libelle, recuUSD: recu.USD, recuCDF: recu.CDF,
+      ...(versement.remisParNom ? { remisParNom: versement.remisParNom } : {}), ...(d.pointDeVenteId ? { pointDeVenteId: d.pointDeVenteId } : {}),
+    };
+    await this.agir([this.ecrire("VersementCaisse", versement)], this.creation("VersementCaisse", versement, payload));
+    return versement;
   }
 }

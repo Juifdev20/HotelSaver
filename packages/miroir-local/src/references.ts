@@ -13,6 +13,7 @@ export const CLES_REFERENCE = [
   // Approvisionnement (lot 2.3) : un envoi qui sert une demande, une demande servie par un envoi, un ordre sur un envoi ou une demande.
   "transfertId",
   "demandeId",
+  "versementId",
 ] as const;
 
 export function uuid(): string {

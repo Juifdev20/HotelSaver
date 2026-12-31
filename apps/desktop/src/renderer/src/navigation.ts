@@ -30,7 +30,8 @@ export type IdPage =
   | "approvisionnement"
   | "magasin"
   | "fermeture"
-  | "suivi-comptoirs";
+  | "suivi-comptoirs"
+  | "caisse-centrale";
 
 export interface EntreeNavigation {
   id: IdPage;
@@ -86,6 +87,13 @@ export const SECTIONS: SectionNavigation[] = [
       // Suivi en direct (lot 3.2) : ce que chaque comptoir a vendu avant de fermer, et les derniers jours.
       { id: "suivi-comptoirs", libelle: "Suivi des comptoirs", libelleCourt: "Suivi", roles: [Role.PATRON, Role.COMPTABLE], disponible: true },
       { id: "fermeture", libelle: "Fermer la journée", libelleCourt: "Fermeture", roles: [...CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER], disponible: true },
+    ],
+  },
+  {
+    // Caisse centrale (lot 4) : ouverte par la fonction CAISSE_CENTRALE de la formule ; un petit hôtel ne la voit pas.
+    titre: "Caisse",
+    entrees: [
+      { id: "caisse-centrale", libelle: "Caisse centrale", libelleCourt: "Caisse", roles: [Role.PATRON, Role.COMPTABLE, Role.CAISSIER], disponible: true },
     ],
   },
   {

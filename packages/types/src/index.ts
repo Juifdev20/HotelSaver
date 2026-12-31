@@ -229,6 +229,32 @@ export interface ArgentFermeture {
   nombreRecus: number;
 }
 
+/** Versement d'argent à la caisse centrale (lot 4.1), entité synchronisée. Montants en texte (Decimal). */
+export interface VersementCaisse {
+  id: string;
+  hotelId: string;
+  source: "COMPTOIR" | "RECEPTION" | "ESPACE" | "AUTRE";
+  pointDeVenteId: string | null;
+  fermetureId: string | null;
+  libelle: string;
+  attenduUSD: string;
+  attenduCDF: string;
+  recuUSD: string | null;
+  recuCDF: string | null;
+  motifEcart: string | null;
+  statut: "A_RECEVOIR" | "RECU" | "ANNULE";
+  remisParNom: string | null;
+  recuParId: string | null;
+  recuParNom: string | null;
+  recuLe: string | null;
+  historique: { action: string; par: string; le: string; recuUSD?: number; recuCDF?: number; motif?: string | null }[];
+  creeParId: string;
+  creeParNom: string;
+  createdAt: string;
+  updatedAt: string;
+  syncVersion: number;
+}
+
 /** Fermeture de la journée d'un point de vente (lot 3), entité synchronisée. */
 export interface FermetureJournee {
   id: string;
@@ -1124,6 +1150,9 @@ export const TYPES_NOTIFICATION = [
   "FERMETURE_JOURNEE",
   "ECART_FERMETURE",
   "FERMETURE_ROUVERTE",
+  // Lot 4.1 : caisse centrale.
+  "VERSEMENT_A_RECEVOIR",
+  "ECART_VERSEMENT",
 ] as const;
 export type TypeNotification = (typeof TYPES_NOTIFICATION)[number];
 
@@ -1163,6 +1192,8 @@ export const CATEGORIE_PAR_TYPE: Record<TypeNotification, CategorieNotification>
   FERMETURE_JOURNEE: "quotidien",
   ECART_FERMETURE: "securite",
   FERMETURE_ROUVERTE: "securite",
+  VERSEMENT_A_RECEVOIR: "quotidien",
+  ECART_VERSEMENT: "securite",
 };
 
 /** GET /notifications/push/etat — où en sont les notifications « téléphone fermé » pour CET utilisateur. */
@@ -1186,7 +1217,7 @@ export interface ResultatTestPush {
 }
 
 /** Écrans que le clic sur une notification peut ouvrir (mêmes ids que la navigation des apps). */
-export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement" | "fermeture";
+export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement" | "fermeture" | "caisse-centrale";
 
 export interface LienNotification {
   ecran: EcranNotification;

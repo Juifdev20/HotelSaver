@@ -33,6 +33,8 @@ import { EncaisserCompteDto } from "../cafeteria/dto/encaisser-compte.dto";
 import { MajStatutLigneDto } from "../cafeteria/dto/maj-statut-ligne.dto";
 import { ConflitTransitoireException } from "../common/conflit-transitoire.exception";
 import { ApprovisionnementService } from "../approvisionnement/approvisionnement.service";
+import { CaisseService } from "../caisse/caisse.service";
+import { CreerVersementDto, RecevoirVersementDto } from "../caisse/dto/versement.dto";
 import { ActionDemandeDto, ActionTransfertDto, CreerDemandeDto, CreerLivraisonDto, CreerTransfertDto } from "../approvisionnement/dto/approvisionnement.dto";
 import { FermeturesService } from "../fermetures/fermetures.service";
 import { FermerJourneeDto } from "../fermetures/dto/fermeture.dto";
@@ -96,6 +98,8 @@ const ROLES_LECTURE: Record<EntitePull, Role[]> = {
   LivraisonStock: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
   // La caisse voit les fermetures (elle recevra les versements au lot 4).
   FermetureJournee: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.CAISSIER],
+  // Caisse centrale (lot 4.1) : la caisse, le comptable, le patron ; le vendeur voit les versements de son point.
+  VersementCaisse: [Role.CAISSIER, Role.COMPTABLE, Role.PATRON, Role.CAFETARIA, Role.RESTAURANT],
   Fournisseur: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
 };
 
@@ -124,6 +128,8 @@ const FONCTION_PAR_ENTITE: Partial<Record<TypeOperationPush | EntitePull, string
   Fournisseur: "MAGASIN",
   // Fermeture de journée (lot 3) : fonction CAFETERIA, comme les routes /fermetures.
   FermetureJournee: "CAFETERIA",
+  VersementCaisse: "CAISSE_CENTRALE",
+  ActionVersement: "CAISSE_CENTRALE",
 };
 
 const ouverte = (currentUser: UtilisateurAuthentifie, entite: string): boolean => {
@@ -156,6 +162,10 @@ const FILTRE_LECTURE: Partial<Record<EntitePull, (user: UtilisateurAuthentifie) 
     const point = pointVendeur(user);
     return point ? { pointDeVenteId: point } : {};
   },
+  VersementCaisse: (user) => {
+    const point = pointVendeur(user);
+    return point ? { pointDeVenteId: point } : {};
+  },
 };
 
 /** Point de vente d'un vendeur (« __aucun__ » s'il n'en a pas) ; null pour les autres rôles, qui voient tout. */
@@ -172,7 +182,7 @@ const ENTITES_OPERATIONNELLES: ReadonlySet<TypeOperationPush> = new Set<TypeOper
 
 /** Champs du payload qui désignent une autre ligne. Hors ligne, l'appareil ne connaît parfois que l'identifiant LOCAL d'une
  * ligne créée plus tôt dans la même file (réservation puis check-in puis facture…) : le serveur le remplace par le vrai. */
-const CLES_REFERENCE = ["chambreId", "clientId", "reservationId", "reservationLieeId", "compteId", "sousCompteId", "produitId", "ligneId", "transfertId", "demandeId"] as const;
+const CLES_REFERENCE = ["chambreId", "clientId", "reservationId", "reservationLieeId", "compteId", "sousCompteId", "produitId", "ligneId", "transfertId", "demandeId", "versementId"] as const;
 
 /** Une réservation « EN_COURS » plus ancienne que ça vient d'un traitement interrompu (serveur arrêté en plein travail). */
 const DELAI_RESERVATION_PERIMEE_MS = 2 * 60_000;
@@ -203,7 +213,8 @@ export class SyncService {
     private readonly clientsService: ClientsService,
     private readonly notifications: NotificationsService,
     private readonly approvisionnement: ApprovisionnementService,
-    private readonly fermetures: FermeturesService
+    private readonly fermetures: FermeturesService,
+    private readonly caisse: CaisseService
   ) {
     // Chaque entité délègue à son service métier existant plutôt qu'à un
     // passthrough Prisma générique : ça réutilise gratuitement toute la
@@ -381,6 +392,33 @@ export class SyncService {
         create: async (payload, currentUser) => {
           const f = await this.fermetures.fermer(await this.valider(FermerJourneeDto, payload), currentUser, { horsLigne: true });
           return { id: f.id, syncVersion: f.syncVersion };
+        },
+      },
+      // Caisse centrale (lot 4.1) : entrée directe de la caisse ; ordre « recevoir » / « annuler la réception » d'un versement.
+      VersementCaisse: {
+        rolesCreate: [Role.CAISSIER, Role.COMPTABLE, Role.PATRON],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const v = await this.caisse.creer(await this.valider(CreerVersementDto, payload), currentUser, { horsLigne: true });
+          return { id: v.id, syncVersion: v.syncVersion };
+        },
+      },
+      ActionVersement: {
+        rolesCreate: [Role.CAISSIER, Role.COMPTABLE, Role.PATRON],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const versementId = texteCourt(payload.versementId);
+          if (!versementId) throw new BadRequestException("versementId est obligatoire.");
+          const action = payload.action;
+          if (action === "RECEVOIR") {
+            const v = await this.caisse.recevoir(versementId, await this.valider(RecevoirVersementDto, payload), currentUser, { horsLigne: true });
+            return { id: versementId, syncVersion: v.syncVersion };
+          }
+          if (action === "ANNULER_RECEPTION") {
+            const v = await this.caisse.annulerReception(versementId, texteCourt(payload.motif, 300), currentUser);
+            return { id: versementId, syncVersion: v.syncVersion };
+          }
+          throw new BadRequestException("action doit être RECEVOIR ou ANNULER_RECEPTION.");
         },
       },
       ActionTransfert: {

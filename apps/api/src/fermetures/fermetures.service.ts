@@ -11,6 +11,7 @@ import {
   MESSAGE_MOTIF_REOUVERTURE,
   MESSAGE_POINT_FERMETURE_INCONNU,
   MESSAGE_REOUVERTURE_RESERVEE,
+  MESSAGE_REOUVERTURE_VERSEMENT_RECU,
   messageComptesOuverts,
   peutRouvrirFermeture,
   pointageDuJour,
@@ -29,6 +30,7 @@ import { messages } from "../notifications/messages";
 import { StockService } from "../stock/stock.service";
 import { TYPE_COMPTAGE } from "../stock/types-mouvement";
 import { FermerJourneeDto } from "./dto/fermeture.dto";
+import { CaisseService } from "../caisse/caisse.service";
 
 type Client = PrismaClient | Prisma.TransactionClient;
 
@@ -55,7 +57,8 @@ export class FermeturesService {
   constructor(
     @Inject(PRISMA) private readonly prisma: PrismaClient,
     private readonly stock: StockService,
-    private readonly notifications: NotificationsService
+    private readonly notifications: NotificationsService,
+    private readonly caisse: CaisseService
   ) {}
 
   /** Un vendeur ne voit que les fermetures de son point ; le comptable, le caissier et le patron voient tout. */
@@ -140,11 +143,19 @@ export class FermeturesService {
       const journee = { hotelId: user.hotelId, fermetureId: null, pointDeVenteId: emplacement, createdAt: { lte: fin } };
       await tx.mouvementStock.updateMany({ where: journee, data: { fermetureId: fermeture.id, syncVersion: { increment: 1 } } });
       await tx.venteCafeteria.updateMany({ where: journee, data: { fermetureId: fermeture.id, syncVersion: { increment: 1 } } });
-      return tx.fermetureJournee.update({ where: { id: fermeture.id }, data: { mouvementsCrees: crees } });
+      // Lot 4.1 : la caisse centrale attend les espèces que le vendeur a déclaré remettre.
+      const point = await tx.pointDeVente.findUnique({ where: { id: dto.pointDeVenteId }, select: { nom: true } });
+      const versement = await this.caisse.versementDeFermeture(tx, {
+        hotelId: user.hotelId, fermetureId: fermeture.id, pointDeVenteId: dto.pointDeVenteId, nomPoint: point?.nom ?? "Point de vente", vendeur: user, argent,
+      });
+      const fermee = await tx.fermetureJournee.update({ where: { id: fermeture.id }, data: { mouvementsCrees: crees } });
+      return { fermee, versement, nomPoint: point?.nom ?? "Point de vente" };
     }, OPTIONS_TRANSACTION);
 
-    void this.annoncer(user, resultat.id, dto.pointDeVenteId, resultat.argent as unknown as ArgentFermeture, resultat.lignes as unknown as LigneFermeture[], resultat.motifDifference);
-    return resultat;
+    const { fermee, versement, nomPoint } = resultat;
+    void this.annoncer(user, fermee.id, dto.pointDeVenteId, fermee.argent as unknown as ArgentFermeture, fermee.lignes as unknown as LigneFermeture[], fermee.motifDifference);
+    if (versement) void this.caisse.annoncerVersement(user.hotelId, versement, nomPoint);
+    return fermee;
   }
 
   /** Rouvre la DERNIÈRE fermeture d'un point : ce qu'elle avait écrit au stock est annulé, sa journée redevient ouverte. En ligne seulement. */
@@ -157,6 +168,8 @@ export class FermeturesService {
     if (f.statut !== "FERMEE") throw new ConflictException(MESSAGE_FERMETURE_DEJA_ROUVERTE);
     const derniere = await this.prisma.fermetureJournee.findFirst({ where: { hotelId: user.hotelId, pointDeVenteId: f.pointDeVenteId, statut: "FERMEE" }, orderBy: { fin: "desc" }, select: { id: true } });
     if (derniere?.id !== id) throw new ConflictException(MESSAGE_FERMETURE_PAS_DERNIERE);
+    const versement = await this.prisma.versementCaisse.findFirst({ where: { hotelId: user.hotelId, fermetureId: id } });
+    if (versement?.statut === "RECU") throw new ConflictException(MESSAGE_REOUVERTURE_VERSEMENT_RECU);
 
     const rouverte = await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.fermetureJournee.updateMany({
@@ -185,6 +198,18 @@ export class FermeturesService {
       }
       await tx.mouvementStock.updateMany({ where: { hotelId: user.hotelId, fermetureId: id, id: { notIn: gardes } }, data: { fermetureId: null, syncVersion: { increment: 1 } } });
       await tx.venteCafeteria.updateMany({ where: { hotelId: user.hotelId, fermetureId: id }, data: { fermetureId: null, syncVersion: { increment: 1 } } });
+      // Le versement attendu de cette journée n'a plus lieu d'être : la prochaine fermeture en créera un nouveau.
+      if (versement) {
+        const { count: annules } = await tx.versementCaisse.updateMany({
+          where: { id: versement.id, statut: "A_RECEVOIR" },
+          data: {
+            statut: "ANNULE",
+            historique: [...((versement.historique as Prisma.InputJsonValue[]) ?? []), { action: "ANNULE", par: user.nom, le: new Date().toISOString(), motif: `Journée rouverte : ${motif}` }],
+            syncVersion: { increment: 1 },
+          },
+        });
+        if (annules === 0 && versement.statut === "A_RECEVOIR") throw new ConflictException(MESSAGE_REOUVERTURE_VERSEMENT_RECU);
+      }
       return tx.fermetureJournee.findUniqueOrThrow({ where: { id } });
     }, OPTIONS_TRANSACTION);
 

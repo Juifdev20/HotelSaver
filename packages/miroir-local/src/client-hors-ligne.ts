@@ -13,6 +13,8 @@ import {
   type DonneesDemandeStock,
   type DonneesLivraison,
   type DonneesFermeture,
+  type DonneesReceptionVersement,
+  type DonneesVersement,
   type PreparationFermeture,
   type DonneesTransfert,
   type DonneesOuvrirCompte,
@@ -28,6 +30,7 @@ import {
   type VenteAnnulee,
 } from "@hotel-chicago/api-client";
 import type {
+  VersementCaisse,
   DemandeStock,
   Fournisseur,
   LivraisonStock,
@@ -503,6 +506,31 @@ export class ClientHorsLigne extends ClientApi {
     await this.s.appliquerLignesServeur("FermetureJournee", [f]);
     this.ctx.declencher();
     return f;
+  }
+
+  // ─────────────────────────────────────────────────────────── Caisse centrale (lot 4.1) : tout marche sans connexion
+
+  override async listerVersements(statut?: "A_RECEVOIR" | "RECU" | "ANNULE"): Promise<VersementCaisse[]> {
+    if (!this.local()) return super.listerVersements(statut);
+    const vendeur = this.pointSiVendeur();
+    const point = vendeur !== undefined ? (vendeur ?? "__aucun__") : undefined;
+    return this.s
+      .lister("VersementCaisse")
+      .filter((v) => (!statut || v.statut === statut) && (!point || v.pointDeVenteId === point))
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+      .slice(0, 2000) as unknown as VersementCaisse[];
+  }
+
+  override async recevoirVersement(id: string, donnees: DonneesReceptionVersement): Promise<VersementCaisse> {
+    return (await this.ecritures.recevoirVersement(id, donnees)) as unknown as VersementCaisse;
+  }
+
+  override async annulerReceptionVersement(id: string, motif: string): Promise<VersementCaisse> {
+    return (await this.ecritures.annulerReceptionVersement(id, motif)) as unknown as VersementCaisse;
+  }
+
+  override async creerVersement(donnees: DonneesVersement): Promise<VersementCaisse> {
+    return (await this.ecritures.creerVersement(donnees)) as unknown as VersementCaisse;
   }
 
   override async stockBas(): Promise<Produit[]> {

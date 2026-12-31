@@ -188,6 +188,7 @@ model Hotel {
   demandesStock        DemandeStock[]
   livraisonsStock      LivraisonStock[]
   fermeturesJournee    FermetureJournee[]
+  versementsCaisse     VersementCaisse[]
   historiquePrix       HistoriquePrix[]
   chambres             Chambre[]
   clients              Client[]
@@ -856,6 +857,42 @@ model FermetureJournee {
   syncVersion      Int          @default(1)
 
   @@index([hotelId, pointDeVenteId, fin])
+}
+
+/// Versement d'argent à la caisse centrale (lot 4.1, 31/12/2026). Naît « à recevoir » de la fermeture d'un comptoir (espèces déclarées),
+/// ou directement « reçu » quand la caisse enregistre une autre entrée (logement, espace…). Le livre de caisse se calcule à partir des
+/// versements reçus (packages/regles/caisse-centrale.ts) : pas de table de livre à tenir à jour.
+model VersementCaisse {
+  id             String    @id @default(uuid())
+  hotel          Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId        String
+  /// COMPTOIR | RECEPTION | ESPACE | AUTRE
+  source         String
+  pointDeVenteId String?
+  /// Fermeture de journée d'où vient le versement (un seul versement par fermeture).
+  fermetureId    String?   @unique
+  libelle        String
+  attenduUSD     Decimal   @default(0)
+  attenduCDF     Decimal   @default(0)
+  recuUSD        Decimal?
+  recuCDF        Decimal?
+  motifEcart     String?
+  /// A_RECEVOIR | RECU | ANNULE
+  statut         String    @default("A_RECEVOIR")
+  remisParNom    String?
+  recuParId      String?
+  recuParNom     String?
+  recuLe         DateTime?
+  /// Ce qui est arrivé au versement (reçu, réception annulée…) : qui, quand, combien, pourquoi.
+  historique     Json      @default("[]")
+  creeParId      String
+  creeParNom     String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  syncVersion    Int       @default(1)
+
+  @@index([hotelId, statut])
+  @@index([hotelId, recuLe])
 }
 
 model DemandeStock {

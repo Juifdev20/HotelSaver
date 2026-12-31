@@ -33,6 +33,7 @@ import { PointsDeVenteModule } from "./points-de-vente/points-de-vente.module";
 import { FournisseursModule } from "./fournisseurs/fournisseurs.module";
 import { ApprovisionnementModule } from "./approvisionnement/approvisionnement.module";
 import { FermeturesModule } from "./fermetures/fermetures.module";
+import { CaisseModule } from "./caisse/caisse.module";
 
 @Module({
   imports: [
@@ -63,6 +64,7 @@ import { FermeturesModule } from "./fermetures/fermetures.module";
     FournisseursModule,
     ApprovisionnementModule,
     FermeturesModule,
+    CaisseModule,
     TauxChangeModule,
     MediaModule,
     HotelSiteModule,

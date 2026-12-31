@@ -342,4 +342,22 @@ export const messages = {
       lien: { ecran: "fermeture", id: p.fermetureId },
     };
   },
+
+  // Lot 4.1 : caisse centrale.
+  versementARecevoir(p: { point: string; vendeur: string; montant: string; versementId: string }): MessageNotification {
+    return {
+      type: "VERSEMENT_A_RECEVOIR",
+      titre: `Argent à recevoir : ${p.point}`,
+      corps: `${p.vendeur} a fermé sa journée et doit remettre ${p.montant} à la caisse. Comptez puis confirmez la réception.`,
+      lien: { ecran: "caisse-centrale", id: p.versementId },
+    };
+  },
+  ecartVersement(p: { libelle: string; par: string; ecart: string; motif: string; versementId: string }): MessageNotification {
+    return {
+      type: "ECART_VERSEMENT",
+      titre: `Écart à la caisse : ${p.libelle}`,
+      corps: `${p.par} a compté ${p.ecart} par rapport à l'argent annoncé. Motif : ${p.motif}.`,
+      lien: { ecran: "caisse-centrale", id: p.versementId },
+    };
+  },
 };

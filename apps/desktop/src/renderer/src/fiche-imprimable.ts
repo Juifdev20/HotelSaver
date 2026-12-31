@@ -87,3 +87,29 @@ export function enregistrerClasseur(nomFichier: string, feuilles: readonly Feuil
 export function feuillesDesFiches(fiches: readonly { fiche: FicheFermeture; onglet: string }[]): FeuilleClasseur[] {
   return fiches.map(({ fiche, onglet }) => feuilleDeFiche(fiche, onglet));
 }
+
+/** Un tableau simple à imprimer (livre de caisse…) : titre, lignes d'en-tête, colonnes ; les lignes `fortes` en gras. */
+export function imprimerTableau(p: { titre: string; entete: [string, string][]; colonnes: string[]; numeriques: boolean[]; lignes: (string | number | null)[][]; fortes?: number[] }): void {
+  const fortes = new Set(p.fortes ?? []);
+  const corps = `<section class="page"><h1>${echapper(p.titre)}</h1><div class="entete">${p.entete.map(([k, v]) => `<div><span>${echapper(k)}</span> ${echapper(v)}</div>`).join("")}</div>
+<table class="fiche"><thead><tr>${p.colonnes.map((c, i) => `<th class="${p.numeriques[i] ? "n" : ""}">${echapper(c)}</th>`).join("")}</tr></thead><tbody>${p.lignes
+    .map((l, r) => `<tr class="${fortes.has(r) ? "total" : ""}">${l.map((v, i) => `<td class="${p.numeriques[i] ? "n" : ""}">${echapper(nombre(v))}</td>`).join("")}</tr>`)
+    .join("")}</tbody></table></section>`;
+  imprimerHtml(htmlDeFiches([]).replace("<body></body>", `<body>${corps}</body>`).replace("<title>Fiche</title>", `<title>${echapper(p.titre)}</title>`));
+}
+
+function imprimerHtml(html: string): void {
+  const cadre = document.createElement("iframe");
+  cadre.setAttribute("aria-hidden", "true");
+  Object.assign(cadre.style, { position: "fixed", right: "0", bottom: "0", width: "0", height: "0", border: "0" });
+  document.body.appendChild(cadre);
+  const doc = cadre.contentDocument!;
+  doc.open();
+  doc.write(html);
+  doc.close();
+  setTimeout(() => {
+    cadre.contentWindow!.focus();
+    cadre.contentWindow!.print();
+    setTimeout(() => cadre.remove(), 1000);
+  }, 50);
+}

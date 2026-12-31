@@ -17,6 +17,8 @@ export interface UtilisateurLocal {
   pointDeVentePrincipalId?: string | null;
   /** État de l'abonnement reçu à la connexion : ses plafonds d'essai valent aussi hors ligne (18/10/2026). */
   abonnement?: { plafondsEssai?: PlafondsEssai | null } | null;
+  /** Lot 4.1 : rôles présents dans l'hôtel (qui tient la caisse, `responsableDe`). Absent = seulement le patron et soi-même. */
+  rolesPresents?: string[];
 }
 
 export interface Contexte {

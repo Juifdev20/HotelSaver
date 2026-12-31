@@ -59,6 +59,7 @@ import {
   DemandeStock,
   LivraisonStock,
   FermetureJournee,
+  VersementCaisse,
   ArgentFermeture,
   LigneFermeture,
   VenteCafeteria,
@@ -411,6 +412,21 @@ export interface PreparationFermeture {
   comptesOuverts: string[];
 }
 
+/** Caisse centrale (lot 4.1) : ce que la caisse a compté (motif obligatoire s'il diffère de l'annonce). */
+export interface DonneesReceptionVersement {
+  recuUSD?: number;
+  recuCDF?: number;
+  motif?: string;
+}
+
+/** Une entrée enregistrée directement par la caisse (logement, location d'espace, autre) : reçue d'emblée. */
+export interface DonneesVersement extends DonneesReceptionVersement {
+  source: "RECEPTION" | "ESPACE" | "AUTRE";
+  libelle: string;
+  remisParNom?: string;
+  pointDeVenteId?: string;
+}
+
 /** Miroir exact de apps/api/src/sync/entites-synchronisables.ts. */
 export const ENTITES_PUSH = [
   "Chambre",
@@ -428,11 +444,12 @@ export const ENTITES_PUSH = [
   "DemandeStock",
   "LivraisonStock",
   "FermetureJournee",
+  "VersementCaisse",
 ] as const;
 export type EntitePush = (typeof ENTITES_PUSH)[number];
 
 /** Ordres qui font évoluer une ligne existante (check-in, annulation, avancement en cuisine) : jamais lus, seulement envoyés. */
-export const COMMANDES_PUSH = ["ActionReservation", "ActionLigne", "ActionCompte", "ActionTransfert", "ActionDemande"] as const;
+export const COMMANDES_PUSH = ["ActionReservation", "ActionLigne", "ActionCompte", "ActionTransfert", "ActionDemande", "ActionVersement"] as const;
 export type CommandePush = (typeof COMMANDES_PUSH)[number];
 export type TypeOperationPush = EntitePush | CommandePush;
 export const ACTIONS_RESERVATION = ["CONFIRMER", "ANNULER", "CHECK_IN", "CHECK_OUT"] as const;
@@ -996,6 +1013,24 @@ export class ClientApi {
   /** Comptable ou patron : rouvre la dernière fermeture d'un point (motif obligatoire). En ligne seulement. */
   async rouvrirFermeture(id: string, motif: string): Promise<FermetureJournee> {
     return this.requete<FermetureJournee>(`/fermetures/${id}/rouvrir`, { method: "POST", body: JSON.stringify({ motif }) });
+  }
+
+  // ─────────────────────────────────────────────────────────── Caisse centrale (lot 4.1)
+
+  async listerVersements(statut?: "A_RECEVOIR" | "RECU" | "ANNULE"): Promise<VersementCaisse[]> {
+    return this.requete<VersementCaisse[]>(`/caisse/versements${statut ? `?statut=${statut}` : ""}`);
+  }
+
+  async recevoirVersement(id: string, donnees: DonneesReceptionVersement): Promise<VersementCaisse> {
+    return this.requete<VersementCaisse>(`/caisse/versements/${id}/recevoir`, { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  async annulerReceptionVersement(id: string, motif: string): Promise<VersementCaisse> {
+    return this.requete<VersementCaisse>(`/caisse/versements/${id}/annuler-reception`, { method: "POST", body: JSON.stringify({ motif }) });
+  }
+
+  async creerVersement(donnees: DonneesVersement): Promise<VersementCaisse> {
+    return this.requete<VersementCaisse>("/caisse/versements", { method: "POST", body: JSON.stringify(donnees) });
   }
 
   async creerMouvementStock(donnees: DonneesMouvementStock): Promise<MouvementStock> {

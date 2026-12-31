@@ -408,6 +408,68 @@ decrire("Appareils hors ligne face au vrai serveur", () => {
     await p.utilisateur.update({ where: { id: vendeur.id }, data: { actif: false } });
   });
 
+  it("lot 4.1 — caisse centrale : la fermeture d'un comptoir crée l'argent à recevoir ; la caisse le reçoit sans connexion (avec un écart) et enregistre la recette du logement", async () => {
+    await p.hotel.update({ where: { id: A.hotelId }, data: { pointDeVentePrincipalId: A.pointDeVenteId, caisseCentraleActive: true } });
+    const terrasse = await p.pointDeVente.create({ data: { hotelId: A.hotelId, nom: "Terrasse-A" } });
+    const vendeur = await p.utilisateur.create({
+      data: { hotelId: A.hotelId, nom: "Vendeur Terrasse A", role: "CAFETARIA", supabaseAuthId: "A-auth-ter", email: "A-auth-ter@exemple.test", pointDeVenteId: terrasse.id },
+    });
+    const caissier = await p.utilisateur.create({ data: { hotelId: A.hotelId, nom: "Caissière A", role: "CAISSIER", supabaseAuthId: "A-auth-cai", email: "A-auth-cai@exemple.test" } });
+    const idLigne = `${A.produitId}:${terrasse.id}`;
+    await p.stockEmplacement.create({ data: { id: idLigne, hotelId: A.hotelId, produitId: A.produitId, pointDeVenteId: terrasse.id, quantite: 3 } });
+    await p.produit.update({ where: { id: A.produitId }, data: { stockActuel: { increment: 3 }, syncVersion: { increment: 1 } } });
+    const prix = Number((await p.produit.findUnique({ where: { id: A.produitId } })).prix);
+    const ouvrir = async (sub: string, dev: string, profil: Record<string, unknown>) => {
+      const m = await ouvrirMiroir({ persistance: new PersistanceMemoire(), baseUrl: url, getAccessToken: () => jwt.sign({ sub, dev }, SECRET), utilisateur: () => profil as any });
+      appareils.push(m);
+      await synchroniser(m);
+      return m;
+    };
+
+    // Le vendeur vend une bière, ferme et remet son prix en espèces.
+    const v = await ouvrir("A-auth-ter", "T1", { userId: vendeur.id, hotelId: A.hotelId, role: "CAFETARIA", nom: "Vendeur Terrasse A", pointDeVenteId: terrasse.id, pointDeVentePrincipalId: A.pointDeVenteId });
+    const compte = await v.client.ouvrirCompteCafeteria({ tableOuNom: "Terrasse 1" });
+    await v.client.ajouterLigne(compte.id, { sousCompteId: compte.sousComptes[0].id, produitId: A.produitId, quantite: 1 });
+    await v.client.encaisserCompte(compte.id, { mode: "GROUPE", modePaiement: "CASH" as any });
+    await v.client.fermerJournee({ pointDeVenteId: terrasse.id, especesUSD: prix, especesCDF: 0 });
+    await synchroniser(v);
+    expect(await v.actionsEnAttente()).toBe(0);
+    const fermeture = await p.fermetureJournee.findFirst({ where: { hotelId: A.hotelId, pointDeVenteId: terrasse.id } });
+    const attendu = await p.versementCaisse.findFirst({ where: { hotelId: A.hotelId, fermetureId: fermeture.id } });
+    expect(attendu).toMatchObject({ statut: "A_RECEVOIR", source: "COMPTOIR", pointDeVenteId: terrasse.id, remisParNom: "Vendeur Terrasse A" });
+    expect(Number(attendu.attenduUSD)).toBe(prix);
+
+    // La caisse le voit, puis, sans connexion, compte 1 $ de moins (motif) et enregistre 50 $ de recette du logement.
+    const profilCaisse = { userId: caissier.id, hotelId: A.hotelId, role: "CAISSIER", nom: "Caissière A", rolesPresents: ["PATRON", "RECEPTIONNISTE", "CAFETARIA", "CAISSIER"] };
+    const c = await ouvrir("A-auth-cai", "K1", profilCaisse);
+    expect((await c.client.listerVersements("A_RECEVOIR")).map((x) => x.id)).toContain(attendu.id);
+    coupes.add("K1");
+    await expect(c.client.recevoirVersement(attendu.id, { recuUSD: prix - 1 })).rejects.toThrow(/indiquez pourquoi/);
+    await c.client.recevoirVersement(attendu.id, { recuUSD: prix - 1, motif: "un billet refusé" });
+    await c.client.creerVersement({ source: "RECEPTION", libelle: "Recette logement A", recuUSD: 50 });
+    expect((await c.client.listerVersements("RECU")).length).toBe(2);
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(c);
+    expect(await c.actionsEnAttente()).toBe(0);
+    expect(await p.versementCaisse.findUnique({ where: { id: attendu.id } })).toMatchObject({ statut: "RECU", recuParNom: "Caissière A", motifEcart: "un billet refusé" });
+    expect(Number((await p.versementCaisse.findUnique({ where: { id: attendu.id } })).recuUSD)).toBe(prix - 1);
+    const logement = await p.versementCaisse.findFirst({ where: { hotelId: A.hotelId, libelle: "Recette logement A" } });
+    expect(logement).toMatchObject({ statut: "RECU", source: "RECEPTION", recuParNom: "Caissière A" });
+    expect((await c.client.listerVersements()).filter((x) => x.libelle === "Recette logement A")).toHaveLength(1);
+    // Le comptable et le patron sont prévenus de l'écart.
+    expect(await p.notification.findFirst({ where: { hotelId: A.hotelId, type: "ECART_VERSEMENT" } })).toBeTruthy();
+
+    // La journée dont l'argent est reçu ne se rouvre plus tant que la caisse n'a pas annulé la réception.
+    const patron = await ouvrir(A.auth.patron, "PA", { userId: A.userIds.patron, hotelId: A.hotelId, role: "PATRON", nom: "Patron A" });
+    await expect(patron.client.rouvrirFermeture(fermeture.id, "erreur de comptage")).rejects.toThrow(/annuler la réception/);
+
+    // Remise en état pour les scénarios suivants.
+    await p.hotel.update({ where: { id: A.hotelId }, data: { caisseCentraleActive: false } });
+    await p.stockEmplacement.deleteMany({ where: { pointDeVenteId: terrasse.id } });
+    await p.utilisateur.updateMany({ where: { id: { in: [vendeur.id, caissier.id] } }, data: { actif: false } });
+  });
+
   it("deux changements d'état d'une chambre faits hors ligne, l'un sur l'autre : aucun faux conflit", async () => {
     const recep = await creerAppareil("R6", A, "recep");
     await synchroniser(recep);

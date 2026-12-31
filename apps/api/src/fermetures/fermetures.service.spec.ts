@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
-import { MESSAGE_FERMETURE_AUTRE_POINT, MESSAGE_FERMETURE_PAS_DERNIERE, MESSAGE_MOTIF_DIFFERENCE, MESSAGE_REOUVERTURE_RESERVEE } from "@hotel-chicago/regles";
+import { MESSAGE_FERMETURE_AUTRE_POINT, MESSAGE_FERMETURE_PAS_DERNIERE, MESSAGE_MOTIF_DIFFERENCE, MESSAGE_REOUVERTURE_RESERVEE, MESSAGE_REOUVERTURE_VERSEMENT_RECU } from "@hotel-chicago/regles";
 import { Role } from "@hotel-chicago/types";
 import { FermeturesService } from "./fermetures.service";
 
@@ -16,7 +16,11 @@ function creer(options: { comptesOuverts?: string[]; derniere?: { id: string; fi
   const prisma: any = {
     $executeRaw: jest.fn().mockResolvedValue(1),
     hotel: { findUnique: jest.fn().mockResolvedValue({ pointDeVentePrincipalId: PRINCIPAL }) },
-    pointDeVente: { findFirst: jest.fn(async ({ where }: any) => ([PRINCIPAL, VIP].includes(where.id) ? { id: where.id, nom: where.id === VIP ? "Salle VIP" : "Cafétéria" } : null)) },
+    pointDeVente: {
+      findFirst: jest.fn(async ({ where }: any) => ([PRINCIPAL, VIP].includes(where.id) ? { id: where.id, nom: where.id === VIP ? "Salle VIP" : "Cafétéria" } : null)),
+      findUnique: jest.fn(async ({ where }: any) => ({ nom: where.id === VIP ? "Salle VIP" : "Cafétéria" })),
+    },
+    versementCaisse: { findFirst: jest.fn().mockResolvedValue(null), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     fermetureJournee: {
       findFirst: jest.fn().mockResolvedValue(options.derniere ?? null),
       create: jest.fn(async ({ data }: any) => ({ id: "f-1", syncVersion: 1, ...data })),
@@ -48,8 +52,9 @@ function creer(options: { comptesOuverts?: string[]; derniere?: { id: string; fi
   let n = 0;
   const stock = { mouvementAutomatique: jest.fn(async () => ({ id: `m-${++n}` })) };
   const notifications = { emettre: jest.fn().mockResolvedValue(undefined) };
-  const service = new FermeturesService(prisma, stock as any, notifications as any);
-  return { prisma, stock, notifications, service, crees };
+  const caisse = { versementDeFermeture: jest.fn().mockResolvedValue(null), annoncerVersement: jest.fn().mockResolvedValue(undefined) };
+  const service = new FermeturesService(prisma, stock as any, notifications as any, caisse as any);
+  return { prisma, stock, notifications, service, crees, caisse };
 }
 
 describe("FermeturesService (lot 3)", () => {
@@ -113,5 +118,30 @@ describe("FermeturesService (lot 3)", () => {
     expect(untag.where).toMatchObject({ fermetureId: "f-1", id: { notIn: ["m-a", "m-b", "m-1", "m-2"] } });
     expect(untag.data.fermetureId).toBeNull();
     expect(prisma.venteCafeteria.updateMany).toHaveBeenLastCalledWith({ where: { hotelId: HOTEL, fermetureId: "f-1" }, data: expect.objectContaining({ fermetureId: null }) });
+  });
+
+  it("lot 4.1 — la fermeture passe les espèces remises à la caisse centrale, qui est prévenue du versement attendu", async () => {
+    const { service, caisse } = creer();
+    caisse.versementDeFermeture.mockResolvedValueOnce({ id: "v-1", libelle: "Recette Salle VIP", attenduUSD: "0", attenduCDF: "50000", remisParNom: "Vendeur VIP" });
+    await service.fermer({ pointDeVenteId: VIP, especesCDF: 50000 }, vendeurVip);
+    const [, p] = caisse.versementDeFermeture.mock.calls[0];
+    expect(p).toMatchObject({ fermetureId: "f-1", pointDeVenteId: VIP, nomPoint: "Salle VIP" });
+    expect(p.argent.CDF.especesRemises).toBe(50000);
+    await new Promise((r) => setImmediate(r));
+    expect(caisse.annoncerVersement).toHaveBeenCalledWith(HOTEL, expect.objectContaining({ id: "v-1" }), "Salle VIP");
+  });
+
+  it("lot 4.1 — pas de réouverture quand la caisse a déjà reçu l'argent ; sinon le versement attendu est annulé", async () => {
+    const { service, prisma } = creer();
+    const ouverte = { id: "f-1", hotelId: HOTEL, pointDeVenteId: VIP, statut: "FERMEE", mouvementsCrees: [] };
+    prisma.fermetureJournee.findFirst.mockResolvedValueOnce(ouverte).mockResolvedValueOnce({ id: "f-1" });
+    prisma.versementCaisse.findFirst.mockResolvedValueOnce({ id: "v-1", statut: "RECU", historique: [] });
+    await expect(service.rouvrir("f-1", "erreur", comptable)).rejects.toThrow(new ConflictException(MESSAGE_REOUVERTURE_VERSEMENT_RECU));
+
+    prisma.fermetureJournee.findFirst.mockResolvedValueOnce(ouverte).mockResolvedValueOnce({ id: "f-1" });
+    prisma.versementCaisse.findFirst.mockResolvedValueOnce({ id: "v-1", statut: "A_RECEVOIR", historique: [] });
+    prisma.mouvementStock.findMany.mockResolvedValueOnce([]);
+    await service.rouvrir("f-1", "Comptage refait", comptable);
+    expect(prisma.versementCaisse.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "v-1", statut: "A_RECEVOIR" }, data: expect.objectContaining({ statut: "ANNULE" }) }));
   });
 });

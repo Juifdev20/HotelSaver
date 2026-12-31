@@ -1,0 +1,53 @@
+import { Type } from "class-transformer";
+import { IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from "class-validator";
+import { MESSAGE_MONTANT_VERSEMENT, MESSAGE_SOURCE_VERSEMENT } from "@hotel-chicago/regles";
+
+const MAX_MONTANT = 1_000_000_000_000;
+
+/** Lot 4.1 : la caisse confirme ce qu'elle a compté. */
+export class RecevoirVersementDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({}, { message: MESSAGE_MONTANT_VERSEMENT })
+  @Min(0, { message: MESSAGE_MONTANT_VERSEMENT })
+  @Max(MAX_MONTANT)
+  recuUSD?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({}, { message: MESSAGE_MONTANT_VERSEMENT })
+  @Min(0, { message: MESSAGE_MONTANT_VERSEMENT })
+  @Max(MAX_MONTANT)
+  recuCDF?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  motif?: string;
+}
+
+export class AnnulerReceptionDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  motif?: string;
+}
+
+/** Une entrée enregistrée directement par la caisse (logement, espace, autre). */
+export class CreerVersementDto extends RecevoirVersementDto {
+  @IsIn(["RECEPTION", "ESPACE", "AUTRE"], { message: MESSAGE_SOURCE_VERSEMENT })
+  source!: "RECEPTION" | "ESPACE" | "AUTRE";
+
+  @IsString()
+  @MaxLength(200)
+  libelle!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  remisParNom?: string;
+
+  @IsOptional()
+  @IsUUID(undefined, { message: "pointDeVenteId doit être un identifiant valide." })
+  pointDeVenteId?: string;
+}

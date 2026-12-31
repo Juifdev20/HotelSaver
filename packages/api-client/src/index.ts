@@ -13,6 +13,8 @@ export type {
   DonneesLivraison,
   DonneesFermeture,
   PreparationFermeture,
+  DonneesReceptionVersement,
+  DonneesVersement,
   DonneesOuvrirCompte,
   DonneesProduit,
   FiltresProduits,

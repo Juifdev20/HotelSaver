@@ -65,7 +65,7 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     ["/approvisionnement/transferts", "patron", true], ["/approvisionnement/demandes", "patron", true], ["/approvisionnement/livraisons", "patron", true],
     ["/approvisionnement/transferts", "caf", true], ["/approvisionnement/demandes", "caf", true],
     // Lot 3 (31/12/2026)
-    ["/fermetures", "patron", true], ["/fermetures", "caf", false], // vendeur du jeu sans comptoir : liste vide, mais rien de B
+    ["/fermetures", "patron", true], ["/caisse/versements", "patron", true], ["/fermetures", "caf", false], // vendeur du jeu sans comptoir : liste vide, mais rien de B
   ];
 
   describe("une liste ne contient jamais un identifiant de l'autre hôtel", () => {
@@ -116,6 +116,9 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     { nom: "demander du stock pour le comptoir d'un autre hôtel", methode: "post", chemin: () => `/approvisionnement/demandes`, role: "patron", corps: (o, moi) => ({ pointDeVenteId: o.pointDeVenteId, lignes: [{ produitId: moi.produitId, quantite: 1 }] }) },
     { nom: "valider la livraison d'un autre hôtel", methode: "post", chemin: (o) => `/approvisionnement/livraisons/${o.livraisonId}/valider`, role: "patron", corps: () => ({}) },
     { nom: "livraison avec le fournisseur d'un autre hôtel", methode: "post", chemin: () => `/approvisionnement/livraisons`, role: "patron", corps: (o, moi) => ({ fournisseurId: o.fournisseurId, pointDeVenteId: moi.magasinId, lignes: [{ produitId: moi.produitId, quantite: 1 }] }) },
+    { nom: "recevoir l'argent d'un autre hôtel", methode: "post", chemin: (o) => `/caisse/versements/${o.versementId}/recevoir`, role: "patron", corps: () => ({ recuCDF: 5000 }) },
+    { nom: "annuler la réception d'un versement d'un autre hôtel", methode: "post", chemin: (o) => `/caisse/versements/${o.versementId}/annuler-reception`, role: "patron", corps: () => ({ motif: "piraté" }) },
+    { nom: "entrée de caisse rattachée au comptoir d'un autre hôtel", methode: "post", chemin: () => `/caisse/versements`, role: "patron", corps: (o) => ({ source: "AUTRE", libelle: "x", recuCDF: 1, pointDeVenteId: o.pointDeVenteId }) },
     { nom: "rouvrir la journée d'un autre hôtel", methode: "post", chemin: (o) => `/fermetures/${o.fermetureId}/rouvrir`, role: "patron", corps: () => ({ motif: "piraté" }) },
     { nom: "fermer la journée du comptoir d'un autre hôtel", methode: "post", chemin: () => `/fermetures`, role: "patron", corps: (o) => ({ pointDeVenteId: o.pointDeVenteId, comptages: [], especesUSD: 0, especesCDF: 0 }) },
     { nom: "fermer la journée avec le produit d'un autre hôtel", methode: "post", chemin: () => `/fermetures`, role: "patron", corps: (o, moi) => ({ pointDeVenteId: moi.pointDeVenteId, comptages: [{ produitId: o.produitId, compte: 0 }], especesUSD: 0, especesCDF: 0, motif: "x" }) },

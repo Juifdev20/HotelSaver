@@ -23,6 +23,7 @@ function creerPrismaMock() {
     transfertStock: { findMany: jest.fn().mockResolvedValue([]) },
     demandeStock: { findMany: jest.fn().mockResolvedValue([]) },
     livraisonStock: { findMany: jest.fn().mockResolvedValue([]) },
+    versementCaisse: { findMany: jest.fn().mockResolvedValue([]) },
     fermetureJournee: { findMany: jest.fn().mockResolvedValue([]) },
     fournisseur: { findMany: jest.fn().mockResolvedValue([]) },
     suppression: { findMany: jest.fn().mockResolvedValue([]) },
@@ -53,6 +54,7 @@ describe("SyncService", () => {
   let facturesService: any;
   let approvisionnement: any;
   let fermetures: any;
+  let caisse: any;
   let service: SyncService;
 
   beforeEach(() => {
@@ -65,6 +67,11 @@ describe("SyncService", () => {
     depensesService = { creer: jest.fn(), modifier: jest.fn() };
     facturesService = { create: jest.fn() };
     fermetures = { fermer: jest.fn().mockResolvedValue({ id: "f-1", syncVersion: 1 }) };
+    caisse = {
+      creer: jest.fn().mockResolvedValue({ id: "v-1", syncVersion: 1 }),
+      recevoir: jest.fn().mockResolvedValue({ id: "v-1", syncVersion: 2 }),
+      annulerReception: jest.fn().mockResolvedValue({ id: "v-1", syncVersion: 3 }),
+    };
     approvisionnement = {
       creerTransfert: jest.fn(),
       recevoirTransfert: jest.fn().mockResolvedValue({ syncVersion: 2 }),
@@ -76,7 +83,7 @@ describe("SyncService", () => {
     };
     service = new SyncService(
       prisma, chambresService, reservationsService, produitsService, stockService, cafeteriaService, depensesService, facturesService,
-      { update: jest.fn() } as any, { emettre: jest.fn() } as any, approvisionnement, fermetures
+      { update: jest.fn() } as any, { emettre: jest.fn() } as any, approvisionnement, fermetures, caisse
     );
   });
 
@@ -155,6 +162,32 @@ describe("SyncService", () => {
       );
       expect(resultats[0].statut).toBe("ERROR");
       expect(fermetures.fermer).not.toHaveBeenCalled();
+    });
+
+    it("lot 4.1 — la caisse reçoit un versement sans connexion (ordre ActionVersement) ; un vendeur ne le peut pas", async () => {
+      const caissier = { userId: "u-cai", supabaseAuthId: "a5", role: Role.CAISSIER, nom: "K", hotelId: HOTEL_ID };
+      const { resultats } = await service.push(
+        { operations: [{ entiteType: "ActionVersement", localId: "o-v", operation: "CREATE", payload: { versementId: "v-1", action: "RECEVOIR", recuCDF: 71000, motif: "billet déchiré" } }] } as any,
+        caissier
+      );
+      expect(resultats[0]).toMatchObject({ statut: "SYNCED", remoteId: "v-1", syncVersion: 2 });
+      expect(caisse.recevoir).toHaveBeenCalledWith("v-1", expect.objectContaining({ recuCDF: 71000, motif: "billet déchiré" }), caissier, { horsLigne: true });
+      const refus = await service.push(
+        { operations: [{ entiteType: "ActionVersement", localId: "o-x", operation: "CREATE", payload: { versementId: "v-1", action: "RECEVOIR", recuCDF: 1 } }] } as any,
+        cafetaria
+      );
+      expect(refus.resultats[0].statut).toBe("ERROR");
+      expect(caisse.recevoir).toHaveBeenCalledTimes(1);
+    });
+
+    it("lot 4.1 — une entrée directe de la caisse passe au service en mode hors ligne", async () => {
+      const caissier = { userId: "u-cai", supabaseAuthId: "a5", role: Role.CAISSIER, nom: "K", hotelId: HOTEL_ID };
+      const { resultats } = await service.push(
+        { operations: [{ entiteType: "VersementCaisse", localId: "local-v", operation: "CREATE", payload: { source: "RECEPTION", libelle: "Logement 31/12", recuUSD: 120 } }] } as any,
+        caissier
+      );
+      expect(resultats[0]).toMatchObject({ statut: "SYNCED", remoteId: "v-1" });
+      expect(caisse.creer).toHaveBeenCalledWith(expect.objectContaining({ source: "RECEPTION", recuUSD: 120 }), caissier, { horsLigne: true });
     });
 
     it("lot 3 — un vendeur ne reçoit que les fermetures de son point de vente", async () => {
@@ -427,6 +460,7 @@ describe("SyncService", () => {
           "DemandeStock",
           "LivraisonStock",
           "FermetureJournee",
+          "VersementCaisse",
           "Fournisseur",
           "_meta",
         ].sort()

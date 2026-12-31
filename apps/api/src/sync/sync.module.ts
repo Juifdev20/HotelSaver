@@ -1,5 +1,6 @@
 import { ApprovisionnementModule } from "../approvisionnement/approvisionnement.module";
 import { FermeturesModule } from "../fermetures/fermetures.module";
+import { CaisseModule } from "../caisse/caisse.module";
 import { Module } from "@nestjs/common";
 import { PrismaModule } from "../prisma/prisma.module";
 import { ChambresModule } from "../chambres/chambres.module";
@@ -14,7 +15,7 @@ import { SyncController } from "./sync.controller";
 import { SyncService } from "./sync.service";
 
 @Module({
-  imports: [PrismaModule, ChambresModule, ReservationsModule, ProduitsModule, StockModule, CafeteriaModule, DepensesModule, FacturesModule, ClientsModule, ApprovisionnementModule, FermeturesModule],
+  imports: [PrismaModule, ChambresModule, ReservationsModule, ProduitsModule, StockModule, CafeteriaModule, DepensesModule, FacturesModule, ClientsModule, ApprovisionnementModule, FermeturesModule, CaisseModule],
   controllers: [SyncController],
   providers: [SyncService],
 })

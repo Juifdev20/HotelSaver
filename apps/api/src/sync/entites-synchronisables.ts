@@ -25,6 +25,8 @@ export const ENTITES_PUSH = [
   "LivraisonStock",
   // Fermeture de journée (lot 3) : l'appareil envoie le comptage et les espèces remises ; le serveur refait toute la fiche.
   "FermetureJournee",
+  // Caisse centrale (lot 4.1) : entrée enregistrée directement par la caisse (logement, espace…) ; reçue d'emblée.
+  "VersementCaisse",
 ] as const;
 export type EntitePush = (typeof ENTITES_PUSH)[number];
 
@@ -34,7 +36,7 @@ export type EntitePush = (typeof ENTITES_PUSH)[number];
  * « ordre »), sont rejouables sans effet double, et le serveur applique ses règles habituelles : un ordre devenu
  * impossible (réservation annulée entre-temps) est refusé avec son motif, jamais forcé.
  */
-export const COMMANDES_PUSH = ["ActionReservation", "ActionLigne", "ActionCompte", "ActionTransfert", "ActionDemande"] as const;
+export const COMMANDES_PUSH = ["ActionReservation", "ActionLigne", "ActionCompte", "ActionTransfert", "ActionDemande", "ActionVersement"] as const;
 export type CommandePush = (typeof COMMANDES_PUSH)[number];
 
 /** Tout ce que POST /sync/push accepte. */
@@ -67,5 +69,6 @@ export const ACCESSEUR_PRISMA: Record<EntitePull, string> = {
   DemandeStock: "demandeStock",
   LivraisonStock: "livraisonStock",
   FermetureJournee: "fermetureJournee",
+  VersementCaisse: "versementCaisse",
   Fournisseur: "fournisseur",
 };
