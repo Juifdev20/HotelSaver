@@ -230,6 +230,25 @@ export interface ArgentFermeture {
 }
 
 /** Versement d'argent à la caisse centrale (lot 4.1), entité synchronisée. Montants en texte (Decimal). */
+/** Lot 4.4 : clôture de la caisse centrale (une par jour). Montants en texte (Decimal). */
+export interface ClotureCaisse {
+  id: string;
+  hotelId: string;
+  jour: string;
+  le: string;
+  attenduUSD: string;
+  attenduCDF: string;
+  compteUSD: string;
+  compteCDF: string;
+  ecartUSD: string;
+  ecartCDF: string;
+  motif: string | null;
+  clotureParId: string;
+  clotureParNom: string;
+  createdAt: string;
+  syncVersion: number;
+}
+
 export interface VersementCaisse {
   id: string;
   hotelId: string;
@@ -1166,6 +1185,8 @@ export const TYPES_NOTIFICATION = [
   // Lot 4.1 : caisse centrale.
   "VERSEMENT_A_RECEVOIR",
   "ECART_VERSEMENT",
+  // Lot 4.4 : clôture de la caisse centrale.
+  "ECART_CLOTURE_CAISSE",
   // Lot 4.2 : dépenses et pertes validées.
   "DEPENSE_A_VALIDER",
   "DEPENSE_A_PAYER",
@@ -1213,6 +1234,7 @@ export const CATEGORIE_PAR_TYPE: Record<TypeNotification, CategorieNotification>
   FERMETURE_ROUVERTE: "securite",
   VERSEMENT_A_RECEVOIR: "quotidien",
   ECART_VERSEMENT: "securite",
+  ECART_CLOTURE_CAISSE: "securite",
   DEPENSE_A_VALIDER: "quotidien",
   DEPENSE_A_PAYER: "quotidien",
   DEPENSE_REFUSEE: "quotidien",

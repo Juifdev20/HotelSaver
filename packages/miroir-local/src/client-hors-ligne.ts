@@ -16,6 +16,7 @@ import {
   type DonneesReceptionVersement,
   type DonneesVersement,
   type DonneesPaiementDepense,
+  type DonneesClotureCaisse,
   type DonneesPerte,
   type PreparationFermeture,
   type DonneesTransfert,
@@ -33,6 +34,7 @@ import {
 } from "@hotel-chicago/api-client";
 import type {
   VersementCaisse,
+  ClotureCaisse,
   DeclarationPerte,
   DemandeStock,
   Fournisseur,
@@ -534,6 +536,15 @@ export class ClientHorsLigne extends ClientApi {
 
   override async creerVersement(donnees: DonneesVersement): Promise<VersementCaisse> {
     return (await this.ecritures.creerVersement(donnees)) as unknown as VersementCaisse;
+  }
+
+  override async listerCloturesCaisse(): Promise<ClotureCaisse[]> {
+    if (!this.local()) return super.listerCloturesCaisse();
+    return this.s.lister("ClotureCaisse").sort((a, b) => String(b.le).localeCompare(String(a.le))).slice(0, 400) as unknown as ClotureCaisse[];
+  }
+
+  override async cloturerCaisse(donnees: DonneesClotureCaisse): Promise<ClotureCaisse> {
+    return (await this.ecritures.cloturerCaisse(donnees)) as unknown as ClotureCaisse;
   }
 
   override async viserVersement(id: string): Promise<VersementCaisse> {

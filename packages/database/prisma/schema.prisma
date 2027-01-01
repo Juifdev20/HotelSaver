@@ -197,6 +197,7 @@ model Hotel {
   fermeturesJournee    FermetureJournee[]
   versementsCaisse     VersementCaisse[]
   declarationsPerte    DeclarationPerte[]
+  cloturesCaisse             ClotureCaisse[]
   historiquePrix       HistoriquePrix[]
   chambres             Chambre[]
   clients              Client[]
@@ -1637,4 +1638,30 @@ model ReinitialisationMotDePasse {
 
   @@index([hotelId, createdAt])
   @@index([createdAt])
+}
+
+/// Clôture de la caisse centrale (lot 4.4, 01/01/2027) : une par jour de Lubumbashi. Attendu = solde du livre de caisse au moment de la
+/// clôture (recalculé par le serveur) ; compté par la caisse ; l'écart (motif) devient une ligne du livre.
+model ClotureCaisse {
+  id            String   @id @default(uuid())
+  hotel         Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId       String
+  /// AAAA-MM-JJ (Lubumbashi)
+  jour          String
+  le            DateTime
+  attenduUSD    Decimal  @default(0)
+  attenduCDF    Decimal  @default(0)
+  compteUSD     Decimal  @default(0)
+  compteCDF     Decimal  @default(0)
+  ecartUSD      Decimal  @default(0)
+  ecartCDF      Decimal  @default(0)
+  motif         String?
+  clotureParId  String
+  clotureParNom String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  syncVersion   Int      @default(1)
+
+  @@unique([hotelId, jour])
+  @@index([hotelId, le])
 }

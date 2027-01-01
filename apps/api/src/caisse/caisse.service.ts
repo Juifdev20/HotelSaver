@@ -2,7 +2,11 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import { Prisma, PrismaClient } from "@hotel-chicago/database";
 import {
   attenduDeLaFermeture,
+  ecartCloture,
   ecartVersement,
+  jourDeLubumbashi,
+  MESSAGE_CLOTURE_DEJA_FAITE,
+  raisonRefusCloture,
   MESSAGE_CAISSE_RESERVEE,
   MESSAGE_MOTIF_ANNULATION_RECEPTION,
   MESSAGE_VERSEMENT_ANNULE,
@@ -23,7 +27,7 @@ import { Role, type UtilisateurAuthentifie } from "@hotel-chicago/types";
 import { PRISMA } from "../prisma/prisma.module";
 import { NotificationsService } from "../notifications/notifications.service";
 import { messages } from "../notifications/messages";
-import { CreerVersementDto, RecevoirVersementDto } from "./dto/versement.dto";
+import { CloturerCaisseDto, CreerVersementDto, RecevoirVersementDto } from "./dto/versement.dto";
 import { attribuerNumeroBon } from "./numero-bon";
 
 type Client = PrismaClient | Prisma.TransactionClient;
@@ -191,6 +195,74 @@ export class CaisseService {
     });
     if (!count) throw new ConflictException(MESSAGE_BON_PAS_A_VISER);
     return this.prisma.versementCaisse.findUniqueOrThrow({ where: { id } });
+  }
+
+  // ─────────────────────────────────────────────────────────── Clôture de la caisse (lot 4.4)
+
+  listerClotures(user: UtilisateurAuthentifie) {
+    return this.prisma.clotureCaisse.findMany({ where: { hotelId: user.hotelId }, orderBy: { le: "desc" }, take: 400 });
+  }
+
+  /**
+   * Solde du livre de caisse à l'instant `le`, calculé par le serveur sur SES données : entrées reçues − dépenses payées par la caisse +
+   * écarts des clôtures d'avant (mêmes règles que `livreDeCaisse` / `attenduDeLaCaisse` sur l'appareil).
+   */
+  async soldeDeCaisse(hotelId: string, le: Date) {
+    const [entrees, sorties, ecarts] = await Promise.all([
+      this.prisma.versementCaisse.aggregate({ where: { hotelId, statut: "RECU", recuLe: { lte: le } }, _sum: { recuUSD: true, recuCDF: true } }),
+      this.prisma.depense.groupBy({ by: ["devise"], where: { hotelId, statut: "PAYEE", annulee: false, payeeLe: { not: null, lte: le } }, _sum: { montant: true } }),
+      this.prisma.clotureCaisse.aggregate({ where: { hotelId, le: { lte: le } }, _sum: { ecartUSD: true, ecartCDF: true } }),
+    ]);
+    const sortie = (d: string) => Number(sorties.find((s) => s.devise === d)?._sum.montant ?? 0);
+    const arr = (n: number, d: "USD" | "CDF") => (d === "CDF" ? Math.round(n) : Math.round(n * 100) / 100);
+    return {
+      USD: arr(Number(entrees._sum.recuUSD ?? 0) - sortie("USD") + Number(ecarts._sum.ecartUSD ?? 0), "USD"),
+      CDF: arr(Number(entrees._sum.recuCDF ?? 0) - sortie("CDF") + Number(ecarts._sum.ecartCDF ?? 0), "CDF"),
+    };
+  }
+
+  /**
+   * La caisse compte son argent et clôture la journée (une fois par jour). Sans connexion, l'heure du geste (`le`, 7 jours au plus) fixe le
+   * jour ; l'attendu est toujours recalculé ici, et un écart découvert à la synchronisation est enregistré tel quel (motif « constaté à la
+   * synchronisation ») plutôt que refusé : l'argent a déjà été compté.
+   */
+  async cloturer(dto: CloturerCaisseDto, user: UtilisateurAuthentifie, options: { horsLigne?: boolean } = {}) {
+    await this.exigerCaisse(user);
+    const maintenant = Date.now();
+    const geste = dto.le ? new Date(dto.le).getTime() : NaN;
+    const le = new Date(options.horsLigne && Number.isFinite(geste) && geste <= maintenant + 60_000 && geste >= maintenant - 7 * 86_400_000 ? Math.min(geste, maintenant) : maintenant);
+    const jour = jourDeLubumbashi(le);
+    if (await this.prisma.clotureCaisse.findFirst({ where: { hotelId: user.hotelId, jour }, select: { id: true } })) throw new ConflictException(MESSAGE_CLOTURE_DEJA_FAITE);
+    const attendu = await this.soldeDeCaisse(user.hotelId, le);
+    const compte = { USD: dto.compteUSD, CDF: dto.compteCDF };
+    let motif = texte(dto.motif);
+    const refus = raisonRefusCloture(attendu, compte, motif);
+    if (refus && !options.horsLigne) throw new BadRequestException(refus);
+    const ecart = ecartCloture(attendu, compte);
+    if ((ecart.USD || ecart.CDF) && !motif) motif = "écart constaté à la synchronisation";
+    let c;
+    try {
+      c = await this.prisma.clotureCaisse.create({
+        data: {
+          hotelId: user.hotelId, jour, le,
+          attenduUSD: attendu.USD, attenduCDF: attendu.CDF, compteUSD: compte.USD, compteCDF: compte.CDF, ecartUSD: ecart.USD, ecartCDF: ecart.CDF,
+          motif: ecart.USD || ecart.CDF ? motif : null,
+          clotureParId: user.userId, clotureParNom: user.nom,
+        },
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw new ConflictException(MESSAGE_CLOTURE_DEJA_FAITE);
+      throw e;
+    }
+    if (ecart.USD || ecart.CDF) {
+      const [a, m, j] = jour.split("-");
+      void this.notifications.emettre({
+        hotelId: user.hotelId,
+        roles: [Role.COMPTABLE, Role.PATRON],
+        ...messages.ecartClotureCaisse({ jour: `${j}/${m}/${a}`, par: user.nom, ecart: deuxDevises(ecart.USD, ecart.CDF, true), motif: motif ?? "", clotureId: c.id }),
+      });
+    }
+    return c;
   }
 
   private paiement(dto: { modePaiement?: string; referencePaiement?: string }) {

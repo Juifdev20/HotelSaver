@@ -60,6 +60,7 @@ import {
   LivraisonStock,
   FermetureJournee,
   VersementCaisse,
+  ClotureCaisse,
   DeclarationPerte,
   ArgentFermeture,
   LigneFermeture,
@@ -438,6 +439,13 @@ export interface DonneesReceptionVersement {
   referencePaiement?: string;
 }
 
+/** Lot 4.4 : clôture de la caisse centrale — l'argent compté, dans les deux devises (0 permis). */
+export interface DonneesClotureCaisse {
+  compteUSD: number;
+  compteCDF: number;
+  motif?: string;
+}
+
 /** Lot 4.3 : payer une dépense — à qui (absent = l'auteur), par quel mode, avec quel n° de transaction. */
 export interface DonneesPaiementDepense {
   payeA?: string;
@@ -472,6 +480,7 @@ export const ENTITES_PUSH = [
   "FermetureJournee",
   "VersementCaisse",
   "DeclarationPerte",
+  "ClotureCaisse",
 ] as const;
 export type EntitePush = (typeof ENTITES_PUSH)[number];
 
@@ -1059,6 +1068,16 @@ export class ClientApi {
 
   async creerVersement(donnees: DonneesVersement): Promise<VersementCaisse> {
     return this.requete<VersementCaisse>("/caisse/versements", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  /** Lot 4.4 : clôtures de la caisse centrale (une par jour). */
+  async listerCloturesCaisse(): Promise<ClotureCaisse[]> {
+    return this.requete<ClotureCaisse[]>("/caisse/clotures");
+  }
+
+  /** Lot 4.4 : la caisse clôture la journée avec l'argent compté (motif obligatoire s'il y a un écart). */
+  async cloturerCaisse(donnees: DonneesClotureCaisse): Promise<ClotureCaisse> {
+    return this.requete<ClotureCaisse>("/caisse/clotures", { method: "POST", body: JSON.stringify(donnees) });
   }
 
   /** Lot 4.3 : visa du bon d'entrée (comptable, à défaut patron). */

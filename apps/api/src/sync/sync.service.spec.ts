@@ -25,6 +25,7 @@ function creerPrismaMock() {
     livraisonStock: { findMany: jest.fn().mockResolvedValue([]) },
     versementCaisse: { findMany: jest.fn().mockResolvedValue([]) },
     declarationPerte: { findMany: jest.fn().mockResolvedValue([]) },
+    clotureCaisse: { findMany: jest.fn().mockResolvedValue([]) },
     fermetureJournee: { findMany: jest.fn().mockResolvedValue([]) },
     fournisseur: { findMany: jest.fn().mockResolvedValue([]) },
     suppression: { findMany: jest.fn().mockResolvedValue([]) },
@@ -497,6 +498,7 @@ describe("SyncService", () => {
           "FermetureJournee",
           "VersementCaisse",
           "DeclarationPerte",
+          "ClotureCaisse",
           "Fournisseur",
           "_meta",
         ].sort()

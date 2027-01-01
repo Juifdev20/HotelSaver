@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import type { ClientApi } from "@hotel-chicago/api-client";
-import type { Depense, Devise, ProfilConnecte, VersementCaisse } from "@hotel-chicago/types";
+import type { ClotureCaisse, Depense, Devise, PointDeVente, ProfilConnecte, VersementCaisse } from "@hotel-chicago/types";
 import {
   bonDEntree,
   bonDeSortie,
@@ -19,6 +19,13 @@ import {
   raisonRefusNouveauVersement,
   raisonRefusReceptionVersement,
   sortiesDesDepenses,
+  attenduDeLaCaisse,
+  ecartCloture,
+  jourDeLubumbashi,
+  lignesDuTableauFinancier,
+  mouvementsDesClotures,
+  raisonRefusCloture,
+  tableauFinancier,
   type SourceVersement,
 } from "@hotel-chicago/regles";
 import { Button, StatusBadge, formatMontant as formatMontantUi } from "@hotel-chicago/ui";
@@ -26,7 +33,7 @@ import { Landmark, RefreshCw } from "lucide-react";
 import { enregistrerClasseur, imprimerBon, imprimerTableau } from "../fiche-imprimable";
 
 type Code = "USD" | "CDF";
-type Onglet = "recevoir" | "payer" | "bons" | "livre" | "versements" | "entree";
+type Onglet = "recevoir" | "payer" | "bons" | "livre" | "cloture" | "tableau" | "versements" | "entree";
 type Paiement = { mode: string; reference: string };
 const ESPECES: Paiement = { mode: MODE_ESPECES, reference: "" };
 
@@ -100,12 +107,19 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
   // Lot 4.2 : dépenses validées (à payer) et payées par la caisse (sorties du livre).
   const [aPayer, setAPayer] = useState<Depense[]>([]);
   const [payees, setPayees] = useState<Depense[]>([]);
+  // Lot 4.4 : clôtures de la caisse, points de vente (tableau financier).
+  const [clotures, setClotures] = useState<ClotureCaisse[]>([]);
+  const [points, setPoints] = useState<PointDeVente[]>([]);
+  const [compte, setCompte] = useState({ USD: "", CDF: "", motif: "" });
+  const [periode, setPeriode] = useState<{ genre: "mois" | "jour"; mois: string; jour: string; point: string }>({ genre: "mois", mois: moisCourant(), jour: jourDeLubumbashi(Date.now()), point: "" });
   const [envoiPhoto, setEnvoiPhoto] = useState<string | null>(null);
 
   function charger() {
     client.listerVersements().then(setVersements).catch((e: Error) => setErreur(e.message));
     client.listerDepensesEnCours("VALIDEE").then(setAPayer).catch(() => undefined);
     client.listerDepensesEnCours("PAYEE").then(setPayees).catch(() => undefined);
+    client.listerCloturesCaisse().then(setClotures).catch(() => undefined);
+    client.listerPointsDeVente().then(setPoints).catch(() => undefined);
   }
 
   async function joindrePhoto(d: Depense, fichier: File | undefined) {
@@ -225,11 +239,49 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
     }
   }
 
-  // ─── Livre
+  // ─── Livre (lot 4.4 : avec les écarts de clôture)
+  const mouvements = useMemo(() => [...mouvementsDesVersements(versements), ...sortiesDesDepenses(payees), ...mouvementsDesClotures(clotures)], [versements, payees, clotures]);
   const livre = useMemo(() => {
     const { du, au } = bornesMois(mois);
-    return livreDeCaisse([...mouvementsDesVersements(versements), ...sortiesDesDepenses(payees)], devise, du, au);
-  }, [versements, payees, devise, mois]);
+    return livreDeCaisse(mouvements, devise, du, au);
+  }, [mouvements, devise, mois]);
+
+  // ─── Clôture de la caisse (lot 4.4)
+  const aujourdhui = jourDeLubumbashi(Date.now());
+  const clotureDuJour = clotures.find((c) => c.jour === aujourdhui) ?? null;
+  const attenduCaisse = useMemo(() => attenduDeLaCaisse(mouvements, Date.now()), [mouvements]);
+  const compteSaisi = { USD: nombre(compte.USD), CDF: nombre(compte.CDF) };
+  const ecartCaisse = compteSaisi.USD !== undefined && compteSaisi.CDF !== undefined && !Number.isNaN(compteSaisi.USD) && !Number.isNaN(compteSaisi.CDF)
+    ? ecartCloture(attenduCaisse, { USD: compteSaisi.USD, CDF: compteSaisi.CDF })
+    : null;
+  async function cloturer() {
+    const refus = raisonRefusCloture(attenduCaisse, { USD: Number.isNaN(compteSaisi.USD) ? -1 : (compteSaisi.USD ?? null), CDF: Number.isNaN(compteSaisi.CDF) ? -1 : (compteSaisi.CDF ?? null) }, compte.motif);
+    if (refus) return setErreur(refus);
+    const fait = await agir(
+      () => client.cloturerCaisse({ compteUSD: compteSaisi.USD!, compteCDF: compteSaisi.CDF!, ...(compte.motif.trim() ? { motif: compte.motif.trim() } : {}) }),
+      `✓ Caisse clôturée : ${deux(compteSaisi.USD!, compteSaisi.CDF!)} comptés.${ecartCaisse && (ecartCaisse.USD || ecartCaisse.CDF) ? " Le comptable et le patron sont prévenus de l'écart." : ""}`,
+    );
+    if (fait) setCompte({ USD: "", CDF: "", motif: "" });
+  }
+
+  // ─── Tableau financier (lot 4.4)
+  const bornesPeriode = periode.genre === "mois" ? bornesMois(periode.mois) : (() => {
+    const t = Date.parse(`${periode.jour}T00:00:00Z`) - 2 * 3_600_000;
+    return { du: t, au: t + 86_400_000 };
+  })();
+  const tableau = useMemo(
+    () => tableauFinancier({ versements, depenses: payees, pointsDeVente: points, du: bornesPeriode.du, au: bornesPeriode.au, pointDeVenteId: periode.point || null }),
+    [versements, payees, points, bornesPeriode.du, bornesPeriode.au, periode.point],
+  );
+  const nomPeriode = periode.genre === "mois" ? new Date(`${periode.mois}-15T12:00:00Z`).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }) : new Date(`${periode.jour}T12:00:00Z`).toLocaleDateString("fr-FR");
+  const nomPoint = periode.point ? (points.find((x) => x.id === periode.point)?.nom ?? "") : "";
+  function exporterTableau() {
+    const { lignes, fortes } = lignesDuTableauFinancier(tableau);
+    const titre = `Tableau financier — ${nomPeriode}${nomPoint ? ` — ${nomPoint}` : ""}`;
+    enregistrerClasseur(`tableau-financier-${periode.genre === "mois" ? periode.mois : periode.jour}${nomPoint ? `-${nomPoint}` : ""}.xlsx`, [
+      { nom: "Tableau financier", lignes: [[titre], [utilisateur.hotelNom], [], ...lignes], lignesEnGras: [0, ...fortes.map((i) => i + 3)], largeurs: [40, 16, 16] },
+    ]);
+  }
   const moisDisponibles = useMemo(() => {
     const dates = [...versements.map((v) => v.recuLe), ...payees.map((d) => d.payeeLe)].filter((x): x is string => !!x);
     const m = new Set([moisCourant(), ...dates.map((t) => new Date(new Date(t).getTime() + 2 * 3_600_000).toISOString().slice(0, 7))]);
@@ -277,6 +329,10 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
           Bons{vise && bons.some((b) => b.versement && !b.versement.viseParNom && !b.bon.annule) ? " (à viser)" : ""}
         </button>
         <button type="button" className="puce" aria-pressed={onglet === "livre"} onClick={() => setOnglet("livre")}>Livre de caisse</button>
+        <button type="button" className="puce" aria-pressed={onglet === "cloture"} onClick={() => setOnglet("cloture")}>
+          Clôture{tient && !clotureDuJour ? " (à faire)" : ""}
+        </button>
+        <button type="button" className="puce" aria-pressed={onglet === "tableau"} onClick={() => setOnglet("tableau")}>Tableau financier</button>
         <button type="button" className="puce" aria-pressed={onglet === "versements"} onClick={() => setOnglet("versements")}>Tous les versements</button>
         {tient && (
           <button type="button" className="puce" aria-pressed={onglet === "entree"} onClick={() => setOnglet("entree")}>Nouvelle entrée</button>
@@ -545,6 +601,153 @@ export function EcranCaisseCentrale({ client, utilisateur }: { client: ClientApi
             </div>
           )}
           <p className="hc-text-caption texte-discret">Entrées : l'argent reçu par la caisse. Sorties : les dépenses validées et payées par la caisse.</p>
+        </>
+      )}
+
+      {onglet === "cloture" && (
+        <>
+          {tient && !clotureDuJour && (
+            <div className="carte-tableau" style={{ padding: "var(--hc-space-4)", maxWidth: 640 }}>
+              <h2 className="hc-text-heading">Clôturer la caisse d'aujourd'hui</h2>
+              <p className="hc-text-body">
+                D'après le livre, la caisse doit contenir <strong>{formatMontant(attenduCaisse.CDF, "CDF")}</strong> et <strong>{formatMontant(attenduCaisse.USD, "USD")}</strong>.
+              </p>
+              <p className="hc-text-body texte-discret">Comptez tout l'argent de la caisse et écrivez ce que vous avez (0 s'il n'y en a pas).</p>
+              <div className="champs-grille">
+                <div className="champ">
+                  <label className="hc-text-label" htmlFor="compte-cdf">Francs comptés</label>
+                  <input id="compte-cdf" inputMode="decimal" value={compte.CDF} onChange={(e) => setCompte({ ...compte, CDF: e.target.value })} placeholder={String(attenduCaisse.CDF)} />
+                </div>
+                <div className="champ">
+                  <label className="hc-text-label" htmlFor="compte-usd">Dollars comptés</label>
+                  <input id="compte-usd" inputMode="decimal" value={compte.USD} onChange={(e) => setCompte({ ...compte, USD: e.target.value })} placeholder={String(attenduCaisse.USD)} />
+                </div>
+              </div>
+              {ecartCaisse && (ecartCaisse.USD !== 0 || ecartCaisse.CDF !== 0) && (
+                <>
+                  <p className="hc-text-body texte-erreur" role="status">
+                    Écart : {(["CDF", "USD"] as const).filter((d) => ecartCaisse[d]).map((d) => `${ecartCaisse[d] > 0 ? "+" : ""}${formatMontant(ecartCaisse[d], d)}`).join(" et ")}
+                  </p>
+                  <div className="champ">
+                    <label className="hc-text-label" htmlFor="compte-motif">Pourquoi ? (obligatoire)</label>
+                    <input id="compte-motif" value={compte.motif} maxLength={300} onChange={(e) => setCompte({ ...compte, motif: e.target.value })} placeholder="Ex. billet faux retiré, erreur de monnaie…" />
+                  </div>
+                </>
+              )}
+              <Button type="button" disabled={enEnvoi} onClick={cloturer}>{enEnvoi ? "Enregistrement…" : "Clôturer la caisse"}</Button>
+              <p className="hc-text-caption texte-discret">Une seule clôture par jour. Un écart devient une ligne du livre : le solde retombe sur l'argent compté.</p>
+            </div>
+          )}
+          {clotureDuJour && <p className="hc-text-body texte-succes">✓ La caisse d'aujourd'hui est clôturée ({heure(clotureDuJour.le)}, {clotureDuJour.clotureParNom}).</p>}
+          {clotures.length === 0 ? (
+            <p className="hc-text-body texte-discret">Aucune clôture pour l'instant.</p>
+          ) : (
+            <div className="carte-tableau" style={{ marginTop: "var(--hc-space-3)" }}>
+              <table className="tableau tableau--une-ligne tableau--dense">
+                <thead>
+                  <tr>
+                    <th>Jour</th>
+                    <th>Par</th>
+                    <th style={{ textAlign: "right" }}>Attendu</th>
+                    <th style={{ textAlign: "right" }}>Compté</th>
+                    <th style={{ textAlign: "right" }}>Écart</th>
+                    <th>Motif</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {clotures.map((c) => {
+                    const e = { USD: Number(c.ecartUSD), CDF: Number(c.ecartCDF) };
+                    return (
+                      <tr key={c.id}>
+                        <td>{jour(Date.parse(`${c.jour}T10:00:00Z`))}</td>
+                        <td>{c.clotureParNom}</td>
+                        <td style={{ textAlign: "right" }}>{deux(Number(c.attenduUSD), Number(c.attenduCDF))}</td>
+                        <td style={{ textAlign: "right" }}>{deux(Number(c.compteUSD), Number(c.compteCDF))}</td>
+                        <td style={{ textAlign: "right" }} className={e.USD || e.CDF ? "texte-erreur" : undefined}>
+                          {e.USD || e.CDF ? (["CDF", "USD"] as const).filter((d) => e[d]).map((d) => `${e[d] > 0 ? "+" : ""}${formatMontant(e[d], d)}`).join(" et ") : "—"}
+                        </td>
+                        <td>{c.motif ?? ""}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+
+      {onglet === "tableau" && (
+        <>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--hc-space-3)", alignItems: "flex-end" }}>
+            <div className="puces" role="group" aria-label="Période">
+              <button type="button" className="puce" aria-pressed={periode.genre === "mois"} onClick={() => setPeriode({ ...periode, genre: "mois" })}>Mois</button>
+              <button type="button" className="puce" aria-pressed={periode.genre === "jour"} onClick={() => setPeriode({ ...periode, genre: "jour" })}>Jour</button>
+            </div>
+            {periode.genre === "mois" ? (
+              <div className="champ" style={{ minWidth: 180 }}>
+                <label className="hc-text-label" htmlFor="tableau-mois">Mois</label>
+                <select id="tableau-mois" value={periode.mois} onChange={(e) => setPeriode({ ...periode, mois: e.target.value })}>
+                  {moisDisponibles.map((m) => <option key={m} value={m}>{libelleMois(m)}</option>)}
+                </select>
+              </div>
+            ) : (
+              <div className="champ" style={{ minWidth: 180 }}>
+                <label className="hc-text-label" htmlFor="tableau-jour">Jour</label>
+                <input id="tableau-jour" type="date" value={periode.jour} onChange={(e) => setPeriode({ ...periode, jour: e.target.value || aujourdhui })} />
+              </div>
+            )}
+            <div className="champ" style={{ minWidth: 200 }}>
+              <label className="hc-text-label" htmlFor="tableau-point">Comptoir</label>
+              <select id="tableau-point" value={periode.point} onChange={(e) => setPeriode({ ...periode, point: e.target.value })}>
+                <option value="">Tout l'hôtel</option>
+                {points.filter((x) => x.type !== "MAGASIN").map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}
+              </select>
+            </div>
+            <Button type="button" size="sm" variant="secondary" onClick={exporterTableau}>Excel</Button>
+          </div>
+          <div className="champs-grille" style={{ marginTop: "var(--hc-space-3)" }}>
+            {(["CDF", "USD"] as const).map((d) => (
+              <div key={d} className="carte-tableau" style={{ padding: "var(--hc-space-4)" }}>
+                <p className="hc-text-label texte-discret">{d === "CDF" ? "Francs" : "Dollars"} — {nomPeriode}</p>
+                <p className="hc-text-body">Entrées : <strong>{formatMontant(tableau.totalEntrees[d], d)}</strong></p>
+                <p className="hc-text-body">Dépenses : <strong>{formatMontant(tableau.totalSorties[d], d)}</strong></p>
+                <p className={`hc-text-heading ${tableau.resultat[d] < 0 ? "texte-erreur" : "texte-succes"}`}>Résultat : {formatMontant(tableau.resultat[d], d)}</p>
+              </div>
+            ))}
+          </div>
+          {[
+            { titre: "Entrées par source", lignes: tableau.entrees },
+            ...(tableau.parPoint.length ? [{ titre: "Détail des comptoirs et du restaurant", lignes: tableau.parPoint }] : []),
+            { titre: "Dépenses par département", lignes: tableau.sorties },
+          ].map((bloc) => (
+            <div key={bloc.titre} style={{ marginTop: "var(--hc-space-3)" }}>
+              <h2 className="hc-text-heading">{bloc.titre}</h2>
+              {bloc.lignes.length === 0 ? (
+                <p className="hc-text-body texte-discret">Rien sur cette période.</p>
+              ) : (
+                <div className="carte-tableau">
+                  <table className="tableau tableau--une-ligne tableau--dense">
+                    <thead>
+                      <tr><th></th><th style={{ textAlign: "right" }}>Francs</th><th style={{ textAlign: "right" }}>Dollars</th></tr>
+                    </thead>
+                    <tbody>
+                      {bloc.lignes.map((l) => (
+                        <tr key={l.cle}>
+                          <td>{l.libelle}</td>
+                          <td style={{ textAlign: "right" }}>{l.CDF ? formatMontant(l.CDF, "CDF") : "—"}</td>
+                          <td style={{ textAlign: "right" }}>{l.USD ? formatMontant(l.USD, "USD") : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ))}
+          <p className="hc-text-caption texte-discret">
+            Entrées : l'argent reçu par la caisse centrale (date de réception). Dépenses : celles payées par la caisse. Les crédits des clients arriveront au lot 5.
+          </p>
         </>
       )}
 

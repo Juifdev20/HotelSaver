@@ -65,7 +65,7 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     ["/approvisionnement/transferts", "patron", true], ["/approvisionnement/demandes", "patron", true], ["/approvisionnement/livraisons", "patron", true],
     ["/approvisionnement/transferts", "caf", true], ["/approvisionnement/demandes", "caf", true],
     // Lot 3 (31/12/2026)
-    ["/fermetures", "patron", true], ["/caisse/versements", "patron", true], ["/validations/depenses", "patron", true], ["/validations/pertes", "patron", true], ["/fermetures", "caf", false], // vendeur du jeu sans comptoir : liste vide, mais rien de B
+    ["/fermetures", "patron", true], ["/caisse/versements", "patron", true], ["/validations/depenses", "patron", true], ["/validations/pertes", "patron", true], ["/caisse/clotures", "patron", true], ["/fermetures", "caf", false], // vendeur du jeu sans comptoir : liste vide, mais rien de B
   ];
 
   describe("une liste ne contient jamais un identifiant de l'autre hôtel", () => {

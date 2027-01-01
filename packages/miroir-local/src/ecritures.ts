@@ -94,6 +94,14 @@ import {
   raisonRefusReceptionVersement,
   raisonRefusModePaiement,
   raisonRefusVisa,
+  attenduDeLaCaisse,
+  ecartCloture,
+  jourDeLubumbashi,
+  MESSAGE_CLOTURE_DEJA_FAITE,
+  mouvementsDesClotures,
+  mouvementsDesVersements,
+  raisonRefusCloture,
+  sortiesDesDepenses,
   MESSAGE_BON_PAS_A_VISER,
 } from "@hotel-chicago/regles";
 import type { EntitePull, TypeOperationPush } from "@hotel-chicago/api-client";
@@ -1188,6 +1196,35 @@ export class Ecritures {
     };
     await this.agir([this.ecrire("VersementCaisse", versement)], this.creation("VersementCaisse", versement, payload));
     return versement;
+  }
+
+  /** Lot 4.4 : clôture de la caisse — attendu = solde du livre sur l'appareil (le serveur le recalcule sur ses données à la synchronisation). */
+  async cloturerCaisse(d: { compteUSD: number; compteCDF: number; motif?: string }) {
+    const u = this.exigerCaisse();
+    const maintenant = this.ctx.maintenant();
+    const jour = jourDeLubumbashi(maintenant);
+    if (this.s.lister("ClotureCaisse").some((c) => c.jour === jour)) throw erreur(409, MESSAGE_CLOTURE_DEJA_FAITE);
+    const mouvements = [
+      ...mouvementsDesVersements(this.s.lister("VersementCaisse") as never),
+      ...sortiesDesDepenses(this.s.lister("Depense") as never),
+      ...mouvementsDesClotures(this.s.lister("ClotureCaisse") as never),
+    ];
+    const attendu = attenduDeLaCaisse(mouvements, maintenant);
+    const compte = { USD: Number(d.compteUSD), CDF: Number(d.compteCDF) };
+    const motif = texte(d.motif).slice(0, 300) || null;
+    const refus = raisonRefusCloture(attendu, { USD: d.compteUSD ?? null, CDF: d.compteCDF ?? null }, motif);
+    if (refus) throw erreur(400, refus);
+    const ecart = ecartCloture(attendu, compte);
+    const le = iso(maintenant);
+    const cloture = this.base({
+      id: uuid(), jour, le,
+      attenduUSD: String(attendu.USD), attenduCDF: String(attendu.CDF), compteUSD: String(compte.USD), compteCDF: String(compte.CDF),
+      ecartUSD: String(ecart.USD), ecartCDF: String(ecart.CDF), motif: ecart.USD || ecart.CDF ? motif : null,
+      clotureParId: u.userId, clotureParNom: u.nom,
+    });
+    const payload = { compteUSD: compte.USD, compteCDF: compte.CDF, le, ...(motif ? { motif } : {}) };
+    await this.agir([this.ecrire("ClotureCaisse", cloture)], this.creation("ClotureCaisse", cloture, payload));
+    return cloture;
   }
 
   /** Lot 4.3 : le comptable (à défaut le patron) vise le bon d'entrée. Le numéro du bon, lui, ne vient que du serveur. */

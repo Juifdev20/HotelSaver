@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
-import type { Depense, VersementCaisse } from "@hotel-chicago/types";
+import type { ClotureCaisse, Depense, PointDeVente, VersementCaisse } from "@hotel-chicago/types";
 import {
   bonDEntree,
   bonDeSortie,
@@ -19,6 +19,12 @@ import {
   raisonRefusNouveauVersement,
   raisonRefusReceptionVersement,
   sortiesDesDepenses,
+  attenduDeLaCaisse,
+  ecartCloture,
+  jourDeLubumbashi,
+  mouvementsDesClotures,
+  raisonRefusCloture,
+  tableauFinancier,
 } from "@hotel-chicago/regles";
 import { joindrePhotoJustificatif } from "../photoJustificatif";
 import { couleurs, espacements, rayons } from "../tokens";
@@ -28,7 +34,7 @@ import { useSession } from "../contexteSession";
 import { messageErreur } from "../messagesErreur";
 
 type Code = "USD" | "CDF";
-type Onglet = "recevoir" | "payer" | "bons" | "livre" | "versements" | "entree";
+type Onglet = "recevoir" | "payer" | "bons" | "livre" | "cloture" | "tableau" | "versements" | "entree";
 type Paiement = { mode: string; reference: string };
 const ESPECES: Paiement = { mode: MODE_ESPECES, reference: "" };
 const donneesPaiement = (p: Paiement) => (p.mode === MODE_ESPECES ? {} : { modePaiement: p.mode, referencePaiement: p.reference.trim() });
@@ -89,6 +95,11 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
   // Lot 4.2 : dépenses validées (à payer) et payées par la caisse (sorties du livre).
   const [aPayer, setAPayer] = useState<Depense[]>([]);
   const [payees, setPayees] = useState<Depense[]>([]);
+  // Lot 4.4 : clôtures et tableau financier.
+  const [clotures, setClotures] = useState<ClotureCaisse[]>([]);
+  const [points, setPoints] = useState<PointDeVente[]>([]);
+  const [compte, setCompte] = useState({ USD: "", CDF: "", motif: "" });
+  const [periode, setPeriode] = useState<{ genre: "mois" | "jour"; point: string }>({ genre: "mois", point: "" });
 
   async function charger() {
     setChargement(true);
@@ -96,6 +107,8 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
       setVersements(await client.listerVersements());
       setAPayer(await client.listerDepensesEnCours("VALIDEE").catch(() => []));
       setPayees(await client.listerDepensesEnCours("PAYEE").catch(() => []));
+      setClotures(await client.listerCloturesCaisse().catch(() => []));
+      setPoints(await client.listerPointsDeVente().catch(() => []));
     } catch (e) {
       setErreur(messageErreur(e));
     } finally {
@@ -131,10 +144,32 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
   const saisi = { USD: recu.USD.trim() ? nombre(recu.USD) : attendu.USD, CDF: recu.CDF.trim() ? nombre(recu.CDF) : attendu.CDF };
   const ecart = ecartVersement(attendu, { USD: saisi.USD ?? 0, CDF: saisi.CDF ?? 0 });
   const aEcart = ecart.USD !== 0 || ecart.CDF !== 0;
+  const mouvements = useMemo(() => [...mouvementsDesVersements(versements), ...sortiesDesDepenses(payees), ...mouvementsDesClotures(clotures)], [versements, payees, clotures]);
   const livre = useMemo(() => {
     const { du, au } = bornesMoisCourant();
-    return livreDeCaisse([...mouvementsDesVersements(versements), ...sortiesDesDepenses(payees)], devise, du, au);
-  }, [versements, payees, devise]);
+    return livreDeCaisse(mouvements, devise, du, au);
+  }, [mouvements, devise]);
+
+  // Lot 4.4 : clôture de la caisse.
+  const aujourdhui = jourDeLubumbashi(Date.now());
+  const clotureDuJour = clotures.find((c) => c.jour === aujourdhui) ?? null;
+  const attenduCaisse = useMemo(() => attenduDeLaCaisse(mouvements, Date.now()), [mouvements]);
+  const compteSaisi = { USD: nombre(compte.USD), CDF: nombre(compte.CDF) };
+  const ecartCaisse = compteSaisi.USD !== undefined && compteSaisi.CDF !== undefined && !Number.isNaN(compteSaisi.USD) && !Number.isNaN(compteSaisi.CDF)
+    ? ecartCloture(attenduCaisse, { USD: compteSaisi.USD, CDF: compteSaisi.CDF })
+    : null;
+  async function cloturer() {
+    const refus = raisonRefusCloture(attenduCaisse, { USD: Number.isNaN(compteSaisi.USD) ? -1 : (compteSaisi.USD ?? null), CDF: Number.isNaN(compteSaisi.CDF) ? -1 : (compteSaisi.CDF ?? null) }, compte.motif);
+    if (refus) return setErreur(refus);
+    if (await agir(() => client.cloturerCaisse({ compteUSD: compteSaisi.USD!, compteCDF: compteSaisi.CDF!, ...(compte.motif.trim() ? { motif: compte.motif.trim() } : {}) }), "✓ Caisse clôturée.")) setCompte({ USD: "", CDF: "", motif: "" });
+  }
+
+  // Lot 4.4 : tableau financier (mois en cours ou aujourd'hui).
+  const tableau = useMemo(() => {
+    const t = Date.parse(`${aujourdhui}T00:00:00Z`) - 2 * 3_600_000;
+    const { du, au } = periode.genre === "mois" ? bornesMoisCourant() : { du: t, au: t + 86_400_000 };
+    return tableauFinancier({ versements, depenses: payees, pointsDeVente: points, du, au, pointDeVenteId: periode.point || null });
+  }, [versements, payees, points, periode, aujourdhui]);
 
   async function recevoir() {
     if (!v) return;
@@ -219,6 +254,8 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
           {tient && puce(onglet === "payer", `À payer${aPayer.length ? ` (${aPayer.length})` : ""}`, () => setOnglet("payer"))}
           {puce(onglet === "bons", `Bons${vise && bons.some((b) => b.versement && !b.versement.viseParNom && !b.bon.annule) ? " (à viser)" : ""}`, () => setOnglet("bons"))}
           {puce(onglet === "livre", "Livre de caisse", () => setOnglet("livre"))}
+          {puce(onglet === "cloture", `Clôture${tient && !clotureDuJour ? " (à faire)" : ""}`, () => setOnglet("cloture"))}
+          {puce(onglet === "tableau", "Tableau financier", () => setOnglet("tableau"))}
           {puce(onglet === "versements", "Versements", () => setOnglet("versements"))}
           {tient && puce(onglet === "entree", "Nouvelle entrée", () => setOnglet("entree"))}
         </View>
@@ -348,6 +385,84 @@ export function EcranCaisseCentrale({ onRetour }: { onRetour: () => void }) {
                 </Text>
               ),
             )}
+          </>
+        )}
+
+        {onglet === "cloture" && (
+          <>
+            {tient && !clotureDuJour && (
+              <View style={styles.carte}>
+                <Text style={styles.nom}>Clôturer la caisse d'aujourd'hui</Text>
+                <Text style={styles.detail}>D'après le livre, la caisse doit contenir :</Text>
+                <Text style={styles.gros}>{montant(attenduCaisse.CDF, "CDF")} · {montant(attenduCaisse.USD, "USD")}</Text>
+                <Text style={styles.label}>Francs comptés</Text>
+                <TextInput style={styles.champ} keyboardType="decimal-pad" value={compte.CDF} placeholder={String(attenduCaisse.CDF)} onChangeText={(t) => setCompte({ ...compte, CDF: t })} />
+                <Text style={styles.label}>Dollars comptés</Text>
+                <TextInput style={styles.champ} keyboardType="decimal-pad" value={compte.USD} placeholder={String(attenduCaisse.USD)} onChangeText={(t) => setCompte({ ...compte, USD: t })} />
+                {ecartCaisse && (ecartCaisse.USD !== 0 || ecartCaisse.CDF !== 0) && (
+                  <>
+                    <Text style={styles.erreur}>Écart : {(["CDF", "USD"] as const).filter((d) => ecartCaisse[d]).map((d) => `${ecartCaisse[d] > 0 ? "+" : ""}${montant(ecartCaisse[d], d)}`).join(" et ")}</Text>
+                    <Text style={styles.label}>Pourquoi ? (obligatoire)</Text>
+                    <TextInput style={styles.champ} value={compte.motif} maxLength={300} onChangeText={(t) => setCompte({ ...compte, motif: t })} placeholder="Ex. billet faux retiré" />
+                  </>
+                )}
+                {bouton(enEnvoi ? "Enregistrement…" : "Clôturer la caisse", () => void cloturer(), false, enEnvoi)}
+                <Text style={styles.petit}>Une seule clôture par jour. Écrivez 0 s'il n'y a pas d'argent dans une devise.</Text>
+              </View>
+            )}
+            {clotureDuJour && <Text style={styles.succes}>✓ Caisse d'aujourd'hui clôturée par {clotureDuJour.clotureParNom} ({heure(clotureDuJour.le)}).</Text>}
+            {clotures.length === 0 && <Text style={styles.detail}>Aucune clôture pour l'instant.</Text>}
+            {clotures.slice(0, 60).map((c) => {
+              const e = { USD: Number(c.ecartUSD), CDF: Number(c.ecartCDF) };
+              return (
+                <View key={c.id} style={styles.carte}>
+                  <View style={styles.ligneEntete}>
+                    <Text style={styles.nom}>{jour(Date.parse(`${c.jour}T10:00:00Z`))}</Text>
+                    <Text style={[styles.statut, { color: e.USD || e.CDF ? couleurs.danger : couleurs.succes }]}>{e.USD || e.CDF ? "Écart" : "Juste"}</Text>
+                  </View>
+                  <Text style={styles.detail}>Compté {deux(Number(c.compteUSD), Number(c.compteCDF))} · attendu {deux(Number(c.attenduUSD), Number(c.attenduCDF))}</Text>
+                  {(e.USD !== 0 || e.CDF !== 0) && <Text style={styles.erreur}>{(["CDF", "USD"] as const).filter((d) => e[d]).map((d) => `${e[d] > 0 ? "+" : ""}${montant(e[d], d)}`).join(" et ")} — {c.motif ?? ""}</Text>}
+                  <Text style={styles.petit}>{c.clotureParNom}</Text>
+                </View>
+              );
+            })}
+          </>
+        )}
+
+        {onglet === "tableau" && (
+          <>
+            <View style={styles.puces}>
+              {puce(periode.genre === "mois", "Ce mois-ci", () => setPeriode({ ...periode, genre: "mois" }))}
+              {puce(periode.genre === "jour", "Aujourd'hui", () => setPeriode({ ...periode, genre: "jour" }))}
+            </View>
+            <View style={styles.puces}>
+              {puce(!periode.point, "Tout l'hôtel", () => setPeriode({ ...periode, point: "" }))}
+              {points.filter((x) => x.type !== "MAGASIN").map((x) => puce(periode.point === x.id, x.nom, () => setPeriode({ ...periode, point: x.id })))}
+            </View>
+            {(["CDF", "USD"] as const).map((d) => (
+              <View key={d} style={[styles.carte, { backgroundColor: couleurs.surface300 }]}>
+                <Text style={styles.detail}>{d === "CDF" ? "Francs" : "Dollars"}</Text>
+                <Text style={styles.detail}>Entrées {montant(tableau.totalEntrees[d], d)} · dépenses {montant(tableau.totalSorties[d], d)}</Text>
+                <Text style={[styles.gros, { color: tableau.resultat[d] < 0 ? couleurs.danger : couleurs.succes }]}>Résultat : {montant(tableau.resultat[d], d)}</Text>
+              </View>
+            ))}
+            {[
+              { titre: "Entrées par source", lignes: tableau.entrees },
+              ...(tableau.parPoint.length ? [{ titre: "Comptoirs et restaurant", lignes: tableau.parPoint }] : []),
+              { titre: "Dépenses par département", lignes: tableau.sorties },
+            ].map((bloc) => (
+              <View key={bloc.titre} style={{ gap: espacements.s1 }}>
+                <Text style={styles.titreJour}>{bloc.titre}</Text>
+                {bloc.lignes.length === 0 && <Text style={styles.detail}>Rien sur cette période.</Text>}
+                {bloc.lignes.map((l) => (
+                  <View key={l.cle} style={styles.ligneLivre}>
+                    <Text style={[styles.nom, { flex: 1 }]}>{l.libelle}</Text>
+                    <Text style={styles.detail}>{deux(l.USD, l.CDF)}</Text>
+                  </View>
+                ))}
+              </View>
+            ))}
+            <Text style={styles.petit}>Entrées : l'argent reçu par la caisse centrale. Dépenses : celles payées par la caisse. L'export Excel se fait depuis l'ordinateur.</Text>
           </>
         )}
 

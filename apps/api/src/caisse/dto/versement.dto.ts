@@ -1,6 +1,6 @@
 import { Type } from "class-transformer";
-import { IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from "class-validator";
-import { MESSAGE_MONTANT_VERSEMENT, MESSAGE_SOURCE_VERSEMENT } from "@hotel-chicago/regles";
+import { IsDateString, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from "class-validator";
+import { MESSAGE_COMPTE_CLOTURE, MESSAGE_MONTANT_VERSEMENT, MESSAGE_SOURCE_VERSEMENT } from "@hotel-chicago/regles";
 
 const MAX_MONTANT = 1_000_000_000_000;
 
@@ -35,6 +35,30 @@ export class RecevoirVersementDto {
   @IsString()
   @MaxLength(80)
   referencePaiement?: string;
+}
+
+/** Lot 4.4 : clôture de la caisse centrale — l'argent compté (les deux devises, 0 permis). `le` : heure du geste fait sans connexion. */
+export class CloturerCaisseDto {
+  @Type(() => Number)
+  @IsNumber({}, { message: MESSAGE_COMPTE_CLOTURE })
+  @Min(0, { message: MESSAGE_COMPTE_CLOTURE })
+  @Max(MAX_MONTANT)
+  compteUSD!: number;
+
+  @Type(() => Number)
+  @IsNumber({}, { message: MESSAGE_COMPTE_CLOTURE })
+  @Min(0, { message: MESSAGE_COMPTE_CLOTURE })
+  @Max(MAX_MONTANT)
+  compteCDF!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  motif?: string;
+
+  @IsOptional()
+  @IsDateString()
+  le?: string;
 }
 
 export class AnnulerReceptionDto {

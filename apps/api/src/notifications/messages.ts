@@ -360,6 +360,14 @@ export const messages = {
       lien: { ecran: "caisse-centrale", id: p.versementId },
     };
   },
+  ecartClotureCaisse(p: { jour: string; par: string; ecart: string; motif: string; clotureId: string }): MessageNotification {
+    return {
+      type: "ECART_CLOTURE_CAISSE",
+      titre: `Écart à la clôture de la caisse du ${p.jour}`,
+      corps: `${p.par} a compté ${p.ecart} par rapport au livre de caisse. Motif : ${p.motif}.`,
+      lien: { ecran: "caisse-centrale", id: p.clotureId },
+    };
+  },
   depenseAValider(p: { par: string; motif: string; montant: string; patron: boolean; depenseId: string }): MessageNotification {
     return {
       type: "DEPENSE_A_VALIDER",

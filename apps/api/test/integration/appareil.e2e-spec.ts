@@ -8,7 +8,7 @@ import * as jwt from "jsonwebtoken";
 import { Prisma, prisma } from "@hotel-chicago/database";
 import { ErreurApi } from "@hotel-chicago/api-client";
 import { PersistanceMemoire, attendreNumeroDefinitif, ouvrirMiroir, retrouverRecu, type Miroir } from "@hotel-chicago/miroir-local";
-import { MESSAGE_ACOMPTE_APRES_ARRIVEE, MESSAGE_SEJOUR_DEJA_REGLE } from "@hotel-chicago/regles";
+import { MESSAGE_ACOMPTE_APRES_ARRIVEE, MESSAGE_SEJOUR_DEJA_REGLE, attenduDeLaCaisse, mouvementsDesClotures, mouvementsDesVersements, sortiesDesDepenses } from "@hotel-chicago/regles";
 import { SEUIL_ECHEC_DEFINITIF } from "@hotel-chicago/sync-engine";
 import { AppModule } from "../../src/app.module";
 import { VERIFICATEUR_JWT, VerificateurJwtHs256 } from "../../src/common/auth/verificateur-jwt";
@@ -606,6 +606,41 @@ decrire("Appareils hors ligne face au vrai serveur", () => {
     // Remise en état pour les scénarios suivants.
     await p.hotel.update({ where: { id: A.hotelId }, data: { caisseCentraleActive: false, modesPaiement: Prisma.DbNull } });
     await p.utilisateur.updateMany({ where: { id: { in: [k1.id, k2.id, comptable.id] } }, data: { actif: false } });
+  });
+
+  it("lot 4.4 — la caisse clôture sans connexion avec l'argent juste : le serveur recalcule le même attendu (aucun écart) ; une seconde clôture du jour est refusée", async () => {
+    await p.hotel.update({ where: { id: A.hotelId }, data: { caisseCentraleActive: true } });
+    const k = await p.utilisateur.create({ data: { hotelId: A.hotelId, nom: "Caisse44 A", role: "CAISSIER", supabaseAuthId: "A-auth-k44", email: "A-auth-k44@exemple.test" } });
+    const presents = ["PATRON", "RECEPTIONNISTE", "CAFETARIA", "CAISSIER"];
+    const m = await ouvrirMiroir({
+      persistance: new PersistanceMemoire(), baseUrl: url, getAccessToken: () => jwt.sign({ sub: "A-auth-k44", dev: "K44" }, SECRET),
+      utilisateur: () => ({ userId: k.id, hotelId: A.hotelId, role: "CAISSIER", nom: "Caisse44 A", rolesPresents: presents, organisation: { caisseCentraleActive: true } }) as any,
+    });
+    appareils.push(m);
+    await synchroniser(m);
+    await m.client.creerVersement({ source: "AUTRE", libelle: "Clo44 fond de caisse", recuCDF: 100000, recuUSD: 50 });
+    await synchroniser(m);
+    coupes.add("K44");
+    const mouvements = [
+      ...mouvementsDesVersements((await m.client.listerVersements()) as any),
+      ...sortiesDesDepenses((await m.client.listerDepensesEnCours("PAYEE")) as any),
+      ...mouvementsDesClotures((await m.client.listerCloturesCaisse()) as any),
+    ];
+    const attendu = attenduDeLaCaisse(mouvements, Date.now());
+    const c = await m.client.cloturerCaisse({ compteUSD: attendu.USD, compteCDF: attendu.CDF });
+    await expect(m.client.cloturerCaisse({ compteUSD: attendu.USD, compteCDF: attendu.CDF })).rejects.toThrow(/déjà clôturée/);
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(m);
+    expect(await m.actionsEnAttente()).toBe(0);
+    const serveur = await p.clotureCaisse.findFirst({ where: { hotelId: A.hotelId, jour: c.jour } });
+    expect(serveur).toMatchObject({ clotureParNom: "Caisse44 A" });
+    expect([Number(serveur.attenduUSD), Number(serveur.attenduCDF)]).toEqual([attendu.USD, attendu.CDF]);
+    expect([Number(serveur.ecartUSD), Number(serveur.ecartCDF)]).toEqual([0, 0]);
+    expect(await p.clotureCaisse.count({ where: { hotelId: A.hotelId, jour: c.jour } })).toBe(1);
+
+    await p.hotel.update({ where: { id: A.hotelId }, data: { caisseCentraleActive: false } });
+    await p.utilisateur.update({ where: { id: k.id }, data: { actif: false } });
   });
 
   it("deux changements d'état d'une chambre faits hors ligne, l'un sur l'autre : aucun faux conflit", async () => {

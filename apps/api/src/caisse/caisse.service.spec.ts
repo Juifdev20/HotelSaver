@@ -102,4 +102,25 @@ describe("CaisseService (lot 4.1)", () => {
     await service.viser("v-1", comptable);
     expect(prisma.versementCaisse.updateMany.mock.calls.at(-1)[0].data).toMatchObject({ viseParNom: "Cpt" });
   });
+
+  it("lot 4.4 : la clôture recalcule le solde du livre ; un écart exige un motif, alerte le comptable et le patron ; une seule clôture par jour", async () => {
+    const { service, prisma, notifications } = creer();
+    prisma.versementCaisse.aggregate = jest.fn().mockResolvedValue({ _sum: { recuUSD: "140", recuCDF: "473000" } });
+    prisma.depense = { groupBy: jest.fn().mockResolvedValue([{ devise: "USD", _sum: { montant: "15" } }, { devise: "CDF", _sum: { montant: "23000" } }]) };
+    prisma.clotureCaisse = {
+      aggregate: jest.fn().mockResolvedValue({ _sum: { ecartUSD: null, ecartCDF: "-10000" } }),
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn(async ({ data }: any) => ({ id: "c-1", syncVersion: 1, ...data })),
+    };
+    expect(await service.soldeDeCaisse(HOTEL, new Date())).toEqual({ USD: 125, CDF: 440000 });
+    await expect(service.cloturer({ compteUSD: 125, compteCDF: 430000 }, caissier)).rejects.toThrow(BadRequestException);
+    const c = await service.cloturer({ compteUSD: 125, compteCDF: 430000, motif: "billet faux retiré" }, caissier);
+    expect(c).toMatchObject({ attenduCDF: 440000, compteCDF: 430000, ecartCDF: -10000, ecartUSD: 0, motif: "billet faux retiré", clotureParNom: "Kavira" });
+    expect(notifications.emettre).toHaveBeenCalledWith(expect.objectContaining({ type: "ECART_CLOTURE_CAISSE", roles: [Role.COMPTABLE, Role.PATRON] }));
+    // Sans connexion : l'écart n'est pas refusé (l'argent est déjà compté), il est enregistré avec un motif par défaut.
+    const h = await service.cloturer({ compteUSD: 100, compteCDF: 440000 }, caissier, { horsLigne: true });
+    expect(h.motif).toBe("écart constaté à la synchronisation");
+    prisma.clotureCaisse.findFirst.mockResolvedValue({ id: "c-1" });
+    await expect(service.cloturer({ compteUSD: 125, compteCDF: 440000 }, caissier)).rejects.toThrow(ConflictException);
+  });
 });

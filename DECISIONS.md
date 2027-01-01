@@ -4545,3 +4545,29 @@ montant en chiffres et en lettres, mode de paiement, trois signatures. L'applica
 - Changer de préfixe en cours d'année redémarre la numérotation à 0001 pour le nouveau préfixe (les anciens bons gardent leur numéro).
 - Vérifié : tests unitaires (regles, API, miroir-local) et typecheck de toutes les applications ; migration appliquée sur Test. NON vérifié :
   tests sur vraie base (`isolation`, `appareil`, scénario « lot 4.3 » écrit) et écrans à l'usage.
+
+## 01/01/2027 — Grands hôtels, lot 4, étape 4 : clôture de la caisse centrale et tableau financier
+
+**Décisions.**
+- **Clôture** (`ClotureCaisse`, nouvelle table, une par hôtel et par jour de Lubumbashi, `@@unique([hotelId, jour])`) : attendu = **solde du
+  livre de caisse** à l'instant de la clôture = entrées reçues − dépenses payées par la caisse + écarts des clôtures d'avant
+  (`attenduDeLaCaisse` sur l'appareil, `CaisseService.soldeDeCaisse` par trois sommes SQL sur le serveur). La caisse compte les deux devises
+  (0 permis) ; un écart exige un motif, alerte le comptable et le patron (`ECART_CLOTURE_CAISSE`) et devient une **ligne du livre**
+  (`mouvementsDesClotures`, référence « Clôture JJ/MM/AAAA ») : après la clôture, le solde du livre égale l'argent compté.
+  Pas de « fond de départ » à part : le premier argent mis en caisse s'enregistre comme une entrée « Autre » (il a son bon d'entrée).
+- **Hors ligne** : création `ClotureCaisse` (heure du geste `le`, 7 jours au plus). Le serveur **recalcule** l'attendu sur ses données ; un
+  écart découvert seulement à la synchronisation est enregistré (motif « écart constaté à la synchronisation ») plutôt que refusé, car l'argent
+  a déjà été compté. Deux clôtures du même jour : la seconde est refusée (`MESSAGE_CLOTURE_DEJA_FAITE`).
+- **Tableau financier** (`tableauFinancier`, calculé sur l'appareil) : entrées par source (comptoirs, restaurant — point de vente de type
+  RESTAURANT —, logement, espaces, autres) à la date de réception, détail comptoir par comptoir, dépenses payées par la caisse par département
+  (ou par point de vente quand la dépense en a un), résultat par devise. Filtre mois / jour et comptoir. Export Excel sur le bureau
+  (`lignesDuTableauFinancier`) ; lecture seule sur le mobile. C'est le « rapport par département » du lot 4 : mêmes fonctions que l'écran,
+  donc toujours concordant.
+
+**Limites assumées.**
+- Une clôture ne s'annule pas (une erreur se corrige à la clôture suivante, par l'écart inverse).
+- Un mouvement fait sans connexion avant une clôture mais synchronisé après fausse l'écart de cette clôture ; la suivante le compense.
+- Le tableau ne montre que l'argent passé par la caisse centrale (pas encore les crédits : lot 5) ; pas de circuit « comptable → patron » ni
+  de PDF pour ce rapport (l'export Excel suffit pour l'instant).
+- Vérifié : tests unitaires et typecheck de toutes les applications ; migration appliquée sur Test. NON vérifié : tests sur vraie base
+  (`isolation`, `appareil`, scénario « lot 4.4 » écrit) et écrans à l'usage.

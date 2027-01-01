@@ -6,7 +6,7 @@ import { Roles } from "../common/decorators/roles.decorator";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { Fonction } from "../common/decorators/fonction.decorator";
 import { CaisseService } from "./caisse.service";
-import { AnnulerReceptionDto, CreerVersementDto, RecevoirVersementDto } from "./dto/versement.dto";
+import { AnnulerReceptionDto, CloturerCaisseDto, CreerVersementDto, RecevoirVersementDto } from "./dto/versement.dto";
 
 /** Lot 4.1 : caisse centrale (fonction CAISSE_CENTRALE). Qui tient la caisse (caissier, sinon comptable, sinon patron) : dans le service. */
 @Fonction("CAISSE_CENTRALE")
@@ -37,6 +37,19 @@ export class CaisseController {
   @Roles(Role.PATRON, Role.COMPTABLE, Role.CAISSIER)
   annulerReception(@Param("id", ParseUUIDPipe) id: string, @Body() dto: AnnulerReceptionDto, @CurrentUser() u: UtilisateurAuthentifie) {
     return this.service.annulerReception(id, dto.motif, u);
+  }
+
+  /** Lot 4.4 : clôtures de la caisse centrale (une par jour). */
+  @Get("clotures")
+  @Roles(Role.PATRON, Role.COMPTABLE, Role.CAISSIER)
+  listerClotures(@CurrentUser() u: UtilisateurAuthentifie) {
+    return this.service.listerClotures(u);
+  }
+
+  @Post("clotures")
+  @Roles(Role.PATRON, Role.COMPTABLE, Role.CAISSIER)
+  cloturer(@Body() dto: CloturerCaisseDto, @CurrentUser() u: UtilisateurAuthentifie) {
+    return this.service.cloturer({ ...dto, le: undefined }, u);
   }
 
   /** Lot 4.3 : visa du bon d'entrée (comptable, à défaut patron). */

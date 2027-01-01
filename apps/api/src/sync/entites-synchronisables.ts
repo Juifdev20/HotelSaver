@@ -29,6 +29,8 @@ export const ENTITES_PUSH = [
   "VersementCaisse",
   // Lot 4.2 : perte ou casse déclarée par un service (le stock ne bouge qu'à la validation).
   "DeclarationPerte",
+  // Lot 4.4 : clôture de la caisse centrale (le serveur recalcule l'attendu).
+  "ClotureCaisse",
 ] as const;
 export type EntitePush = (typeof ENTITES_PUSH)[number];
 
@@ -73,5 +75,6 @@ export const ACCESSEUR_PRISMA: Record<EntitePull, string> = {
   FermetureJournee: "fermetureJournee",
   VersementCaisse: "versementCaisse",
   DeclarationPerte: "declarationPerte",
+  ClotureCaisse: "clotureCaisse",
   Fournisseur: "fournisseur",
 };

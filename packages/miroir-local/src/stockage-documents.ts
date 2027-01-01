@@ -14,6 +14,8 @@ export const COLLECTIONS_MIROIR: readonly EntitePull[] = [
   "StockEmplacement",
   // Lot 2.3 : approvisionnement (Fournisseur : lu seulement, pour choisir le fournisseur d'une livraison sans connexion).
   "TransfertStock", "DemandeStock", "LivraisonStock", "Fournisseur", "FermetureJournee", "VersementCaisse", "DeclarationPerte",
+  // Lot 4.4 : clôtures de la caisse centrale.
+  "ClotureCaisse",
 ];
 
 interface LigneFile extends LigneFileAttente {

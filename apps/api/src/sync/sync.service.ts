@@ -34,7 +34,7 @@ import { MajStatutLigneDto } from "../cafeteria/dto/maj-statut-ligne.dto";
 import { ConflitTransitoireException } from "../common/conflit-transitoire.exception";
 import { ApprovisionnementService } from "../approvisionnement/approvisionnement.service";
 import { CaisseService } from "../caisse/caisse.service";
-import { CreerVersementDto, RecevoirVersementDto } from "../caisse/dto/versement.dto";
+import { CloturerCaisseDto, CreerVersementDto, RecevoirVersementDto } from "../caisse/dto/versement.dto";
 import { ActionDemandeDto, ActionTransfertDto, CreerDemandeDto, CreerLivraisonDto, CreerTransfertDto } from "../approvisionnement/dto/approvisionnement.dto";
 import { FermeturesService } from "../fermetures/fermetures.service";
 import { FermerJourneeDto } from "../fermetures/dto/fermeture.dto";
@@ -104,6 +104,8 @@ const ROLES_LECTURE: Record<EntitePull, Role[]> = {
   FermetureJournee: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.CAISSIER],
   // Caisse centrale (lot 4.1) : la caisse, le comptable, le patron ; le vendeur voit les versements de son point.
   VersementCaisse: [Role.CAISSIER, Role.COMPTABLE, Role.PATRON, Role.CAFETARIA, Role.RESTAURANT],
+  // Lot 4.4 : clôtures de la caisse centrale.
+  ClotureCaisse: [Role.CAISSIER, Role.COMPTABLE, Role.PATRON],
   Fournisseur: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
 };
 
@@ -134,6 +136,7 @@ const FONCTION_PAR_ENTITE: Partial<Record<TypeOperationPush | EntitePull, string
   FermetureJournee: "CAFETERIA",
   VersementCaisse: "CAISSE_CENTRALE",
   ActionVersement: "CAISSE_CENTRALE",
+  ClotureCaisse: "CAISSE_CENTRALE",
   // Lot 4.2 : les pertes touchent au stock de la cafétéria ; les dépenses (validées ou non) n'exigent aucune fonction.
   DeclarationPerte: "CAFETERIA",
   ActionPerte: "CAFETERIA",
@@ -417,6 +420,14 @@ export class SyncService {
         create: async (payload, currentUser) => {
           const v = await this.caisse.creer(await this.valider(CreerVersementDto, payload), currentUser, { horsLigne: true });
           return { id: v.id, syncVersion: v.syncVersion };
+        },
+      },
+      ClotureCaisse: {
+        rolesCreate: [Role.CAISSIER, Role.COMPTABLE, Role.PATRON],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const c = await this.caisse.cloturer(await this.valider(CloturerCaisseDto, payload), currentUser, { horsLigne: true });
+          return { id: c.id, syncVersion: c.syncVersion };
         },
       },
       ActionVersement: {
