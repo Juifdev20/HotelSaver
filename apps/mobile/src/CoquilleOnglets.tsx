@@ -2,7 +2,7 @@ import * as React from "react";
 import { useEffect, useState } from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
-import { LayoutDashboard, BedDouble, CalendarDays, ClipboardList, Menu, ShoppingCart, Wallet } from "lucide-react-native";
+import { LayoutDashboard, BedDouble, CalendarDays, ChefHat, ClipboardList, Menu, ShoppingCart, Wallet } from "lucide-react-native";
 import { couleurs, fonds } from "./tokens";
 import { retourReglagesDemande } from "./theme/theme";
 import { IdOnglet, libelleOnglet, ongletsPourRole } from "./navigation";
@@ -21,6 +21,7 @@ import { EcranReservations } from "./ecrans/EcranReservations";
 import { EcranBientot } from "./ecrans/EcranBientot";
 import { EcranPlus } from "./ecrans/EcranPlus";
 import { EcranDepenses } from "./ecrans/EcranDepenses";
+import { EcranCuisine } from "./ecrans/EcranCuisine";
 
 type ParamListOnglets = Record<IdOnglet, undefined>;
 const Tab = createBottomTabNavigator<ParamListOnglets>();
@@ -143,6 +144,7 @@ const ICONES: Record<IdOnglet, typeof LayoutDashboard> = {
   reservations: CalendarDays,
   caisse: ShoppingCart,
   "comptes-ouverts": ClipboardList,
+  cuisine: ChefHat,
   depenses: Wallet,
   plus: Menu,
 };
@@ -150,10 +152,11 @@ const ICONES: Record<IdOnglet, typeof LayoutDashboard> = {
 /** Barre d'onglets filtrée par rôle — voir `navigation.ts` (matrice 9.3) et
  * la maquette mobile (Accueil/Chambres/Réservations/Plus). */
 export function CoquilleOnglets() {
-  const { utilisateur } = useSession();
+  const { utilisateur, client } = useSession();
   // Les onglets des fonctions que la formule de l'hôtel n'ouvre pas disparaissent ; « Accueil » et « Plus » restent toujours (barre jamais vide,
   // et si l'onglet affiché disparaît, la navigation retombe sur le premier : l'Accueil).
-  const onglets = ongletsPourRole(utilisateur.role, utilisateur.fonctions);
+  // L'onglet « Cuisine » n'existe que si l'hôtel suit ses plats en cuisine (réglage « Suivi cuisine », allumé avec un restaurant).
+  const onglets = ongletsPourRole(utilisateur.role, utilisateur.fonctions).filter((o) => o.id !== "cuisine" || utilisateur.cuisineActivee === true);
   // Pastille « En cours » : tables ouvertes (base locale, hors ligne compris).
   const nombreEnCours = useNombreComptesOuverts(onglets.some((o) => o.id === "comptes-ouverts"));
 
@@ -189,6 +192,7 @@ export function CoquilleOnglets() {
               if (onglet.id === "reservations") return <EcranOngletReservations {...props} />;
               if (onglet.id === "caisse") return <EcranOngletVente {...props} />;
               if (onglet.id === "comptes-ouverts") return <EcranOngletComptesOuverts {...props} />;
+              if (onglet.id === "cuisine") return <EcranCuisine client={client} onRetour={() => props.navigation.navigate("tableau-de-bord")} />;
               if (onglet.id === "depenses") return <EcranDepenses onRetour={() => props.navigation.navigate("tableau-de-bord")} />;
               if (onglet.id === "plus") return <EcranPlus />;
               return <EcranBientot titre={libelleOnglet(onglet.id)} />;

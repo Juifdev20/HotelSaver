@@ -413,7 +413,7 @@ export function Coquille({
             <LienNavigation
               key={entree.id}
               entree={entree}
-              actif={entree.id === pageDeLaBarre(pageActive)}
+              actif={(entree.id === pageActive || entree.id === pageDeLaBarre(pageActive))}
               onNaviguer={naviguer}
               variante="laterale"
               pastille={pastilles?.[entree.id]}

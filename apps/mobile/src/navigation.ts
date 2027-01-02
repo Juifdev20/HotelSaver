@@ -8,7 +8,7 @@ import { fonctionOuverte, type CodeFonction } from "./fonctions";
  * les deux actions utilisées en continu (ouvrir une vente, reprendre un
  * compte) en onglet direct, Menu/Stock (consultés occasionnellement)
  * restent dans "Plus" (retour du patron, 28/09/2026). */
-export type IdOnglet = "tableau-de-bord" | "chambres" | "reservations" | "caisse" | "comptes-ouverts" | "depenses" | "plus";
+export type IdOnglet = "tableau-de-bord" | "chambres" | "reservations" | "caisse" | "comptes-ouverts" | "cuisine" | "depenses" | "plus";
 
 export interface OngletNavigation {
   id: IdOnglet;
@@ -29,6 +29,8 @@ export const ONGLETS: OngletNavigation[] = [
   { id: "reservations", libelle: "Séjours", roles: RECEPTION, disponible: true },
   { id: "caisse", libelle: "Vente", roles: [Role.CAFETARIA], disponible: true },
   { id: "comptes-ouverts", libelle: "En cours", roles: [Role.CAFETARIA], disponible: true },
+  // Lot 6.1 : la cuisine (rôle Restaurant) a son onglet ; le comptoir trouve la cuisine dans « En cours ».
+  { id: "cuisine", libelle: "Cuisine", roles: [Role.RESTAURANT], disponible: true },
   // Dépenses (07/10/2026) : saisies par la réception et la cafétaria ; le
   // patron, qui ne les saisit pas, les consulte depuis « Plus ».
   { id: "depenses", libelle: "Dépenses", roles: [Role.RECEPTIONNISTE, Role.CAFETARIA], disponible: true },

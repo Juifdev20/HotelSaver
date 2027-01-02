@@ -1,7 +1,8 @@
 import * as React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ClientApi } from "@hotel-chicago/api-client";
-import { StatutLigne } from "@hotel-chicago/types";
+import { StatutLigne, type PointDeVente } from "@hotel-chicago/types";
+import { provenanceCommande } from "@hotel-chicago/regles";
 import { ChefHat, Clock, Maximize2, Minimize2, RefreshCw } from "lucide-react";
 
 interface LigneCuisine {
@@ -19,6 +20,9 @@ interface GroupeCuisine {
   compteId: string;
   tableOuNom: string;
   ouvertLe: string;
+  /** Lot 6.1 : comptoir qui a commandé (null = principal) et origine (« SITE_PUBLIC »). */
+  pointDeVenteId?: string | null;
+  origine?: string | null;
   lignes: LigneCuisine[];
 }
 
@@ -43,6 +47,8 @@ interface LignePrete {
   compteId: string;
   tableOuNom: string;
   ouvertLe: string;
+  pointDeVenteId?: string | null;
+  origine?: string | null;
   a: number;
 }
 const MINUTES_PRET_VISIBLE = 30;
@@ -61,6 +67,11 @@ export function EcranCuisine({ client, onOuvrirCompte, integre = false }: EcranC
   const [erreurAction, setErreurAction] = useState<string | null>(null);
   const [maintenant, setMaintenant] = useState(() => Date.now());
   const [enCours, setEnCours] = useState<Set<string>>(new Set());
+  // Lot 6.1 : noms des comptoirs, pour dire à la cuisine qui a commandé (lus une fois ; sans eux, rien ne s'affiche).
+  const [points, setPoints] = useState<PointDeVente[]>([]);
+  useEffect(() => {
+    client.listerPointsDeVente().then(setPoints).catch(() => undefined);
+  }, [client]);
   const chargementInitial = useRef(true);
   // Plein écran : l'écran de cuisine se regarde de loin, depuis le poste de préparation.
   const refPage = useRef<HTMLDivElement>(null);
@@ -118,7 +129,7 @@ export function EcranCuisine({ client, onOuvrirCompte, integre = false }: EcranC
         const groupe = groupes.find((g) => g.lignes.some((l) => l.id === ligneId));
         const ligne = groupe?.lignes.find((l) => l.id === ligneId);
         if (groupe && ligne) {
-          setPrets((p) => [{ ligne: { ...ligne, statut: StatutLigne.PRET }, compteId: groupe.compteId, tableOuNom: groupe.tableOuNom, ouvertLe: groupe.ouvertLe, a: Date.now() }, ...p]);
+          setPrets((p) => [{ ligne: { ...ligne, statut: StatutLigne.PRET }, compteId: groupe.compteId, tableOuNom: groupe.tableOuNom, ouvertLe: groupe.ouvertLe, pointDeVenteId: groupe.pointDeVenteId, origine: groupe.origine, a: Date.now() }, ...p]);
         }
       }
       charger(true);
@@ -143,7 +154,7 @@ export function EcranCuisine({ client, onOuvrirCompte, integre = false }: EcranC
   for (const p of pretsVisibles) {
     const existant = groupesPrets.find((g) => g.compteId === p.compteId);
     if (existant) existant.lignes.push(p.ligne);
-    else groupesPrets.push({ compteId: p.compteId, tableOuNom: p.tableOuNom, ouvertLe: p.ouvertLe, lignes: [p.ligne] });
+    else groupesPrets.push({ compteId: p.compteId, tableOuNom: p.tableOuNom, ouvertLe: p.ouvertLe, pointDeVenteId: p.pointDeVenteId, origine: p.origine, lignes: [p.ligne] });
   }
   const filtrer = (statut: StatutLigne): GroupeCuisine[] =>
     groupes.map((g) => ({ ...g, lignes: g.lignes.filter((l) => l.statut === statut) })).filter((g) => g.lignes.length > 0);
@@ -164,6 +175,7 @@ export function EcranCuisine({ client, onOuvrirCompte, integre = false }: EcranC
           ) : (
             <span className="hc-text-label kds-carte__table">{groupe.tableOuNom}</span>
           )}
+          {provenanceCommande(groupe, points) && <span className="hc-text-caption" style={{ color: "var(--hc-blue)", fontWeight: 600 }}>{provenanceCommande(groupe, points)}</span>}
           <span className={`hc-text-caption kds-carte__timer${urgente ? " kds-carte__timer--urgente" : ""}`}>
             <Clock size={12} aria-hidden="true" />
             {dureeDepuis(plusAncienne, maintenant)}

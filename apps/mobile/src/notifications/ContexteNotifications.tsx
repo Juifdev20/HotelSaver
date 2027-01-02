@@ -117,6 +117,8 @@ export function cibleDeLien(lien: LienNotification, role: Role, fonctions?: read
                       ? si("plus", "validations")
                       : lien.ecran === "pertes"
                         ? si("plus", "pertes")
+                        : lien.ecran === "cuisine"
+                          ? si("cuisine") ?? si("comptes-ouverts")
                         : lien.ecran === "credits"
                           ? si("plus", "credits")
                         : lien.ecran === "depenses"

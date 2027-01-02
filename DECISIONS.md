@@ -4646,3 +4646,25 @@ montant en chiffres et en lettres, mode de paiement, trois signatures. L'applica
 - Les routes Crédits exigent la fonction CAFETERIA : un hôtel « réception seule » ne voit pas les séjours non payés ici.
 - Vérifié : tests unitaires (regles, API, miroir-local, receipts, api-client, sync-engine) et typecheck de toutes les applications ; migration
   `20270102190000_relances_credits` appliquée sur Test. NON vérifié : tests sur vraie base (`isolation` prolongé) et écrans à l'usage.
+
+## 02/01/2027 — Grands hôtels, lot 6, étape 1 : commandes des comptoirs vers la cuisine
+
+**Constat.** La file de cuisine existait (plat ajouté à un compte → EN_ATTENTE → EN_PREPARATION → PRET → SERVI), mais le rôle RESTAURANT
+n'y avait pas accès (routes, synchronisation et règles hors ligne réservées à CAFETARIA/PATRON), et personne n'était prévenu.
+
+**Décision.**
+- Le rôle RESTAURANT lit les comptes, sous-comptes et lignes de TOUS les comptoirs (sync + `GET /cafeteria/cuisine`) et fait avancer
+  les plats (`PATCH /cafeteria/lignes/:id/statut`, opération hors ligne `ActionLigne`, même règle dans `Ecritures`). Il ne vend pas :
+  ni ouverture de compte, ni encaissement. Son écran principal est « Cuisine » (onglet mobile, première entrée du bureau).
+- Le paiement reste au comptoir qui a commandé : la commande EST une ligne de son compte (paiement immédiat ou crédit, lot 5).
+- Notifications : `COMMANDE_CUISINE` au rôle RESTAURANT à chaque plat entré dans la file (comptoir + table) ; `PLAT_PRET` aux seuls
+  vendeurs du comptoir qui a commandé (le principal si la ligne n'a pas de point), une fois par ligne. Elles partent aussi quand
+  l'action arrive par la synchronisation (hors ligne), sans jamais bloquer la vente.
+- L'écran Cuisine affiche d'où vient la commande (`provenanceCommande`, `packages/regles`) : nom du comptoir, « Commande du site »,
+  ou rien dans un petit hôtel qui n'a qu'un point qui vend.
+- Créer un point de vente RESTAURANT allume le « suivi cuisine » de l'hôtel (il se coupe toujours dans les réglages).
+
+**Limites assumées.**
+- Une notification par plat (pas de regroupement par table) ; le restaurant ne sert pas encore ses propres clients en salle.
+- Vérifié : tests unitaires (regles, API, miroir-local, api-client, sync-engine, receipts) et typecheck de toutes les applications.
+  NON vérifié : scénario « lot 6.1 » de `appareil.e2e-spec.ts` (vraie base) et écrans à l'usage. Aucune migration.

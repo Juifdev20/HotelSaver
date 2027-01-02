@@ -1276,6 +1276,9 @@ export const TYPES_NOTIFICATION = [
   "ECART_CLOTURE_CAISSE",
   // Lot 5.3 : crédits qui attendent depuis trop longtemps.
   "CREDITS_EN_RETARD",
+  // Lot 6.1 : commandes de plats entre les comptoirs et la cuisine.
+  "COMMANDE_CUISINE",
+  "PLAT_PRET",
   // Lot 4.2 : dépenses et pertes validées.
   "DEPENSE_A_VALIDER",
   "DEPENSE_A_PAYER",
@@ -1325,6 +1328,8 @@ export const CATEGORIE_PAR_TYPE: Record<TypeNotification, CategorieNotification>
   ECART_VERSEMENT: "securite",
   ECART_CLOTURE_CAISSE: "securite",
   CREDITS_EN_RETARD: "quotidien",
+  COMMANDE_CUISINE: "reservations",
+  PLAT_PRET: "reservations",
   DEPENSE_A_VALIDER: "quotidien",
   DEPENSE_A_PAYER: "quotidien",
   DEPENSE_REFUSEE: "quotidien",
@@ -1353,7 +1358,7 @@ export interface ResultatTestPush {
 }
 
 /** Écrans que le clic sur une notification peut ouvrir (mêmes ids que la navigation des apps). */
-export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement" | "fermeture" | "caisse-centrale" | "validations" | "pertes" | "depenses" | "credits";
+export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement" | "fermeture" | "caisse-centrale" | "validations" | "pertes" | "depenses" | "credits" | "cuisine";
 
 export interface LienNotification {
   ecran: EcranNotification;

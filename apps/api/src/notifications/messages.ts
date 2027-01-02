@@ -360,6 +360,23 @@ export const messages = {
       lien: { ecran: "caisse-centrale", id: p.versementId },
     };
   },
+  // ── Cuisine (lot 6.1) ──
+  commandeCuisine(p: { plat: string; quantite: number; table: string; comptoir: string | null }): MessageNotification {
+    return {
+      type: "COMMANDE_CUISINE",
+      titre: `Nouvelle commande : ${p.plat} × ${p.quantite}`,
+      corps: `${p.comptoir ? `${p.comptoir} · ` : ""}${p.table} — à préparer.`,
+      lien: { ecran: "cuisine" },
+    };
+  },
+  platPret(p: { plat: string; quantite: number; table: string; compteId: string }): MessageNotification {
+    return {
+      type: "PLAT_PRET",
+      titre: `Plat prêt : ${p.plat} × ${p.quantite}`,
+      corps: `${p.table} — à servir.`,
+      lien: { ecran: "comptes-ouverts", id: p.compteId },
+    };
+  },
   creditsEnRetard(p: { nombre: number; jours: number; montant: string }): MessageNotification {
     return {
       type: "CREDITS_EN_RETARD",

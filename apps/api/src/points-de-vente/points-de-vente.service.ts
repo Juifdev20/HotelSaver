@@ -68,6 +68,8 @@ export class PointsDeVenteService {
         data: { hotelId, nom, type, ordre: Math.max(0, ...existants.map((p) => p.ordre)) + 1 },
         select: SELECTION,
       });
+      // Lot 6.1 : un restaurant reçoit les commandes des comptoirs — le suivi cuisine s'allume avec lui (il se coupe dans les réglages).
+      if (type === "RESTAURANT") await this.prisma.hotel.update({ where: { id: hotelId }, data: { cuisineActivee: true } });
       return versPointDeVente(cree);
     } catch (error) {
       throw this.conflitNom(error, nom);

@@ -851,7 +851,8 @@ export class Ecritures {
 
   async majStatutLigne(ligneId: string, statut: "EN_PREPARATION" | "PRET" | "SERVI") {
     const u = this.ctx.utilisateur();
-    exigerRole(u, "CAFETARIA", "PATRON");
+    // Lot 6.1 : la cuisine (RESTAURANT) fait avancer les plats, comme sur le serveur.
+    exigerRole(u, "CAFETARIA", "PATRON", "RESTAURANT");
     const ligne = this.s.obtenir("LigneCommande", ligneId);
     if (!ligne) throw erreur(404, `Aucune ligne trouvée avec l'identifiant ${ligneId}.`);
     const ordre = ["EN_ATTENTE", "EN_PREPARATION", "PRET", "SERVI"];

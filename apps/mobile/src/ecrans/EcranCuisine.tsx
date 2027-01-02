@@ -8,7 +8,8 @@ import {
   View,
 } from "react-native";
 import type { ClientApi } from "@hotel-chicago/api-client";
-import { StatutLigne } from "@hotel-chicago/types";
+import { StatutLigne, type PointDeVente } from "@hotel-chicago/types";
+import { provenanceCommande } from "@hotel-chicago/regles";
 import { ChefHat, Clock, RefreshCw } from "lucide-react-native";
 import { couleurs, espacements, rayons } from "../tokens";
 import { EnteteMobile } from "../composants/EnteteMobile";
@@ -29,6 +30,9 @@ interface GroupeCuisine {
   compteId: string;
   tableOuNom: string;
   ouvertLe: string;
+  /** Lot 6.1 : comptoir qui a commandé (null = principal) et origine (« SITE_PUBLIC »). */
+  pointDeVenteId?: string | null;
+  origine?: string | null;
   lignes: LigneCuisine[];
 }
 
@@ -61,6 +65,11 @@ export function EcranCuisine({ client, onRetour, onOuvrirCompte, integre = false
   const [erreurAction, setErreurAction] = useState<string | null>(null);
   const [maintenant, setMaintenant] = useState(() => Date.now());
   const [enCours, setEnCours] = useState<Set<string>>(new Set());
+  // Lot 6.1 : noms des comptoirs, pour dire à la cuisine qui a commandé (lus une fois ; sans eux, rien ne s'affiche).
+  const [points, setPoints] = useState<PointDeVente[]>([]);
+  useEffect(() => {
+    client.listerPointsDeVente().then(setPoints).catch(() => undefined);
+  }, [client]);
 
   const charger = useCallback(
     (silencieux = false) => {
@@ -212,7 +221,10 @@ export function EcranCuisine({ client, onRetour, onOuvrirCompte, integre = false
                 accessibilityRole="button"
                 accessibilityLabel={`Ouvrir le compte ${groupe.tableOuNom}`}
               >
-                <Text style={styles.carteTable}>{groupe.tableOuNom}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.carteTable}>{groupe.tableOuNom}</Text>
+                  {provenanceCommande(groupe, points) && <Text style={styles.carteProvenance}>{provenanceCommande(groupe, points)}</Text>}
+                </View>
                 <View style={styles.carteTimer}>
                   <Clock size={12} color={urgente ? couleurs.danger : couleurs.encreAttenuee} />
                   <Text style={[styles.carteTimerTexte, urgente && styles.carteTimerUrgent]}>
@@ -345,6 +357,7 @@ const styles = StyleSheet.create({
     borderBottomColor: couleurs.bordure,
     backgroundColor: couleurs.surface300,
   },
+  carteProvenance: { fontSize: 13, fontWeight: "600", color: couleurs.bleu, marginTop: 2 },
   carteTable: { fontSize: 16, fontWeight: "700", color: couleurs.encre },
   carteTimer: { flexDirection: "row", alignItems: "center", gap: 4 },
   carteTimerTexte: { fontSize: 13, color: couleurs.encreAttenuee },

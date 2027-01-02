@@ -265,7 +265,56 @@ export class CafeteriaService {
       throw erreur;
     }
 
+    // Lot 6.1 : un plat qui entre dans la file de la cuisine prévient la cuisine (sans attendre : la vente n'en dépend pas).
+    if (ecrit[1].statut === StatutLigne.EN_ATTENTE) {
+      void this.notifierCuisine(currentUser, { plat: produit.nom, quantite: Number(dto.quantite), table: compte.tableOuNom, pointDeVenteId: emplacement });
+    }
     return ecrit[1];
+  }
+
+  /** Avertit le restaurant d'une nouvelle commande de plat, avec le comptoir qui commande. Ne lève jamais. */
+  private async notifierCuisine(
+    user: UtilisateurAuthentifie,
+    p: { plat: string; quantite: number; table: string; pointDeVenteId: string | null }
+  ): Promise<void> {
+    try {
+      // Le comptoir du vendeur (le principal s'il n'est affecté nulle part).
+      const pointId = p.pointDeVenteId ?? user.pointDeVenteId ?? user.pointDeVentePrincipalId ?? null;
+      const point = pointId ? await this.prisma.pointDeVente.findFirst({ where: { id: pointId, hotelId: user.hotelId }, select: { nom: true } }) : null;
+      await this.notifications.emettre({
+        hotelId: user.hotelId,
+        roles: [Role.RESTAURANT],
+        ...messages.commandeCuisine({ plat: p.plat, quantite: p.quantite, table: p.table, comptoir: point?.nom ?? null }),
+      });
+    } catch {
+      // Une notification ratée ne fait jamais échouer la commande.
+    }
+  }
+
+  /** Avertit le comptoir qui a commandé que son plat est prêt (ses vendeurs seulement). Ne lève jamais. */
+  private async notifierPlatPret(ligneId: string, hotelId: string): Promise<void> {
+    try {
+      const ligne = await this.prisma.ligneCommande.findFirst({
+        where: { id: ligneId, hotelId },
+        select: {
+          quantite: true,
+          pointDeVenteId: true,
+          produit: { select: { nom: true } },
+          sousCompte: { select: { compte: { select: { id: true, tableOuNom: true } } } },
+          hotel: { select: { pointDeVentePrincipalId: true } },
+        },
+      });
+      if (!ligne) return;
+      await this.notifications.emettre({
+        hotelId,
+        roles: [Role.CAFETARIA],
+        pointDeVenteId: ligne.pointDeVenteId ?? ligne.hotel.pointDeVentePrincipalId ?? null,
+        cleDedup: `plat-pret:${ligneId}`,
+        ...messages.platPret({ plat: ligne.produit.nom, quantite: Number(ligne.quantite), table: ligne.sousCompte.compte.tableOuNom, compteId: ligne.sousCompte.compte.id }),
+      });
+    } catch {
+      // Une notification ratée ne fait jamais échouer le changement de statut.
+    }
   }
 
   async encaisser(compteId: string, dto: EncaisserCompteDto, currentUser: UtilisateurAuthentifie, options: OptionsEncaissement = {}) {
@@ -879,7 +928,7 @@ export class CafeteriaService {
       throw new BadRequestException(`Impossible de passer de « ${ligne.statut} » à « ${dto.statut} » : l'ordre doit être croissant.`);
     }
 
-    return this.prisma.ligneCommande.update({
+    const maj = await this.prisma.ligneCommande.update({
       where: { id: ligneId },
       data: {
         statut: dto.statut as unknown as StatutLigne,
@@ -889,6 +938,9 @@ export class CafeteriaService {
       },
       include: { produit: true },
     });
+    // Lot 6.1 : « Prêt » prévient le comptoir qui a commandé.
+    if (maj.statut === StatutLigne.PRET) void this.notifierPlatPret(ligneId, hotelId);
+    return maj;
   }
 
   /**
@@ -908,7 +960,7 @@ export class CafeteriaService {
       include: {
         produit: true,
         sousCompte: {
-          include: { compte: { select: { id: true, tableOuNom: true, ouvertLe: true } } },
+          include: { compte: { select: { id: true, tableOuNom: true, ouvertLe: true, origine: true } } },
         },
       },
       orderBy: { createdAt: "asc" },
@@ -918,13 +970,19 @@ export class CafeteriaService {
       compteId: string;
       tableOuNom: string;
       ouvertLe: Date;
+      /** Lot 6.1 : comptoir qui a commandé (null = comptoir principal) et origine (« SITE_PUBLIC » = commande du site). */
+      pointDeVenteId: string | null;
+      origine: string | null;
       lignes: typeof lignes;
     }>();
 
     for (const ligne of lignes) {
       const { compte } = ligne.sousCompte;
       if (!parCompte.has(compte.id)) {
-        parCompte.set(compte.id, { compteId: compte.id, tableOuNom: compte.tableOuNom, ouvertLe: compte.ouvertLe, lignes: [] });
+        parCompte.set(compte.id, {
+          compteId: compte.id, tableOuNom: compte.tableOuNom, ouvertLe: compte.ouvertLe,
+          pointDeVenteId: ligne.pointDeVenteId ?? null, origine: compte.origine ?? null, lignes: [],
+        });
       }
       parCompte.get(compte.id)!.lignes.push(ligne);
     }

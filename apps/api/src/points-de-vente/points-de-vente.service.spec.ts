@@ -15,7 +15,7 @@ function prismaFactice() {
       update: jest.fn(({ data }: { data: { nom?: string; actif?: boolean } }) => Promise.resolve(ligne("p1", data.nom ?? "Salle VIP", "COMPTOIR", data.actif ?? true))),
     },
     utilisateur: { findMany: jest.fn().mockResolvedValue([]) },
-    hotel: { findUnique: jest.fn().mockResolvedValue({ pointDeVentePrincipalId: "p-principal" }) },
+    hotel: { findUnique: jest.fn().mockResolvedValue({ pointDeVentePrincipalId: "p-principal" }), update: jest.fn().mockResolvedValue({}) },
     stockEmplacement: { count: jest.fn().mockResolvedValue(0) },
   } as any;
 }
@@ -34,6 +34,14 @@ describe("PointsDeVenteService", () => {
     prisma.pointDeVente.findMany.mockResolvedValue([{ type: "COMPTOIR", ordre: 3 }]);
     await new PointsDeVenteService(prisma).creer(HOTEL, { nom: "  Terrasse   VIP " });
     expect(prisma.pointDeVente.create).toHaveBeenCalledWith(expect.objectContaining({ data: { hotelId: HOTEL, nom: "Terrasse VIP", type: "COMPTOIR", ordre: 4 } }));
+  });
+
+  it("créer un restaurant allume le suivi cuisine de l'hôtel (lot 6.1) ; un comptoir n'y touche pas", async () => {
+    const prisma = prismaFactice();
+    await new PointsDeVenteService(prisma).creer(HOTEL, { nom: "Terrasse" });
+    expect(prisma.hotel.update).not.toHaveBeenCalled();
+    await new PointsDeVenteService(prisma).creer(HOTEL, { nom: "Restaurant", type: "RESTAURANT" });
+    expect(prisma.hotel.update).toHaveBeenCalledWith({ where: { id: HOTEL }, data: { cuisineActivee: true } });
   });
 
   it("un seul magasin par hôtel ; un nom déjà pris donne un message clair", async () => {

@@ -746,7 +746,7 @@ export class ClientHorsLigne extends ClientApi {
   override async lignesPourCuisine(): Promise<unknown[]> {
     if (!this.local()) return super.lignesPourCuisine();
     if (!this.ctx.utilisateur().cuisineActivee) return [];
-    const comptes = new Map<string, { compteId: string; tableOuNom: string; ouvertLe: string; lignes: Doc[] }>();
+    const comptes = new Map<string, { compteId: string; tableOuNom: string; ouvertLe: string; pointDeVenteId: string | null; origine: string | null; lignes: Doc[] }>();
     const lignes = this.s
       .lister("LigneCommande")
       .filter((l) => l.statut === "EN_ATTENTE" || l.statut === "EN_PREPARATION")
@@ -755,7 +755,9 @@ export class ClientHorsLigne extends ClientApi {
       const sc = this.s.obtenir("SousCompte", l.sousCompteId);
       const compte = sc && this.s.obtenir("CompteCafeteria", sc.compteId);
       if (!sc || sc.payeLe || !compte || compte.statut !== "OUVERT") continue;
-      if (!comptes.has(compte.id)) comptes.set(compte.id, { compteId: compte.id, tableOuNom: compte.tableOuNom, ouvertLe: compte.ouvertLe, lignes: [] });
+      if (!comptes.has(compte.id)) {
+        comptes.set(compte.id, { compteId: compte.id, tableOuNom: compte.tableOuNom, ouvertLe: compte.ouvertLe, pointDeVenteId: l.pointDeVenteId ?? null, origine: compte.origine ?? null, lignes: [] });
+      }
       comptes.get(compte.id)!.lignes.push({ ...l, produit: this.v.produit(l.produitId) ?? null, sousCompte: { ...sc, compte: { id: compte.id, tableOuNom: compte.tableOuNom, ouvertLe: compte.ouvertLe } } });
     }
     return [...comptes.values()];

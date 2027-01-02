@@ -138,12 +138,15 @@ export class CafeteriaController {
 
   /** PATCH /cafeteria/lignes/:id/statut — avance le statut d'une ligne (cuisine → salle). */
   @Patch("lignes/:id/statut")
+  // Lot 6.1 : la cuisine (rôle RESTAURANT) fait avancer les plats ; le comptoir les sert.
+  @Roles(Role.CAFETARIA, Role.PATRON, Role.RESTAURANT)
   majStatutLigne(@Param("id") id: string, @Body() dto: MajStatutLigneDto, @CurrentUser() currentUser: UtilisateurAuthentifie) {
     return this.cafeteriaService.majStatutLigne(id, dto, currentUser.hotelId);
   }
 
   /** GET /cafeteria/cuisine — lignes EN_ATTENTE + EN_PREPARATION pour l'écran de cuisine. */
   @Get("cuisine")
+  @Roles(Role.CAFETARIA, Role.PATRON, Role.RESTAURANT)
   lignesPourCuisine(@CurrentUser() currentUser: UtilisateurAuthentifie) {
     return this.cafeteriaService.lignesPourCuisine(currentUser);
   }

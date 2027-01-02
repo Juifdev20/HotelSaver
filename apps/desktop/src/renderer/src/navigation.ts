@@ -80,6 +80,8 @@ export const SECTIONS: SectionNavigation[] = [
     // 12/11/2026 : « Cuisine » et « Retrait commande » vivent dans « En cours » (onglet / bouton), « Inventaire » dans « Stock »,
     // et « Menu » s'appelle « Produits » (articles en stock + plats préparés). Les identifiants de page restent valides (anciens liens).
     entrees: [
+      // Lot 6.1 : la cuisine (rôle Restaurant) a son écran en premier ; le comptoir, lui, le trouve dans « En cours ».
+      { id: "cuisine", libelle: "Cuisine", libelleCourt: "Cuisine", roles: [Role.RESTAURANT], disponible: true },
       { id: "caisse", libelle: "Vente", libelleCourt: "Vente", roles: CAFETARIA, disponible: true },
       { id: "comptes-ouverts", libelle: "En cours", libelleCourt: "En cours", roles: CAFETARIA, disponible: true },
       // Produits : aussi le comptable (il fixe les prix) et le magasin (lecture) — lot 2, 31/12/2026.

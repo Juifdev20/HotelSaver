@@ -90,9 +90,10 @@ const ROLES_LECTURE: Record<EntitePull, Role[]> = {
   Facture: [Role.RECEPTIONNISTE, Role.PATRON],
   Produit: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT],
   MouvementStock: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
-  CompteCafeteria: [Role.CAFETARIA, Role.PATRON],
-  SousCompte: [Role.CAFETARIA, Role.PATRON],
-  LigneCommande: [Role.CAFETARIA, Role.PATRON],
+  // Lot 6.1 : la cuisine lit les commandes de tous les comptoirs (écran Cuisine calculé sur l'appareil, hors ligne compris).
+  CompteCafeteria: [Role.CAFETARIA, Role.PATRON, Role.RESTAURANT],
+  SousCompte: [Role.CAFETARIA, Role.PATRON, Role.RESTAURANT],
+  LigneCommande: [Role.CAFETARIA, Role.PATRON, Role.RESTAURANT],
   // Lot 3 : le comptable et le restaurant lisent aussi les reçus (fiche de fermeture calculée sur l'appareil).
   VenteCafeteria: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE],
   // Lot 4.2 : tous les services saisissent ; le comptable valide, la caisse paie (ils lisent tout l'hôtel).
@@ -583,7 +584,7 @@ export class SyncService {
         },
       },
       ActionLigne: {
-        rolesCreate: [Role.CAFETARIA, Role.PATRON],
+        rolesCreate: [Role.CAFETARIA, Role.PATRON, Role.RESTAURANT],
         rolesUpdate: [],
         create: async (payload, currentUser) => {
           const ligneId = texteCourt(payload.ligneId);

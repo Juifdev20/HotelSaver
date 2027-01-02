@@ -688,6 +688,39 @@ decrire("Appareils hors ligne face au vrai serveur", () => {
     expect(await p.paiementCreance.count({ where: { creanceId: locale.id } })).toBe(2);
   });
 
+  it("lot 6.1 — le comptoir commande un plat ; la cuisine (rôle Restaurant) le voit, le prépare et le dit prêt sans connexion : le serveur suit et prévient le comptoir", async () => {
+    const caf = await creerAppareil("C61", A, "caf");
+    await synchroniser(caf);
+    const compte = await caf.client.ouvrirCompteCafeteria({ tableOuNom: "Table cuisine 61" });
+    const ligne = await caf.client.ajouterLigne(compte.id, { sousCompteId: compte.sousComptes[0].id, produitId: A.platId, quantite: 2 });
+    expect(ligne.statut).toBe("EN_ATTENTE");
+    await synchroniser(caf);
+
+    const cuisinier = await p.utilisateur.create({ data: { hotelId: A.hotelId, nom: "Cuisinier A", role: "RESTAURANT", supabaseAuthId: "A-auth-cuis", email: "A-auth-cuis@exemple.test" } });
+    const cuisine = await ouvrirMiroir({
+      persistance: new PersistanceMemoire(), baseUrl: url, getAccessToken: () => jwt.sign({ sub: "A-auth-cuis", dev: "K61" }, SECRET),
+      utilisateur: () => ({ userId: cuisinier.id, hotelId: A.hotelId, role: "RESTAURANT", nom: "Cuisinier A", cuisineActivee: true }) as any,
+    });
+    appareils.push(cuisine);
+    await synchroniser(cuisine);
+    const file = (await cuisine.client.lignesPourCuisine()) as { compteId: string; lignes: { id: string }[] }[];
+    expect(file.find((g) => g.compteId === compte.id)?.lignes.map((l) => l.id)).toContain(ligne.id);
+
+    coupes.add("K61");
+    await cuisine.client.majStatutLigne(ligne.id, "EN_PREPARATION" as any);
+    await cuisine.client.majStatutLigne(ligne.id, "PRET" as any);
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(cuisine);
+    expect(await cuisine.actionsEnAttente()).toBe(0);
+    expect(await p.ligneCommande.findUnique({ where: { id: ligne.id } })).toMatchObject({ statut: "PRET", pretA: expect.any(Date) });
+    await new Promise((r) => setTimeout(r, 100)); // les notifications partent sans bloquer l'action
+    expect(await p.notification.count({ where: { hotelId: A.hotelId, type: "COMMANDE_CUISINE", roles: { has: "RESTAURANT" } } })).toBeGreaterThan(0);
+    expect(await p.notification.findFirst({ where: { hotelId: A.hotelId, cleDedup: `plat-pret:${ligne.id}` } })).toMatchObject({ type: "PLAT_PRET", roles: ["CAFETARIA"] });
+    expect(await p.notification.count({ where: { hotelId: B.hotelId, cleDedup: `plat-pret:${ligne.id}` } })).toBe(0);
+    await p.utilisateur.update({ where: { id: cuisinier.id }, data: { actif: false } });
+  });
+
   it("deux changements d'état d'une chambre faits hors ligne, l'un sur l'autre : aucun faux conflit", async () => {
     const recep = await creerAppareil("R6", A, "recep");
     await synchroniser(recep);

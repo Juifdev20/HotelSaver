@@ -29,6 +29,7 @@ import { EcranUtilisateurs } from "./screens/EcranUtilisateurs";
 import { EcranSiteHotel } from "./screens/EcranSiteHotel";
 import { EcranVente } from "./screens/EcranVente";
 import { EnCours } from "./screens/EnCours";
+import { EcranCuisine } from "./screens/EcranCuisine";
 import { FournisseurVente, useVente } from "./vente/ContexteVente";
 import { EcranComptesOuverts } from "./screens/EcranComptesOuverts";
 import { EcranCompteCafeteria } from "./screens/EcranCompteCafeteria";
@@ -775,6 +776,9 @@ export function App() {
     } else if (page === "caisse") {
       // « Vente » (11/11/2026) : produits d'abord, ticket à droite ; la table n'est créée que si le client reste. Voir EcranVente.
       contenu = <EcranVente client={client} utilisateur={utilisateur} interfaceImprimante={configuration.imprimanteInterface} synchronisation={synchronisationEcran} />;
+    } else if (page === "cuisine" && utilisateur.role === Role.RESTAURANT) {
+      // Lot 6.1 : la cuisine voit la file des plats de tous les comptoirs, sans les tables ni la vente.
+      contenu = <EcranCuisine client={client} />;
     } else if (page === "comptes-ouverts" || page === "cuisine" || page === "retrait-commande") {
       // « Cuisine » et « Retrait commande » vivent dans « En cours » depuis le 12/11/2026 : leurs anciens liens ouvrent le bon onglet.
       contenu = compteCafeteriaOuvert ? (

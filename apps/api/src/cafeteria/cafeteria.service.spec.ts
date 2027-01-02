@@ -142,6 +142,68 @@ describe("CafeteriaService", () => {
     });
   });
 
+  describe("commandes entre comptoirs et cuisine (lot 6.1)", () => {
+    const compteOuvert = { id: "c1", statut: "OUVERT", tableOuNom: "Table 4", sousComptes: [{ id: "sc1", lignes: [] }] };
+    const attendre = () => new Promise((r) => setImmediate(r));
+    let emettre: jest.Mock;
+
+    beforeEach(() => {
+      emettre = jest.fn().mockResolvedValue(undefined);
+      prisma.pointDeVente = { findFirst: jest.fn().mockResolvedValue({ nom: "Terrasse" }) };
+      prisma.ligneCommande.findUnique = jest.fn();
+      prisma.ligneCommande.update = jest.fn();
+      prisma.ligneCommande.findFirst = jest.fn();
+      service = new CafeteriaService(prisma, stockService as any, { emettre } as any);
+      prisma.compteCafeteria.findUnique.mockResolvedValue(compteOuvert);
+      prisma.ligneCommande.create.mockImplementation(({ data }: any) => Promise.resolve({ id: "l1", ...data }));
+    });
+
+    it("un plat commandé prévient la cuisine, avec le comptoir et la table", async () => {
+      prisma.produit.findUnique.mockResolvedValue({ id: "p1", nom: "Poulet braisé", actif: true, prix: 8, devise: "USD", typeProduit: "PLAT", portionsDisponibles: null });
+      const vendeur = { ...currentUser, cuisineActivee: true, pointDeVenteId: "terrasse" };
+      await service.ajouterLigne("c1", { sousCompteId: "sc1", produitId: "p1", quantite: 2 } as any, vendeur);
+      await attendre();
+      expect(prisma.pointDeVente.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "terrasse", hotelId: HOTEL_ID } }));
+      expect(emettre).toHaveBeenCalledWith(
+        expect.objectContaining({ hotelId: HOTEL_ID, roles: ["RESTAURANT"], type: "COMMANDE_CUISINE", titre: "Nouvelle commande : Poulet braisé × 2", corps: "Terrasse · Table 4 — à préparer." })
+      );
+    });
+
+    it("rien pour un article de comptoir, ni quand l'hôtel ne suit pas sa cuisine", async () => {
+      prisma.produit.findUnique.mockResolvedValue({ id: "p2", nom: "Bière", actif: true, prix: 3, devise: "USD", typeProduit: "ARTICLE" });
+      await service.ajouterLigne("c1", { sousCompteId: "sc1", produitId: "p2", quantite: 1 } as any, { ...currentUser, cuisineActivee: true });
+      prisma.produit.findUnique.mockResolvedValue({ id: "p1", nom: "Poulet braisé", actif: true, prix: 8, devise: "USD", typeProduit: "PLAT", portionsDisponibles: null });
+      await service.ajouterLigne("c1", { sousCompteId: "sc1", produitId: "p1", quantite: 1 } as any, { ...currentUser, cuisineActivee: false });
+      await attendre();
+      expect(emettre).not.toHaveBeenCalled();
+    });
+
+    it("« Prêt » prévient les vendeurs du comptoir qui a commandé (le principal si la ligne n'a pas de point)", async () => {
+      prisma.ligneCommande.findUnique.mockResolvedValue({ id: "l1", statut: "EN_PREPARATION" });
+      prisma.ligneCommande.update.mockResolvedValue({ id: "l1", statut: "PRET", syncVersion: 3 });
+      prisma.ligneCommande.findFirst.mockResolvedValue({
+        quantite: 2, pointDeVenteId: null, produit: { nom: "Poulet braisé" },
+        sousCompte: { compte: { id: "c1", tableOuNom: "Table 4" } }, hotel: { pointDeVentePrincipalId: "principal" },
+      });
+      await service.majStatutLigne("l1", { statut: "PRET" } as any, HOTEL_ID);
+      await attendre();
+      expect(emettre).toHaveBeenCalledWith(
+        expect.objectContaining({
+          roles: ["CAFETARIA"], pointDeVenteId: "principal", cleDedup: "plat-pret:l1", type: "PLAT_PRET",
+          titre: "Plat prêt : Poulet braisé × 2", lien: { ecran: "comptes-ouverts", id: "c1" },
+        })
+      );
+    });
+
+    it("« En préparation » ne prévient personne", async () => {
+      prisma.ligneCommande.findUnique.mockResolvedValue({ id: "l1", statut: "EN_ATTENTE" });
+      prisma.ligneCommande.update.mockResolvedValue({ id: "l1", statut: "EN_PREPARATION", syncVersion: 2 });
+      await service.majStatutLigne("l1", { statut: "EN_PREPARATION" } as any, HOTEL_ID);
+      await attendre();
+      expect(emettre).not.toHaveBeenCalled();
+    });
+  });
+
   describe("encaisser", () => {
     function compteAvecLignes(lignesParSousCompte: Array<Array<{ devise: string; prixUnitaire: number; quantite: number }>>) {
       return {
