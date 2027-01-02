@@ -129,6 +129,13 @@ describe("CafeteriaService", () => {
       );
     });
 
+    it("lot 6.2 — une matière première ne se vend pas", async () => {
+      prisma.compteCafeteria.findUnique.mockResolvedValue(compteOuvert);
+      prisma.produit.findUnique.mockResolvedValue({ id: "m1", nom: "Poulet (kg)", actif: true, prix: 0, devise: "USD", typeProduit: "MATIERE" });
+      await expect(service.ajouterLigne("c1", { sousCompteId: "sc1", produitId: "m1", quantite: 1 } as any, currentUser)).rejects.toThrow(/matière première ne se vend pas/);
+      expect(stockService.decrementerStock).not.toHaveBeenCalled();
+    });
+
     it("ne crée ni ligne ni mouvement si le stock est insuffisant", async () => {
       prisma.compteCafeteria.findUnique.mockResolvedValue(compteOuvert);
       prisma.produit.findUnique.mockResolvedValue({ id: "p1", nom: "Bière", actif: true, prix: 3, devise: "USD" });

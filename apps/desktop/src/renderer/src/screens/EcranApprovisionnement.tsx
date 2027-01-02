@@ -7,7 +7,7 @@ import {
   LIBELLE_STATUT_LIVRAISON,
   LIBELLE_STATUT_TRANSFERT,
   peutAnnulerDemande,
-  peutEnregistrerLivraison,
+  peutEnregistrerAchat,
   peutEnvoyer,
   peutRecevoir,
   peutValiderLivraison,
@@ -54,6 +54,9 @@ export function EcranApprovisionnement({ client, utilisateur }: { client: Client
   const magasin = peutEnvoyer(role);
   const vendeur = roleAffecteAUnPointDeVente(role);
   const monPoint = vendeur ? pointDuVendeur(utilisateur) : null;
+  // Lot 6.2 : le restaurant note ses achats directs de matières premières (livrés chez lui) ; le magasin, toutes les livraisons.
+  const achete = peutEnregistrerAchat(role);
+  const achatDirect = achete && !magasin;
 
   const [onglet, setOnglet] = useState<Onglet>("envois");
   const [points, setPoints] = useState<PointDeVente[]>([]);
@@ -92,7 +95,7 @@ export function EcranApprovisionnement({ client, utilisateur }: { client: Client
     client.listerProduits().then(setProduits).catch((e: Error) => setErreur(e.message));
     client.listerTransferts().then(setTransferts).catch((e: Error) => setErreur(e.message));
     client.listerDemandesStock().then(setDemandes).catch((e: Error) => setErreur(e.message));
-    if (magasin) {
+    if (achete) {
       client.listerLivraisons().then(setLivraisons).catch((e: Error) => setErreur(e.message));
       client.listerFournisseurs().then(setFournisseurs).catch(() => undefined);
     }
@@ -132,7 +135,7 @@ export function EcranApprovisionnement({ client, utilisateur }: { client: Client
       setLignes([nouvelleLigne()]);
       setFormulaire({ type: "demande" });
     } else {
-      setDestination(pointMagasin?.id ?? principal?.id ?? "");
+      setDestination(achatDirect ? (monPoint ?? "") : (pointMagasin?.id ?? principal?.id ?? ""));
       setLignes([nouvelleLigne()]);
       setFormulaire({ type: "livraison" });
     }
@@ -213,7 +216,7 @@ export function EcranApprovisionnement({ client, utilisateur }: { client: Client
   const editeur = formulaire && (
     <div className="carte-formulaire formulaire" role="region" aria-label="Nouveau document">
       <span className="hc-text-label">
-        {formulaire.type === "envoi" ? (formulaire.demandeId ? "Servir la demande" : "Nouvel envoi") : formulaire.type === "demande" ? "Nouvelle demande au magasin" : "Livraison d'un fournisseur"}
+        {formulaire.type === "envoi" ? (formulaire.demandeId ? "Servir la demande" : "Nouvel envoi") : formulaire.type === "demande" ? "Nouvelle demande au magasin" : achatDirect ? "Achat de matières premières" : "Livraison d'un fournisseur"}
       </span>
       <div className="champs-grille">
         {formulaire.type === "envoi" && (
@@ -240,7 +243,7 @@ export function EcranApprovisionnement({ client, utilisateur }: { client: Client
         )}
         <div className="champ">
           <label className="hc-text-label" htmlFor="appro-destination">{formulaire.type === "demande" ? "Pour" : formulaire.type === "livraison" ? "Reçue à" : "Vers"}</label>
-          <select id="appro-destination" value={destination} onChange={(e) => setDestination(e.target.value)} disabled={(formulaire.type === "demande" && vendeur) || (formulaire.type === "envoi" && !!formulaire.demandeId)}>
+          <select id="appro-destination" value={destination} onChange={(e) => setDestination(e.target.value)} disabled={(formulaire.type === "demande" && vendeur) || (formulaire.type === "livraison" && achatDirect) || (formulaire.type === "envoi" && !!formulaire.demandeId)}>
             <option value="">Choisir…</option>
             {pointsActifs.map((p) => (
               <option key={p.id} value={p.id}>{p.nom}{p.principal ? " (principal)" : ""}</option>
@@ -278,8 +281,8 @@ export function EcranApprovisionnement({ client, utilisateur }: { client: Client
                 <td>
                   <select aria-label="Article" value={l.produitId} onChange={(e) => majLigne(l.cle, { produitId: e.target.value })}>
                     <option value="">Choisir…</option>
-                    {articles.map((a) => (
-                      <option key={a.id} value={a.id}>{a.nom}</option>
+                    {(formulaire.type === "livraison" && achatDirect ? articles.filter((a) => a.typeProduit === "MATIERE") : articles).map((a) => (
+                      <option key={a.id} value={a.id}>{a.nom}{a.unite ? ` (${a.unite})` : ""}</option>
                     ))}
                   </select>
                 </td>
@@ -375,7 +378,7 @@ export function EcranApprovisionnement({ client, utilisateur }: { client: Client
         <div style={{ display: "flex", gap: "var(--hc-space-2)" }}>
           {magasin && <Button type="button" onClick={() => ouvrir("envoi")}>Nouvel envoi</Button>}
           {peutDemander && <Button type="button" variant={magasin ? "secondary" : "primary"} onClick={() => ouvrir("demande")}>Demander du stock</Button>}
-          {peutEnregistrerLivraison(role) && <Button type="button" variant="secondary" onClick={() => ouvrir("livraison")}>Livraison reçue</Button>}
+          {achete && <Button type="button" variant="secondary" onClick={() => ouvrir("livraison")}>{achatDirect ? "Achat de matières" : "Livraison reçue"}</Button>}
         </div>
       </header>
 
@@ -390,9 +393,9 @@ export function EcranApprovisionnement({ client, utilisateur }: { client: Client
         <button type="button" className="puce" aria-pressed={onglet === "demandes"} onClick={() => setOnglet("demandes")}>
           Demandes{demandesEnAttente > 0 ? ` · ${demandesEnAttente} en attente` : ""}
         </button>
-        {magasin && (
+        {achete && (
           <button type="button" className="puce" aria-pressed={onglet === "livraisons"} onClick={() => setOnglet("livraisons")}>
-            Livraisons
+            {achatDirect ? "Mes achats" : "Livraisons"}
           </button>
         )}
       </div>
@@ -519,7 +522,7 @@ export function EcranApprovisionnement({ client, utilisateur }: { client: Client
         ))}
 
       {onglet === "livraisons" &&
-        magasin &&
+        achete &&
         (livraisons === null ? (
           <p className="hc-text-body texte-discret">Chargement…</p>
         ) : livraisons.length === 0 ? (

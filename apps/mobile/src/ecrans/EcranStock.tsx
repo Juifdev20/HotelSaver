@@ -15,7 +15,7 @@ import { SelecteurProduit } from "../composants/SelecteurProduit";
 import { FeuilleEtiquettes } from "../composants/FeuilleEtiquettes";
 import { useSession } from "../contexteSession";
 import { useDonnee } from "../hooks/useDonnee";
-import { lireQuantite, roleAffecteAUnPointDeVente, typesMouvementAutorises } from "@hotel-chicago/regles";
+import { lireQuantite, roleAffecteAUnPointDeVente, typesMouvementAutorises, libelleQuantite } from "@hotel-chicago/regles";
 import type { RepartitionStock } from "@hotel-chicago/types";
 import { messageErreur } from "../messagesErreur";
 
@@ -250,7 +250,7 @@ export function EcranStock({ client, onRetour }: EcranStockProps) {
                   </Pressable>
                 </View>
                 <View style={styles.quantiteBloc}>
-                  <Text style={[styles.quantiteGrosse, etat === "epuise" && { color: couleurs.danger }]}>{stock}</Text>
+                  <Text style={[styles.quantiteGrosse, etat === "epuise" && { color: couleurs.danger }]}>{libelleQuantite(stock, p.unite)}</Text>
                   <Text style={styles.quantiteUnite}>en stock</Text>
                 </View>
                 <Pressable style={styles.entree} onPress={() => ouvrirFormulaire(p)} accessibilityRole="button" accessibilityLabel={`Ajouter du stock : ${p.nom}`}>

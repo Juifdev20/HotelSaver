@@ -5,7 +5,8 @@ import { ErreurApi, type ClientApi } from "@hotel-chicago/api-client";
 import { construireEtiquette, genererEan13Interne } from "@hotel-chicago/receipts";
 import { Devise, Produit, Role, TypeProduit, UtilisateurAuthentifie } from "@hotel-chicago/types";
 import { Button, StatusBadge, formatMontant } from "@hotel-chicago/ui";
-import { Camera, Package, Printer, Search, UtensilsCrossed, X } from "lucide-react";
+import { Beef, Camera, Package, Printer, Search, UtensilsCrossed, X } from "lucide-react";
+import { libelleQuantite, UNITES_MATIERE } from "@hotel-chicago/regles";
 import { ScannerWebcam } from "../components/ScannerWebcam";
 import { PanneauFormulaire } from "../components/PanneauFormulaire";
 import { SelecteurPhotos, nettoyerImages } from "../components/SelecteurPhotos";
@@ -39,16 +40,20 @@ interface FormulaireProduit {
   /** Conditionnement d'achat (lot 2) : « Casier » + « 24 » ; vide = acheté à la pièce. */
   nomColis: string;
   piecesParColis: string;
+  /** Lot 6.2 : unité d'une matière première (kg, L…) ; vide = à la pièce. */
+  unite: string;
 }
 
-const FORMULAIRE_VIDE: FormulaireProduit = { nom: "", categorie: "", prix: "", devise: Devise.USD, typeProduit: TypeProduit.ARTICLE, seuilAlerte: "", prixAchat: "", quantiteInitiale: "", portionsDisponibles: "", description: "", commandableEnLigne: false, actif: true, codeBarres: "", nomColis: "", piecesParColis: "" };
+const FORMULAIRE_VIDE: FormulaireProduit = { nom: "", categorie: "", prix: "", devise: Devise.USD, typeProduit: TypeProduit.ARTICLE, seuilAlerte: "", prixAchat: "", quantiteInitiale: "", portionsDisponibles: "", description: "", commandableEnLigne: false, actif: true, codeBarres: "", nomColis: "", piecesParColis: "", unite: "" };
 
 /** Placeholders adaptés au type : « Coca-Cola » ne doit pas être suggéré
  * quand on saisit un plat. */
 function placeholdersPour(typeProduit: TypeProduit) {
   return typeProduit === TypeProduit.PLAT
     ? { nom: "Poulet braisé", categorie: "Plats" }
-    : { nom: "Coca-Cola", categorie: "Boissons" };
+    : typeProduit === TypeProduit.MATIERE
+      ? { nom: "Poulet (cuisses)", categorie: "Viandes" }
+      : { nom: "Coca-Cola", categorie: "Boissons" };
 }
 
 /** Équivalent desktop de apps/mobile/src/ecrans/EcranMenu.tsx — CAFETARIA en
@@ -99,7 +104,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
   function ouvrirCreation(type: TypeProduit = TypeProduit.ARTICLE) {
     setChoixAjout(false);
     setProduitEnEdition(null);
-    setFormulaire({ ...FORMULAIRE_VIDE, typeProduit: type });
+    setFormulaire({ ...FORMULAIRE_VIDE, typeProduit: type, unite: type === TypeProduit.MATIERE ? "kg" : "" });
     setOnglet(type === TypeProduit.PLAT ? "plats" : "articles");
     setCodeGenere(false);
     setMessageEtiquette(null);
@@ -122,7 +127,8 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
       prixAchat: produit.prixAchat ?? "",
       quantiteInitiale: "",
       portionsDisponibles: produit.portionsDisponibles != null ? String(produit.portionsDisponibles) : "",
-      typeProduit: produit.typeProduit === TypeProduit.PLAT ? TypeProduit.PLAT : TypeProduit.ARTICLE,
+      typeProduit: produit.typeProduit === TypeProduit.PLAT ? TypeProduit.PLAT : produit.typeProduit === TypeProduit.MATIERE ? TypeProduit.MATIERE : TypeProduit.ARTICLE,
+      unite: produit.unite ?? "",
       description: produit.description ?? "",
       commandableEnLigne: produit.commandableEnLigne === true,
       actif: produit.actif,
@@ -197,7 +203,9 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
       setErreurFormulaire("Le nom et la catégorie sont obligatoires.");
       return;
     }
-    const prixLu = lireMontant(formulaire.prix, formulaire.devise, { max: 100_000_000 });
+    // Lot 6.2 : une matière première ne se vend pas — pas de prix de vente (0), seulement un prix d'achat.
+    const estMatiere = formulaire.typeProduit === TypeProduit.MATIERE;
+    const prixLu = estMatiere ? ({ ok: true, valeur: 0 } as const) : lireMontant(formulaire.prix, formulaire.devise, { max: 100_000_000 });
     if (!prixLu.ok) {
       setErreurFormulaire(`Prix : ${prixLu.message}`);
       return;
@@ -255,6 +263,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
           actif: formulaire.actif,
           codeBarres: estPlat ? undefined : code || null,
           ...conditionnement,
+          unite: formulaire.typeProduit === TypeProduit.MATIERE ? formulaire.unite || null : undefined,
         });
       } else {
         enregistre = await client.creerProduit({
@@ -272,6 +281,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
           portionsDisponibles: estPlat && portions ? Number(portions) : undefined,
           codeBarres: !estPlat && code ? code : undefined,
           ...(piecesColis && !estPlat ? conditionnement : {}),
+          unite: formulaire.typeProduit === TypeProduit.MATIERE ? formulaire.unite || null : undefined,
         });
       }
       // Enregistré : on ne garde dans le stockage que la photo conservée.
@@ -402,6 +412,13 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
               <small>Préparé en cuisine, avec photo et portions.</small>
             </span>
           </button>
+          <button type="button" className="choix-ajout" onClick={() => ouvrirCreation(TypeProduit.MATIERE)}>
+            <Beef size={22} aria-hidden="true" />
+            <span>
+              <strong>Matière première</strong>
+              <small>Viande, poulet, huile… pour la cuisine : stockée en kg ou en litres, jamais vendue au comptoir.</small>
+            </span>
+          </button>
         </PanneauFormulaire>
       )}
 
@@ -458,7 +475,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
       {formulaireOuvert && peutModifier && (
         <PanneauFormulaire
           titre={produitEnEdition ? `Modifier ${produitEnEdition.nom}` : "Nouveau produit"}
-          sousTitre={formulaire.typeProduit === TypeProduit.PLAT ? "Plat préparé en cuisine" : "Article de comptoir, suivi en stock"}
+          sousTitre={formulaire.typeProduit === TypeProduit.PLAT ? "Plat préparé en cuisine" : formulaire.typeProduit === TypeProduit.MATIERE ? "Matière première de la cuisine, suivie en stock" : "Article de comptoir, suivi en stock"}
           onFermer={() => !enEnvoi && setFormulaireOuvert(false)}
           erreur={erreurFormulaire}
           actions={
@@ -487,6 +504,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
             {([
               { valeur: TypeProduit.ARTICLE, titre: "Article comptoir (stocké : bière, sucre…)" },
               { valeur: TypeProduit.PLAT, titre: "Plat préparé (cuisiné : publiable sur le site)" },
+              { valeur: TypeProduit.MATIERE, titre: "Matière première (cuisine : viande, huile…)" },
             ] as const).map((t) => (
               <button
                 key={t.valeur}
@@ -523,19 +541,33 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
                 placeholder={placeholdersPour(formulaire.typeProduit).categorie}
               />
             </div>
-            <div className="champ">
-              <label className="hc-text-label" htmlFor="champ-prix-produit">
-                Prix
-              </label>
-              <input
-                id="champ-prix-produit"
-                type="number"
-                step="0.01"
-                value={formulaire.prix}
-                onChange={(e) => setFormulaire((f) => ({ ...f, prix: e.target.value }))}
-                placeholder="0"
-              />
-            </div>
+            {formulaire.typeProduit !== TypeProduit.MATIERE && (
+              <div className="champ">
+                <label className="hc-text-label" htmlFor="champ-prix-produit">
+                  Prix
+                </label>
+                <input
+                  id="champ-prix-produit"
+                  type="number"
+                  step="0.01"
+                  value={formulaire.prix}
+                  onChange={(e) => setFormulaire((f) => ({ ...f, prix: e.target.value }))}
+                  placeholder="0"
+                />
+              </div>
+            )}
+            {formulaire.typeProduit === TypeProduit.MATIERE && (
+              <div className="champ">
+                <span className="hc-text-label">Unité</span>
+                <div className="puces" role="group" aria-label="Unité">
+                  {UNITES_MATIERE.map((u) => (
+                    <button key={u} type="button" className="puce" aria-pressed={formulaire.unite === u} onClick={() => setFormulaire((f) => ({ ...f, unite: u }))}>
+                      {u}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="champ">
               <span className="hc-text-label">Devise</span>
               <div className="puces" role="group" aria-label="Devise">
@@ -554,7 +586,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
             </div>
           </div>
 
-          {formulaire.typeProduit === TypeProduit.ARTICLE && (
+          {formulaire.typeProduit !== TypeProduit.PLAT && (
             <>
               <div className="champs-grille">
                 {!produitEnEdition && (
@@ -768,7 +800,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
                 <tr key={p.id}>
                   <td className="hc-text-body-strong">{p.nom}</td>
                   <td className="texte-discret">{p.categorie}</td>
-                  <td className="texte-discret">{formatMontant(p.prix, p.devise)}</td>
+                  <td className="texte-discret">{p.typeProduit === TypeProduit.MATIERE ? "—" : formatMontant(p.prix, p.devise)}</td>
                   <td className="texte-discret">
                     {p.typeProduit === TypeProduit.PLAT
                       ? p.portionsDisponibles == null
@@ -776,11 +808,12 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
                         : p.portionsDisponibles > 0
                           ? `${p.portionsDisponibles} portion${p.portionsDisponibles > 1 ? "s" : ""}`
                           : "Épuisé"
-                      : p.stockActuel}
+                      : libelleQuantite(p.stockActuel, p.unite)}
                   </td>
                   <td>
                     <span style={{ display: "inline-flex", gap: "var(--hc-space-1)" }}>
                       {p.typeProduit === TypeProduit.PLAT && <StatusBadge tone="purple" label="Plat" />}
+                      {p.typeProduit === TypeProduit.MATIERE && <StatusBadge tone="warning" label="Matière" />}
                       <StatusBadge tone={p.actif ? "success" : "neutral"} label={p.actif ? "Actif" : "Inactif"} />
                       {p.commandableEnLigne && <StatusBadge tone="info" label="Site" />}
                     </span>

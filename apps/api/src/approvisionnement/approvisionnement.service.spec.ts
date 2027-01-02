@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException } from "@nestjs/common";
-import { MESSAGE_DEMANDE_AUTRE_POINT, MESSAGE_ENVOI_RESERVE, MESSAGE_MEME_POINT, MESSAGE_MOTIF_ECART, MESSAGE_RECEPTION_AUTRE_POINT, MESSAGE_TRANSFERT_DEJA_TRAITE } from "@hotel-chicago/regles";
+import { MESSAGE_ACHAT_DIRECT_AUTRE_POINT, MESSAGE_ACHAT_DIRECT_MATIERES, MESSAGE_DEMANDE_AUTRE_POINT, MESSAGE_ENVOI_RESERVE, MESSAGE_MEME_POINT, MESSAGE_MOTIF_ECART, MESSAGE_RECEPTION_AUTRE_POINT, MESSAGE_TRANSFERT_DEJA_TRAITE } from "@hotel-chicago/regles";
 import { Role } from "@hotel-chicago/types";
 import { ApprovisionnementService } from "./approvisionnement.service";
 
@@ -11,6 +11,7 @@ const POINTS = [
   { id: PRINCIPAL, nom: "Cafétéria", type: "COMPTOIR" },
   { id: VIP, nom: "Salle VIP", type: "COMPTOIR" },
   { id: MAGASIN, nom: "Magasin", type: "MAGASIN" },
+  { id: "pdv-resto", nom: "Restaurant", type: "RESTAURANT" },
 ];
 
 const magasinier = { userId: "u-mag", supabaseAuthId: "a", role: Role.MAGASINIER, nom: "Mag", hotelId: HOTEL, pointDeVentePrincipalId: PRINCIPAL } as any;
@@ -26,7 +27,7 @@ function creer() {
     },
     produit: {
       findMany: jest.fn(async ({ where }: any) =>
-        where.id.in.map((id: string) => ({ id, nom: id === "plat" ? "Poulet" : `Article ${id}`, devise: "USD", typeProduit: id === "plat" ? "PLAT" : "ARTICLE" }))
+        where.id.in.map((id: string) => ({ id, nom: id === "plat" ? "Poulet" : `Article ${id}`, devise: "USD", typeProduit: id === "plat" ? "PLAT" : id.startsWith("mat") ? "MATIERE" : "ARTICLE" }))
       ),
     },
     utilisateur: { groupBy: jest.fn().mockResolvedValue([{ role: "PATRON" }, { role: "MAGASINIER" }, { role: "CAFETARIA" }]) },
@@ -44,6 +45,7 @@ function creer() {
       findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "d-1", syncVersion: 2 }),
     },
     livraisonStock: {
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(async ({ data }: any) => ({ id: "l-1", syncVersion: 1, ...data })),
       findFirst: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -175,6 +177,24 @@ describe("ApprovisionnementService (lot 2.3)", () => {
       expect(l.lignes).toEqual([{ produitId: "a", nom: "Article a", quantite: 240, colis: 10, prixAchatUnitaire: "0.75", devise: "USD" }]);
       expect(stock.mouvementAutomatique).toHaveBeenCalledWith(prisma, expect.objectContaining({ pointDeVenteId: MAGASIN, type: "ENTREE", quantite: 240, motif: "Livraison Brasimba · FAC-12" }));
       expect(notifications.emettre).toHaveBeenCalledWith(expect.objectContaining({ type: "LIVRAISON_A_VALIDER", roles: [Role.COMPTABLE] }));
+    });
+
+    it("lot 6.2 — le restaurant enregistre ses achats de matières, chez lui seulement", async () => {
+      const { service, stock } = creer();
+      const cuisinier = { userId: "u-cuis", supabaseAuthId: "k", role: Role.RESTAURANT, nom: "Cuis", hotelId: HOTEL, pointDeVenteId: "pdv-resto", pointDeVentePrincipalId: PRINCIPAL } as any;
+      await service.creerLivraison({ pointDeVenteId: "pdv-resto", lignes: [{ produitId: "mat-poulet", quantite: 12.5, prixAchatUnitaire: 4 }] }, cuisinier);
+      expect(stock.mouvementAutomatique).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ pointDeVenteId: "pdv-resto", type: "ENTREE", quantite: 12.5 }));
+      await expect(service.creerLivraison({ pointDeVenteId: MAGASIN, lignes: [{ produitId: "mat-poulet", quantite: 1 }] }, cuisinier)).rejects.toThrow(MESSAGE_ACHAT_DIRECT_AUTRE_POINT);
+      await expect(service.creerLivraison({ pointDeVenteId: "pdv-resto", lignes: [{ produitId: "a", quantite: 1 }] }, cuisinier)).rejects.toThrow(MESSAGE_ACHAT_DIRECT_MATIERES);
+      await expect(service.creerLivraison({ pointDeVenteId: VIP, lignes: [{ produitId: "mat-poulet", quantite: 1 }] }, vendeurVip)).rejects.toThrow(ForbiddenException);
+    });
+
+    it("lot 6.2 — le restaurant ne liste que les livraisons arrivées chez lui", async () => {
+      const { service, prisma } = creer();
+      await service.listerLivraisons({ role: Role.RESTAURANT, hotelId: HOTEL, pointDeVenteId: "pdv-resto" } as any);
+      expect(prisma.livraisonStock.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { hotelId: HOTEL, pointDeVenteId: "pdv-resto" } }));
+      await service.listerLivraisons(comptable);
+      expect(prisma.livraisonStock.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { hotelId: HOTEL } }));
     });
 
     it("valider : réservé au comptable et au patron, met à jour le prix d'achat (historisé par ProduitsService)", async () => {

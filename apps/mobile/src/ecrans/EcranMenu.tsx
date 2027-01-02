@@ -5,7 +5,7 @@ import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Swi
 import { ErreurApi, type ClientApi } from "@hotel-chicago/api-client";
 import { construireEtiquette, genererEan13Interne } from "@hotel-chicago/receipts";
 import { Devise, Produit, Role, TypeProduit, UtilisateurAuthentifie } from "@hotel-chicago/types";
-import { Beer, Camera, Check, Printer, Search, Utensils, UtensilsCrossed } from "lucide-react-native";
+import { Beef, Beer, Camera, Check, Printer, Search, Utensils, UtensilsCrossed } from "lucide-react-native";
 import { BoutonAjouterFlottant } from "../composants/BoutonAjouterFlottant";
 import { couleurs, espacements, rayons } from "../tokens";
 import { formatMontant } from "../formatMontant";
@@ -17,7 +17,7 @@ import { useDonnee } from "../hooks/useDonnee";
 import { ScannerCodeBarres } from "../composants/ScannerCodeBarres";
 import { imprimerLignes } from "../impression/imprimante";
 import { ApercuRecu } from "../composants/ApercuRecu";
-import { lireMontant, lireQuantite, lireTauxChange } from "@hotel-chicago/regles";
+import { libelleQuantite, lireMontant, lireQuantite, lireTauxChange, UNITES_MATIERE } from "@hotel-chicago/regles";
 import { confirmerAction } from "../confirmer";
 import { messageErreur } from "../messagesErreur";
 import { ConditionnementProduit } from "../composants/ConditionnementProduit";
@@ -47,6 +47,8 @@ interface FormulaireProduit {
   /** Conditionnement d'achat (lot 2) : « Casier » + « 24 » ; vide = acheté à la pièce. */
   nomColis: string;
   piecesParColis: string;
+  /** Lot 6.2 : unité d'une matière première (kg, L…) ; vide = à la pièce. */
+  unite: string;
 }
 
 const FORMULAIRE_VIDE: FormulaireProduit = {
@@ -65,6 +67,7 @@ const FORMULAIRE_VIDE: FormulaireProduit = {
   codeBarres: "",
   nomColis: "",
   piecesParColis: "",
+  unite: "",
 };
 
 /** Placeholders adaptés au type : un formulaire « plat » ne doit pas suggérer
@@ -72,7 +75,9 @@ const FORMULAIRE_VIDE: FormulaireProduit = {
 function placeholdersPour(typeProduit: TypeProduit) {
   return typeProduit === TypeProduit.PLAT
     ? { nom: "Poulet braisé", categorie: "Plats" }
-    : { nom: "Coca-Cola", categorie: "Boissons" };
+    : typeProduit === TypeProduit.MATIERE
+      ? { nom: "Poulet (cuisses)", categorie: "Viandes" }
+      : { nom: "Coca-Cola", categorie: "Boissons" };
 }
 
 /** Menu cafétaria — CAFETARIA en lecture seule, PATRON gère (créer/modifier/
@@ -126,7 +131,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
   }, [dansOnglet, categorieFiltre, recherche]);
 
   function ouvrirCreation(type: TypeProduit = TypeProduit.ARTICLE) {
-    const depart = { ...FORMULAIRE_VIDE, typeProduit: type };
+    const depart = { ...FORMULAIRE_VIDE, typeProduit: type, unite: type === TypeProduit.MATIERE ? "kg" : "" };
     formulaireInitial.current = { formulaire: depart, photos: [] };
     setProduitEnEdition(null);
     setFormulaire(depart);
@@ -147,7 +152,8 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
       categorie: produit.categorie,
       prix: produit.prix,
       devise: produit.devise,
-      typeProduit: produit.typeProduit === TypeProduit.PLAT ? TypeProduit.PLAT : TypeProduit.ARTICLE,
+      typeProduit: produit.typeProduit === TypeProduit.PLAT ? TypeProduit.PLAT : produit.typeProduit === TypeProduit.MATIERE ? TypeProduit.MATIERE : TypeProduit.ARTICLE,
+      unite: produit.unite ?? "",
       seuilAlerte: produit.seuilAlerte,
       prixAchat: produit.prixAchat ?? "",
       quantiteInitiale: "",
@@ -239,7 +245,9 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
       setErreurFormulaire("Le nom et la catégorie sont obligatoires.");
       return;
     }
-    const prixLu = lireMontant(formulaire.prix, formulaire.devise, { max: 100_000_000 });
+    // Lot 6.2 : une matière première ne se vend pas — pas de prix de vente (0), seulement un prix d'achat.
+    const estMatiere = formulaire.typeProduit === TypeProduit.MATIERE;
+    const prixLu = estMatiere ? ({ ok: true, valeur: 0 } as const) : lireMontant(formulaire.prix, formulaire.devise, { max: 100_000_000 });
     if (!prixLu.ok) {
       setErreurFormulaire(`Prix : ${prixLu.message}`);
       return;
@@ -299,6 +307,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
           actif: formulaire.actif,
           codeBarres: estPlat ? undefined : code || null,
           ...conditionnement,
+          unite: formulaire.typeProduit === TypeProduit.MATIERE ? formulaire.unite || null : undefined,
         });
       } else {
         enregistre = await client.creerProduit({
@@ -316,6 +325,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
           portionsDisponibles: estPlat && portions ? Number(portions) : undefined,
           codeBarres: !estPlat && code ? code : undefined,
           ...(piecesColis && !estPlat ? conditionnement : {}),
+          unite: formulaire.typeProduit === TypeProduit.MATIERE ? formulaire.unite || null : undefined,
         });
       }
       // Enregistré : on ne garde dans le stockage que la photo conservée.
@@ -479,7 +489,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
                 </View>
               </View>
               <View style={styles.carteDroite}>
-                <Text style={styles.prix}>{formatMontant(item.prix, item.devise)}</Text>
+                <Text style={styles.prix}>{item.typeProduit === TypeProduit.MATIERE ? "Matière" : formatMontant(item.prix, item.devise)}</Text>
                 {(() => {
                   const plat = item.typeProduit === TypeProduit.PLAT;
                   const stock = Number(item.stockActuel);
@@ -493,7 +503,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
                         : "Épuisé"
                     : epuise
                       ? "Épuisé"
-                      : `${item.stockActuel} en stock`;
+                      : `${libelleQuantite(item.stockActuel, item.unite)} en stock`;
                   return (
                     <View style={[styles.pastilleStock, epuise ? styles.pastilleEpuise : bas ? styles.pastilleBas : null]}>
                       <Text style={[styles.pastilleStockTexte, epuise ? { color: couleurs.danger } : bas ? { color: couleurs.alerte } : null]}>{texte}</Text>
@@ -617,6 +627,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
           {([
             { valeur: TypeProduit.ARTICLE, titre: "Article en stock", aide: "Bière, soda, snack… se vend tel quel" },
             { valeur: TypeProduit.PLAT, titre: "Plat préparé", aide: "Cuisiné à la commande" },
+            { valeur: TypeProduit.MATIERE, titre: "Matière première", aide: "Viande, huile… pour la cuisine" },
           ] as const).map((t) => (
             <Pressable
               key={t.valeur}
@@ -654,8 +665,29 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
           accessibilityLabel="Catégorie"
         />
 
+        {formulaire.typeProduit === TypeProduit.MATIERE && (
+          <>
+            <Text style={styles.label}>Unité</Text>
+            <View style={[styles.selecteurDevise, { flexWrap: "wrap" }]} accessibilityRole="radiogroup" accessibilityLabel="Unité">
+              {UNITES_MATIERE.map((u) => (
+                <Pressable
+                  key={u}
+                  style={[styles.optionDevise, formulaire.unite === u && styles.optionDeviseActive]}
+                  onPress={() => setFormulaire((f) => ({ ...f, unite: u }))}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: formulaire.unite === u }}
+                  accessibilityLabel={u}
+                >
+                  <Text style={[styles.optionDeviseTexte, formulaire.unite === u && styles.optionDeviseTexteActif]}>{u}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.aideOnglet}>Une matière ne se vend pas au comptoir : pas de prix de vente. Son prix d'achat et sa devise donnent la valeur du stock.</Text>
+          </>
+        )}
+
         <View style={styles.ligneChamps}>
-          <View style={{ flex: 1 }}>
+          {formulaire.typeProduit !== TypeProduit.MATIERE && <View style={{ flex: 1 }}>
             <Text style={styles.label}>Prix</Text>
             <TextInput
               style={styles.champ}
@@ -666,7 +698,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
               placeholderTextColor={couleurs.encreFaible}
               accessibilityLabel="Prix"
             />
-          </View>
+          </View>}
           <View style={styles.selecteurDevise} accessibilityRole="radiogroup" accessibilityLabel="Devise du prix">
             {[Devise.USD, Devise.CDF].map((d) => (
               <Pressable
@@ -685,7 +717,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
           </View>
         </View>
 
-        {formulaire.typeProduit === TypeProduit.ARTICLE && (
+        {formulaire.typeProduit !== TypeProduit.PLAT && (
           <>
             {!produitEnEdition && (
               <>
@@ -864,6 +896,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
         {([
           { valeur: TypeProduit.ARTICLE, Icone: Beer, titre: "Article en stock", texte: "Une bière, un soda, une eau, un snack… Il se vend tel quel.", points: ["Le stock baisse à chaque vente", "Code-barres et étiquette de prix", "Alerte quand il en reste peu"] },
           { valeur: TypeProduit.PLAT, Icone: Utensils, titre: "Plat préparé", texte: "Brochettes, riz-haricots… Il est cuisiné à la commande.", points: ["Pas de stock à suivre (ou des portions)", "Part en cuisine si le suivi cuisine est activé", "Peut être commandé sur le site de l'hôtel"] },
+          { valeur: TypeProduit.MATIERE, Icone: Beef, titre: "Matière première", texte: "Viande, poulet, poisson, huile… Elle sert à préparer les plats.", points: ["Stock en kg, en litres…", "Livrée par le magasin ou achetée par le restaurant", "Jamais vendue au comptoir"] },
         ] as const).map((t) => {
           const actif = typeChoisi === t.valeur;
           return (

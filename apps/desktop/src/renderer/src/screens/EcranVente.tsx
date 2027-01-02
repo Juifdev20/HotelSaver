@@ -21,7 +21,7 @@ import {
   TOUTES_CATEGORIES,
   type SegmentVente,
   evaluerScan,
-  type DernierScan,
+  type DernierScan, estVendable
 } from "@hotel-chicago/regles";
 import { Devise, peutOperer, StatutCompte, TypeProduit, type CompteCafeteria, type ProfilConnecte, type Produit } from "@hotel-chicago/types";
 import { Banknote, Beer, Camera, LayoutGrid, ScanBarcode, Search, ShoppingCart, Star, Table2, Utensils, X, CircleCheck } from "lucide-react";
@@ -119,7 +119,7 @@ export function EcranVente({ client, utilisateur, interfaceImprimante, synchroni
   const charger = useCallback(async () => {
     try {
       const [prod, pop, liste] = await Promise.all([client.listerProduits(), client.produitsPopulaires().catch(() => []), client.listerComptesCafeteria(StatutCompte.OUVERT)]);
-      setProduits(prod);
+      setProduits(prod.filter(estVendable)); // lot 6.2 : jamais de matière première à la vente
       setPopulaires(new Map(pop.map((p) => [p.produitId, p.quantite])));
       setComptes(liste);
       setErreurChargement(null);

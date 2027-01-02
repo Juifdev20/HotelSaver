@@ -81,6 +81,13 @@ describe("ProduitsService", () => {
       ).rejects.toThrow(/déjà utilisé par « Fanta 33 cl »/);
     });
 
+    it("lot 6.2 — une matière première peut avoir un prix de vente à 0 ; un article, non", async () => {
+      prisma.produit.count = jest.fn().mockResolvedValue(0);
+      prisma.produit.create = jest.fn(({ data }: any) => Promise.resolve(data));
+      await expect(service.create({ nom: "Poulet", categorie: "Viandes", prix: 0, devise: "USD", typeProduit: "MATIERE", unite: "kg" } as any, HOTEL_ID)).resolves.toMatchObject({ unite: "kg" });
+      await expect(service.create({ nom: "Coca", categorie: "Boissons", prix: 0, devise: "USD" } as any, HOTEL_ID)).rejects.toThrow("Le prix doit être un nombre positif.");
+    });
+
     it("un plat préparé n'accepte pas de code-barres", async () => {
       await expect(
         service.create({ nom: "Riz", categorie: "Plats", prix: 5, devise: "USD", typeProduit: "PLAT", codeBarres: "2000000000008" } as any, HOTEL_ID)

@@ -401,7 +401,7 @@ export class ClientHorsLigne extends ClientApi {
       .map((p) => ({ id: p.id, nom: p.nom, type: p.type, principal: !!p.principal }));
     const produits = this.s
       .lister("Produit")
-      .filter((p) => p.actif && p.typeProduit === "ARTICLE")
+      .filter((p) => p.actif && (p.typeProduit === "ARTICLE" || p.typeProduit === "MATIERE"))
       .sort((a, b) => String(a.categorie).localeCompare(String(b.categorie)) || String(a.nom).localeCompare(String(b.nom)))
       .map((p) => ({ id: String(p.id), nom: String(p.nom), categorie: String(p.categorie), stockActuel: String(p.stockActuel) }));
     const lignes = this.s.lister("StockEmplacement").map((l) => ({ produitId: String(l.produitId), pointDeVenteId: String(l.pointDeVenteId), quantite: String(l.quantite) }));

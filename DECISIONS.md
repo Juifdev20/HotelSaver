@@ -4668,3 +4668,24 @@ n'y avait pas accès (routes, synchronisation et règles hors ligne réservées 
 - Une notification par plat (pas de regroupement par table) ; le restaurant ne sert pas encore ses propres clients en salle.
 - Vérifié : tests unitaires (regles, API, miroir-local, api-client, sync-engine, receipts) et typecheck de toutes les applications.
   NON vérifié : scénario « lot 6.1 » de `appareil.e2e-spec.ts` (vraie base) et écrans à l'usage. Aucune migration.
+
+## 02/01/2027 — Grands hôtels, lot 6, étape 2 : matières premières du restaurant
+
+**Décision.**
+- Nouveau type de produit `MATIERE` (viande, poulet, poisson, huile…) et champ `Produit.unite` (kg, g, L, cl, pièce, sac, botte — liste
+  `UNITES_MATIERE`, `packages/regles/src/matieres.ts` ; null = à la pièce). Migration `20270102220000_matieres_premieres` (appliquée sur Test).
+- Une matière se stocke par emplacement, s'envoie du magasin au restaurant, se déclare en perte et se livre EXACTEMENT comme un article
+  (aucun circuit nouveau). Elle ne se vend jamais : `estVendable` la retire des écrans de vente, et le serveur comme `Ecritures` refusent
+  de l'ajouter à un compte (`MESSAGE_MATIERE_NON_VENDUE`). Pas de prix de vente (0 accepté pour elle seule, `raisonRefusPrixProduit`) :
+  son prix d'achat donne la valeur du stock.
+- **Achats directs** : le rôle RESTAURANT enregistre une livraison (« Achat de matières »), seulement livrée chez lui et seulement des
+  matières (`raisonRefusLivraison`, mêmes messages en ligne et hors ligne). Le stock entre aussitôt ; le comptable (ou le patron) est
+  prévenu et valide les prix, comme pour le magasin. Il voit ses achats (« Mes achats ») et la liste des fournisseurs (lecture seule).
+  L'argent de l'achat passe, comme avant, par une dépense (lot 4.2) : la livraison ne touche que le stock.
+- Le rappel quotidien de stock bas et la répartition du stock par emplacement incluent les matières ; l'écran Stock et la fiche produit
+  affichent l'unité (« 12,5 kg », `libelleQuantite`).
+
+**Limites assumées.**
+- La fermeture de journée et l'inventaire physique restent limités aux articles (l'inventaire des matières vient avec les fiches techniques).
+- Vérifié : tests unitaires (regles, API, miroir-local, api-client, sync-engine, receipts) et typecheck de toutes les applications ;
+  migration appliquée sur Test. NON vérifié : scénario « lot 6.2 » d'`appareil.e2e-spec.ts` (vraie base) et écrans à l'usage.

@@ -105,7 +105,7 @@ export class StockService {
       this.prisma.hotel.findUnique({ where: { id: hotelId }, select: { pointDeVentePrincipalId: true } }),
       this.prisma.pointDeVente.findMany({ where: { hotelId, actif: true }, select: { id: true, nom: true, type: true }, orderBy: [{ ordre: "asc" }, { createdAt: "asc" }] }),
       this.prisma.produit.findMany({
-        where: { hotelId, actif: true, typeProduit: "ARTICLE" },
+        where: { hotelId, actif: true, typeProduit: { in: ["ARTICLE", "MATIERE"] } },
         select: { id: true, nom: true, categorie: true, stockActuel: true },
         orderBy: [{ categorie: "asc" }, { nom: "asc" }],
         take: 2000,

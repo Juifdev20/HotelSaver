@@ -14,7 +14,8 @@ export class FournisseursController {
   constructor(private readonly service: FournisseursService) {}
 
   @Get()
-  @Roles(Role.PATRON, Role.COMPTABLE, Role.MAGASINIER)
+  // Lot 6.2 : le restaurant choisit le fournisseur de ses achats directs (lecture seule).
+  @Roles(Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT)
   lister(@CurrentUser() currentUser: UtilisateurAuthentifie) {
     return this.service.lister(currentUser.hotelId);
   }

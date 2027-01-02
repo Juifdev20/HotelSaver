@@ -102,7 +102,8 @@ const ROLES_LECTURE: Record<EntitePull, Role[]> = {
   StockEmplacement: [Role.CAFETARIA, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT],
   TransfertStock: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
   DemandeStock: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
-  LivraisonStock: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
+  // Lot 6.2 : le restaurant reçoit ses achats directs (filtrés sur son point, FILTRE_LECTURE).
+  LivraisonStock: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT],
   // La caisse voit les fermetures (elle recevra les versements au lot 4).
   FermetureJournee: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON, Role.COMPTABLE, Role.CAISSIER],
   // Caisse centrale (lot 4.1) : la caisse, le comptable, le patron ; le vendeur voit les versements de son point.
@@ -113,7 +114,7 @@ const ROLES_LECTURE: Record<EntitePull, Role[]> = {
   ClientCredit: [Role.CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER, Role.PATRON],
   Creance: [Role.CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER, Role.PATRON],
   PaiementCreance: [Role.CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER, Role.PATRON],
-  Fournisseur: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
+  Fournisseur: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER, Role.RESTAURANT],
 };
 
 /** Fonction d'abonnement qu'exige chaque entité (les dépenses, communes aux deux services, n'en exigent aucune). Un appareil dont la formule ne
@@ -177,6 +178,10 @@ const FILTRE_LECTURE: Partial<Record<EntitePull, (user: UtilisateurAuthentifie) 
     return point ? { OR: [{ sourceId: point }, { destinationId: point }] } : {};
   },
   DemandeStock: (user) => {
+    const point = pointVendeur(user);
+    return point ? { pointDeVenteId: point } : {};
+  },
+  LivraisonStock: (user) => {
     const point = pointVendeur(user);
     return point ? { pointDeVenteId: point } : {};
   },
@@ -416,7 +421,7 @@ export class SyncService {
         },
       },
       LivraisonStock: {
-        rolesCreate: [Role.MAGASINIER, Role.PATRON, Role.COMPTABLE],
+        rolesCreate: [Role.MAGASINIER, Role.PATRON, Role.COMPTABLE, Role.RESTAURANT],
         rolesUpdate: [],
         create: async (payload, currentUser) => {
           const l = await this.approvisionnement.creerLivraison(await this.valider(CreerLivraisonDto, payload), currentUser);

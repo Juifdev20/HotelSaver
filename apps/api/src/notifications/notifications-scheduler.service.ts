@@ -119,7 +119,7 @@ export class NotificationsSchedulerService {
       for (const hotel of await this.hotelsActifs()) {
         try {
           const produits = await this.prisma.produit.findMany({
-            where: { hotelId: hotel.id, actif: true, typeProduit: "ARTICLE" },
+            where: { hotelId: hotel.id, actif: true, typeProduit: { in: ["ARTICLE", "MATIERE"] } },
             select: { id: true, nom: true, stockActuel: true, seuilAlerte: true },
             take: 2000,
           });

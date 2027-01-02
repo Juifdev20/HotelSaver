@@ -124,7 +124,7 @@ export interface DonneesProduit {
   prix: number;
   devise: Devise;
   /** Plat préparé ou article de comptoir (défaut ARTICLE côté API). */
-  typeProduit?: "ARTICLE" | "PLAT";
+  typeProduit?: "ARTICLE" | "PLAT" | "MATIERE";
   photo?: string;
   stockActuel?: number;
   seuilAlerte?: number;
@@ -140,6 +140,8 @@ export interface DonneesProduit {
   /** Conditionnement d'achat (lot 2) : nom du colis et pièces par colis (2 à 1000). */
   nomColis?: string | null;
   piecesParColis?: number | null;
+  /** Lot 6.2 : unité (kg, L…) ; null = à la pièce. */
+  unite?: string | null;
 }
 
 /** Champs de apps/api/src/produits/dto/update-produit.dto.ts (stockActuel
@@ -149,7 +151,7 @@ export interface DonneesModificationProduit {
   categorie?: string;
   prix?: number;
   devise?: Devise;
-  typeProduit?: "ARTICLE" | "PLAT";
+  typeProduit?: "ARTICLE" | "PLAT" | "MATIERE";
   /** null retire la photo. */
   photo?: string | null;
   seuilAlerte?: number;
@@ -159,6 +161,8 @@ export interface DonneesModificationProduit {
   /** Conditionnement d'achat (lot 2) ; piecesParColis null = acheté à la pièce. */
   nomColis?: string | null;
   piecesParColis?: number | null;
+  /** Lot 6.2 : unité (kg, L…) ; null = à la pièce. */
+  unite?: string | null;
   description?: string;
   /** PLAT : portions préparées ; null = repasser en illimité. */
   portionsDisponibles?: number | null;

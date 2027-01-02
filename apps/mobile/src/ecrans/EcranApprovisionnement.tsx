@@ -8,7 +8,7 @@ import {
   LIBELLE_STATUT_LIVRAISON,
   LIBELLE_STATUT_TRANSFERT,
   peutAnnulerDemande,
-  peutEnregistrerLivraison,
+  peutEnregistrerAchat,
   peutEnvoyer,
   peutRecevoir,
   peutValiderLivraison,
@@ -60,6 +60,9 @@ export function EcranApprovisionnement({ onRetour }: { onRetour: () => void }) {
   const magasin = peutEnvoyer(role);
   const vendeur = roleAffecteAUnPointDeVente(role);
   const monPoint = vendeur ? pointDuVendeur(utilisateur) : null;
+  // Lot 6.2 : le restaurant note ses achats directs de matières premières (livrés chez lui) ; le magasin, toutes les livraisons.
+  const achete = peutEnregistrerAchat(role);
+  const achatDirect = achete && !magasin;
 
   const [onglet, setOnglet] = useState<Onglet>("envois");
   const [points, setPoints] = useState<PointDeVente[]>([]);
@@ -99,7 +102,7 @@ export function EcranApprovisionnement({ onRetour }: { onRetour: () => void }) {
       client.listerTransferts().then(setTransferts),
       client.listerDemandesStock().then(setDemandes),
     ];
-    if (magasin) appels.push(client.listerLivraisons().then(setLivraisons), client.listerFournisseurs().then(setFournisseurs).catch(() => undefined));
+    if (achete) appels.push(client.listerLivraisons().then(setLivraisons), client.listerFournisseurs().then(setFournisseurs).catch(() => undefined));
     Promise.all(appels)
       .catch((e: unknown) => setErreur(messageErreur(e, "L'approvisionnement n'a pas pu être chargé.")))
       .finally(() => setChargement(false));
@@ -134,7 +137,7 @@ export function EcranApprovisionnement({ onRetour }: { onRetour: () => void }) {
       setLignes(demande ? demande.lignes.map((l) => nouvelleLigne(l.produitId, String(l.quantite))) : [nouvelleLigne()]);
       setFormulaire({ type: "envoi", demandeId: demande?.id });
     } else {
-      setDestination(type === "demande" ? (monPoint ?? "") : (pointMagasin?.id ?? principal?.id ?? ""));
+      setDestination(type === "demande" || achatDirect ? (monPoint ?? "") : (pointMagasin?.id ?? principal?.id ?? ""));
       setLignes([nouvelleLigne()]);
       setFormulaire({ type });
     }
@@ -242,9 +245,9 @@ export function EcranApprovisionnement({ onRetour }: { onRetour: () => void }) {
               <Text style={magasin ? styles.boutonSecondaireTexte : styles.boutonTexte}>Demander</Text>
             </Pressable>
           )}
-          {peutEnregistrerLivraison(role) && (
+          {achete && (
             <Pressable style={styles.boutonSecondaire} onPress={() => ouvrir("livraison")} accessibilityRole="button">
-              <Text style={styles.boutonSecondaireTexte}>Livraison</Text>
+              <Text style={styles.boutonSecondaireTexte}>{achatDirect ? "Achat de matières" : "Livraison"}</Text>
             </Pressable>
           )}
         </View>
@@ -252,7 +255,7 @@ export function EcranApprovisionnement({ onRetour }: { onRetour: () => void }) {
         {formulaire && (
           <View style={styles.carte}>
             <Text style={styles.titre}>
-              {formulaire.type === "envoi" ? (formulaire.demandeId ? "Servir la demande" : "Nouvel envoi") : formulaire.type === "demande" ? "Demande au magasin" : "Livraison d'un fournisseur"}
+              {formulaire.type === "envoi" ? (formulaire.demandeId ? "Servir la demande" : "Nouvel envoi") : formulaire.type === "demande" ? "Demande au magasin" : achatDirect ? "Achat de matières premières" : "Livraison d'un fournisseur"}
             </Text>
             {formulaire.type === "envoi" && (
               <>
@@ -273,7 +276,7 @@ export function EcranApprovisionnement({ onRetour }: { onRetour: () => void }) {
               </>
             )}
             <Text style={styles.label}>{formulaire.type === "demande" ? "POUR" : formulaire.type === "livraison" ? "REÇUE À" : "VERS"}</Text>
-            {puces(pointsActifs, destination, setDestination, (formulaire.type === "demande" && vendeur) || (formulaire.type === "envoi" && !!formulaire.demandeId))}
+            {puces(pointsActifs, destination, setDestination, (formulaire.type === "demande" && vendeur) || (formulaire.type === "livraison" && achatDirect) || (formulaire.type === "envoi" && !!formulaire.demandeId))}
             {formulaire.type === "livraison" && (
               <TextInput style={styles.champ} value={reference} onChangeText={setReference} placeholder="N° de facture du fournisseur (facultatif)" placeholderTextColor={couleurs.encreFaible} maxLength={80} accessibilityLabel="Numéro de facture du fournisseur" />
             )}
@@ -348,7 +351,7 @@ export function EcranApprovisionnement({ onRetour }: { onRetour: () => void }) {
         {message && <Text style={styles.succes}>{message}</Text>}
 
         <View style={styles.puces} accessibilityRole="tablist">
-          {([["envois", `Envois${aRecevoir ? ` · ${aRecevoir} à recevoir` : ""}`], ["demandes", "Demandes"], ...(magasin ? ([["livraisons", "Livraisons"]] as const) : [])] as const).map(([id, nom]) => (
+          {([["envois", `Envois${aRecevoir ? ` · ${aRecevoir} à recevoir` : ""}`], ["demandes", "Demandes"], ...(achete ? ([["livraisons", achatDirect ? "Mes achats" : "Livraisons"]] as const) : [])] as const).map(([id, nom]) => (
             <Pressable key={id} style={[styles.puce, onglet === id && styles.puceActive]} onPress={() => setOnglet(id)} accessibilityRole="tab" accessibilityState={{ selected: onglet === id }}>
               <Text style={[styles.puceTexte, onglet === id && styles.puceTexteActive]}>{nom}</Text>
             </Pressable>
@@ -486,7 +489,7 @@ export function EcranApprovisionnement({ onRetour }: { onRetour: () => void }) {
 
       <SelecteurProduit
         visible={ligneAChoisir !== null}
-        produits={articles}
+        produits={formulaire?.type === "livraison" && achatDirect ? articles.filter((a) => a.typeProduit === "MATIERE") : articles}
         onFermer={() => setLigneAChoisir(null)}
         onChoisir={(p) => {
           if (ligneAChoisir !== null) majLigne(ligneAChoisir, { produitId: p.id });

@@ -1,4 +1,4 @@
-import { MESSAGE_DEMANDE_AUTRE_POINT, MESSAGE_ENVOI_RESERVE, MESSAGE_MOTIF_ECART, MESSAGE_RECEPTION_AUTRE_POINT, MESSAGE_TRANSFERT_DEJA_TRAITE } from "@hotel-chicago/regles";
+import { MESSAGE_ACHAT_DIRECT_AUTRE_POINT, MESSAGE_ACHAT_DIRECT_MATIERES, MESSAGE_LIVRAISON_RESERVEE, MESSAGE_DEMANDE_AUTRE_POINT, MESSAGE_ENVOI_RESERVE, MESSAGE_MOTIF_ECART, MESSAGE_RECEPTION_AUTRE_POINT, MESSAGE_TRANSFERT_DEJA_TRAITE } from "@hotel-chicago/regles";
 import { Ecritures } from "./ecritures";
 import { MagasinDocuments } from "./magasin";
 import { PersistanceMemoire } from "./persistance-memoire";
@@ -110,6 +110,20 @@ describe("approvisionnement, hors ligne", () => {
     expect(quantite(stockage, `p-biere:${MAGASIN}`)).toBe("288");
     expect(stockage.obtenir("Produit", "p-biere")!.stockActuel).toBe("300");
     await expect(ecritures.creerLivraison({ fournisseurId: "inconnu", pointDeVenteId: MAGASIN, lignes: [{ produitId: "p-biere", quantite: 1 }] })).rejects.toThrow("Ce fournisseur n'existe pas.");
+  });
+
+  it("lot 6.2 — le restaurant achète du poulet (kg) sans connexion, chez lui seulement et des matières seulement", async () => {
+    const { ecritures, stockage, devenir } = await monter();
+    const RESTO = "pdv-resto";
+    await stockage.magasin.ecrire("Produit", { id: "m-poulet", hotelId: "h1", nom: "Poulet", categorie: "Viandes", prix: "0", devise: "USD", typeProduit: "MATIERE", unite: "kg", stockActuel: "0", actif: true, syncVersion: 1 });
+    devenir({ userId: "u-cuis", hotelId: "h1", role: "RESTAURANT", nom: "Chef", pointDeVenteId: RESTO, pointDeVentePrincipalId: PRINCIPAL });
+    const l: any = await ecritures.creerLivraison({ pointDeVenteId: RESTO, lignes: [{ produitId: "m-poulet", quantite: 12.5, prixAchatUnitaire: 4 }] });
+    expect(l).toMatchObject({ statut: "ENREGISTREE", creeParNom: "Chef", lignes: [{ produitId: "m-poulet", quantite: 12.5 }] });
+    expect(quantite(stockage, `m-poulet:${RESTO}`)).toBe("12.5");
+    await expect(ecritures.creerLivraison({ pointDeVenteId: MAGASIN, lignes: [{ produitId: "m-poulet", quantite: 1 }] })).rejects.toThrow(MESSAGE_ACHAT_DIRECT_AUTRE_POINT);
+    await expect(ecritures.creerLivraison({ pointDeVenteId: RESTO, lignes: [{ produitId: "p-biere", quantite: 1 }] })).rejects.toThrow(MESSAGE_ACHAT_DIRECT_MATIERES);
+    devenir(vendeurVip);
+    await expect(ecritures.creerLivraison({ pointDeVenteId: VIP, lignes: [{ produitId: "m-poulet", quantite: 1 }] })).rejects.toThrow(MESSAGE_LIVRAISON_RESERVEE);
   });
 
   it("l'identifiant serveur d'un article créé sans connexion remplace aussi celui des lignes", () => {

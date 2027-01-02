@@ -69,14 +69,15 @@ export class ApprovisionnementController {
     return this.service.annulerDemande(id, u);
   }
 
+  // Lot 6.2 : le restaurant enregistre (et voit) ses achats directs de matières premières.
   @Get("livraisons")
-  @Roles(...MAGASIN)
+  @Roles(...MAGASIN, Role.RESTAURANT)
   listerLivraisons(@CurrentUser() u: UtilisateurAuthentifie) {
-    return this.service.listerLivraisons(u.hotelId);
+    return this.service.listerLivraisons(u);
   }
 
   @Post("livraisons")
-  @Roles(...MAGASIN)
+  @Roles(...MAGASIN, Role.RESTAURANT)
   creerLivraison(@Body() dto: CreerLivraisonDto, @CurrentUser() u: UtilisateurAuthentifie) {
     return this.service.creerLivraison(dto, u);
   }

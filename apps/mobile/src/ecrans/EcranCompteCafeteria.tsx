@@ -6,7 +6,7 @@ import type { ClientApi, DonneesEncaissement, TauxChange } from "@hotel-chicago/
 import { ClientCredit, CompteCafeteria, Devise, LigneCommande, MenuDuJour, ModePaiement, Produit, SousCompte, StatutCompte, StatutLigne, LIBELLE_STATUT_LIGNE, VenteCafeteria, sousComptesVisibles, peutOperer } from "@hotel-chicago/types";
 import { construireRecuVente, enteteHotel } from "@hotel-chicago/receipts";
 import { Check, Globe, Plus, UserPlus } from "lucide-react-native";
-import { estRecuProvisoire, lireMontant, normaliserTelephone, personnesAEncaisser, raisonRefusAnnulationCompte, raisonRefusClientCredit } from "@hotel-chicago/regles";
+import { estRecuProvisoire, lireMontant, normaliserTelephone, personnesAEncaisser, raisonRefusAnnulationCompte, raisonRefusClientCredit, estVendable } from "@hotel-chicago/regles";
 import { attendreNumeroDefinitif, retrouverRecu } from "@hotel-chicago/miroir-local";
 import { confirmerAction } from "../confirmer";
 import { couleurs, espacements, rayons } from "../tokens";
@@ -158,7 +158,7 @@ export function EcranCompteCafeteria({ client, compteId, onRetour, ouvrirAjoutAu
     setErreurCatalogue(null);
     client
       .listerProduits()
-      .then(setProduits)
+      .then((liste) => setProduits(liste.filter(estVendable))) // lot 6.2 : jamais de matière première à la vente
       .catch((e: unknown) => setErreurCatalogue(messageErreur(e, "Les produits n'ont pas pu être chargés.")));
     client
       .menuDuJour()

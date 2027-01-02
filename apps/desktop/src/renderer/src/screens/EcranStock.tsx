@@ -4,7 +4,7 @@ import { Devise, MouvementStock, Produit } from "@hotel-chicago/types";
 import { Button, formatMontant } from "@hotel-chicago/ui";
 import { AlertTriangle, ArrowDown, ArrowUp, BarChart2, Package, RefreshCw, Search, X } from "lucide-react";
 import { lireQuantite } from "@hotel-chicago/miroir-local";
-import { piecesDepuisColis, roleAffecteAUnPointDeVente, typesMouvementAutorises } from "@hotel-chicago/regles";
+import { piecesDepuisColis, roleAffecteAUnPointDeVente, typesMouvementAutorises, libelleQuantite } from "@hotel-chicago/regles";
 import { RepartitionStock, type DonneesRepartition } from "../components/RepartitionStock";
 import { CarteEtiquettes } from "../components/CarteEtiquettes";
 import { PanneauFormulaire } from "../components/PanneauFormulaire";
@@ -440,10 +440,10 @@ export function EcranStock({ client, role, interfaceImprimante = null, utilisate
                       <tr key={p.id} className={niveau === "epuise" ? "ligne-danger" : niveau === "bas" ? "ligne-alerte" : ""}>
                         <td className="hc-text-body-strong">{p.nom}</td>
                         <td className="texte-discret">{p.categorie || "—"}</td>
-                        <td>{formatMontant(p.prix, p.devise)}</td>
+                        <td>{p.typeProduit === "MATIERE" ? "Matière" : formatMontant(p.prix, p.devise)}</td>
                         <td>
                           <span className={`stock-valeur stock-valeur--${niveau}`}>
-                            {stock}
+                            {libelleQuantite(stock, p.unite)}
                           </span>
                         </td>
                         <td className="texte-discret">{seuil > 0 ? seuil : "—"}</td>

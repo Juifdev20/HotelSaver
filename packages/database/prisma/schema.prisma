@@ -77,6 +77,8 @@ enum StatutLicence {
 enum TypeProduit {
   ARTICLE
   PLAT
+  /// Lot 6.2 : matière première du restaurant (viande, poulet, huile…) — stockée et livrée, jamais vendue au comptoir.
+  MATIERE
 }
 
 /// Cycle de vie d'une ligne de commande en cuisine.
@@ -777,6 +779,8 @@ model Produit {
   // « 10 casiers » à l'entrée = 10 × piecesParColis pièces ; prix d'achat d'un colis ÷ piecesParColis = prix d'achat à la pièce.
   nomColis            String?
   piecesParColis      Int?
+  /// Lot 6.2 : unité de la quantité (kg, L, sac… — liste UNITES_MATIERE de packages/regles). null = à la pièce.
+  unite               String?
   historiquePrix      HistoriquePrix[]
   stocksEmplacement   StockEmplacement[]
   mouvementsStock     MouvementStock[]

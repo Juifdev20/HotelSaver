@@ -52,7 +52,12 @@ import {
   MESSAGE_REFUS_RESERVE,
   MESSAGE_TRANSFERT_DEJA_TRAITE,
   peutAnnulerDemande,
-  peutEnregistrerLivraison,
+  peutEnregistrerAchat,
+  raisonRefusLivraison,
+  estVendable,
+  MESSAGE_MATIERE_NON_VENDUE,
+  raisonRefusPrixProduit,
+  raisonRefusUnite,
   peutEnvoyer,
   peutRecevoir,
   raisonRefusDemande,
@@ -214,11 +219,15 @@ export class Ecritures {
     const plafonds = u.abonnement?.plafondsEssai;
     if (plafonds && this.s.lister("Produit").length >= plafonds.produits) throw erreur(400, messagePlafondEssai.produits(plafonds.produits));
     if (d.codeBarres && this.s.lister("Produit").some((p) => p.codeBarres === d.codeBarres)) throw erreur(409, "Ce code-barres est déjà associé à un autre produit.");
+    // Lot 6.2 : même contrôle du prix et de l'unité que le serveur (0 permis pour une matière seulement).
+    const refusPrix = raisonRefusPrixProduit(d.typeProduit, Number(d.prix)) ?? raisonRefusUnite(d.unite);
+    if (refusPrix) throw erreur(400, refusPrix);
     const produit = this.base({
       id: uuid(), nom: d.nom, categorie: d.categorie, prix: String(d.prix), devise: d.devise, typeProduit: d.typeProduit ?? "ARTICLE", photo: d.photo ?? null,
       stockActuel: String(d.stockActuel ?? 0), seuilAlerte: String(d.seuilAlerte ?? 0), prixAchat: d.prixAchat !== undefined ? String(d.prixAchat) : null, actif: true,
       commandableEnLigne: d.commandableEnLigne ?? false, description: d.description ?? null, portionsDisponibles: d.portionsDisponibles ?? null, codeBarres: d.codeBarres ?? null,
       ...this.conditionnement(d.nomColis, d.piecesParColis),
+      unite: d.unite ?? null,
     });
     await this.agir([this.ecrire("Produit", produit)], this.creation("Produit", produit, d));
     return produit;
@@ -228,6 +237,13 @@ export class Ecritures {
     exigerRole(this.ctx.utilisateur(), "PATRON", "COMPTABLE");
     const produit = this.s.obtenir("Produit", id);
     if (!produit) throw erreur(404, `Aucun produit trouvé avec l'identifiant ${id}.`);
+    const prixVise = d.prix ?? (produit.prix == null ? undefined : produit.prix);
+    if ((d.prix !== undefined || d.typeProduit !== undefined) && prixVise !== undefined) {
+      const refusPrix = raisonRefusPrixProduit(d.typeProduit ?? produit.typeProduit, Number(prixVise));
+      if (refusPrix) throw erreur(400, refusPrix);
+    }
+    const refusUnite = raisonRefusUnite(d.unite);
+    if (refusUnite) throw erreur(400, refusUnite);
     const champs: Doc = { ...d };
     if (d.nomColis !== undefined || d.piecesParColis !== undefined) {
       Object.assign(
@@ -470,7 +486,11 @@ export class Ecritures {
 
   async creerLivraison(d: { fournisseurId?: string; pointDeVenteId: string; reference?: string; note?: string; lignes: { produitId: string; quantite: number; colis?: number; prixAchatUnitaire?: number }[] }) {
     const u = this.ctx.utilisateur();
-    if (!peutEnregistrerLivraison(u.role)) throw erreur(403, MESSAGE_LIVRAISON_RESERVEE);
+    if (!peutEnregistrerAchat(u.role)) throw erreur(403, MESSAGE_LIVRAISON_RESERVEE);
+    // Lot 6.2 : le restaurant enregistre seulement ses achats de matières, livrés chez lui (comme le serveur).
+    const refusAchat = raisonRefusLivraison(u.role, { pointDeVenteId: u.pointDeVenteId, pointDeVentePrincipalId: this.principal() }, d.pointDeVenteId,
+      d.lignes.map((l) => ({ typeProduit: this.s.obtenir("Produit", l.produitId)?.typeProduit ?? null })));
+    if (refusAchat) throw erreur(403, refusAchat);
     const produits = this.articles(d.lignes);
     const fournisseur = d.fournisseurId ? this.s.obtenir("Fournisseur", d.fournisseurId) : undefined;
     if (d.fournisseurId && !fournisseur) throw erreur(400, MESSAGE_FOURNISSEUR_INCONNU);
@@ -760,6 +780,7 @@ export class Ecritures {
     const produit = this.v.produit(d.produitId);
     if (!produit) throw erreur(404, `Aucun produit trouvé avec l'identifiant ${d.produitId}.`);
     if (!produit.actif) throw erreur(409, `Le produit "${produit.nom}" n'est plus disponible à la vente.`);
+    if (!estVendable(produit)) throw erreur(400, MESSAGE_MATIERE_NON_VENDUE);
     const quantite = Number(d.quantite);
     if (!(quantite > 0)) throw erreur(400, "La quantité doit être positive.");
     const estPlat = produit.typeProduit === "PLAT";

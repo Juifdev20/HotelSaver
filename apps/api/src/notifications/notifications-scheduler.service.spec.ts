@@ -144,6 +144,6 @@ describe("NotificationsSchedulerService.rappelsStock — le rappel des 24 h", ()
     const { service, prisma } = creer();
     prisma.hotel.findMany.mockResolvedValue([{ id: "hotel-A" }]);
     await service.rappelsStock(MAINTENANT);
-    expect(prisma.produit.findMany.mock.calls[0][0].where).toEqual({ hotelId: "hotel-A", actif: true, typeProduit: "ARTICLE" });
+    expect(prisma.produit.findMany.mock.calls[0][0].where).toEqual({ hotelId: "hotel-A", actif: true, typeProduit: { in: ["ARTICLE", "MATIERE"] } });
   });
 });

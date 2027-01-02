@@ -721,6 +721,35 @@ decrire("Appareils hors ligne face au vrai serveur", () => {
     await p.utilisateur.update({ where: { id: cuisinier.id }, data: { actif: false } });
   });
 
+  it("lot 6.2 — le restaurant achète 12,5 kg de poulet sans connexion : le stock du restaurant monte sur le serveur, le comptable est prévenu ; le poulet ne se vend pas", async () => {
+    const resto = await p.pointDeVente.create({ data: { hotelId: A.hotelId, nom: "Restaurant 62-A", type: "RESTAURANT" } });
+    const poulet = await p.produit.create({ data: { hotelId: A.hotelId, nom: "Poulet 62-A", categorie: "Viandes", prix: 0, devise: "USD", typeProduit: "MATIERE", unite: "kg" } });
+    const chef = await p.utilisateur.create({ data: { hotelId: A.hotelId, nom: "Chef A", role: "RESTAURANT", supabaseAuthId: "A-auth-chef", email: "A-auth-chef@exemple.test", pointDeVenteId: resto.id } });
+    const m = await ouvrirMiroir({
+      persistance: new PersistanceMemoire(), baseUrl: url, getAccessToken: () => jwt.sign({ sub: "A-auth-chef", dev: "K62" }, SECRET),
+      utilisateur: () => ({ userId: chef.id, hotelId: A.hotelId, role: "RESTAURANT", nom: "Chef A", pointDeVenteId: resto.id }) as any,
+    });
+    appareils.push(m);
+    await synchroniser(m);
+    coupes.add("K62");
+    const achat = await m.client.creerLivraison({ pointDeVenteId: resto.id, lignes: [{ produitId: poulet.id, quantite: 12.5, prixAchatUnitaire: 4 }] });
+    await expect(m.client.creerLivraison({ pointDeVenteId: A.pointDeVenteId, lignes: [{ produitId: poulet.id, quantite: 1 }] })).rejects.toThrow(/achats livrés chez lui/);
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(m);
+    expect(await m.actionsEnAttente()).toBe(0);
+    expect(await p.livraisonStock.findUnique({ where: { id: achat.id } })).toMatchObject({ hotelId: A.hotelId, pointDeVenteId: resto.id, statut: "ENREGISTREE", creeParNom: "Chef A" });
+    expect(Number((await p.stockEmplacement.findUnique({ where: { id: `${poulet.id}:${resto.id}` } })).quantite)).toBe(12.5);
+    expect(Number((await p.produit.findUnique({ where: { id: poulet.id } })).stockActuel)).toBe(12.5);
+
+    // Le comptoir ne peut pas vendre une matière, ni en ligne ni hors ligne.
+    const caf = await creerAppareil("C62", A, "caf");
+    await synchroniser(caf);
+    const compte = await caf.client.ouvrirCompteCafeteria({ tableOuNom: "Table 62" });
+    await expect(caf.client.ajouterLigne(compte.id, { sousCompteId: compte.sousComptes[0].id, produitId: poulet.id, quantite: 1 })).rejects.toThrow(/ne se vend pas/);
+    await p.utilisateur.update({ where: { id: chef.id }, data: { actif: false } });
+  });
+
   it("deux changements d'état d'une chambre faits hors ligne, l'un sur l'autre : aucun faux conflit", async () => {
     const recep = await creerAppareil("R6", A, "recep");
     await synchroniser(recep);

@@ -4,7 +4,7 @@ import { PRISMA } from "../prisma/prisma.module";
 import { CreateProduitDto } from "./dto/create-produit.dto";
 import { UpdateProduitDto } from "./dto/update-produit.dto";
 import { FindProduitsQueryDto } from "./dto/find-produits.query.dto";
-import { emplacementSepare, messagePlafondEssai, raisonRefusConditionnement, type PosteDeVente } from "@hotel-chicago/regles";
+import { emplacementSepare, messagePlafondEssai, raisonRefusConditionnement, type PosteDeVente, raisonRefusPrixProduit } from "@hotel-chicago/regles";
 import { plafondsEssaiDe } from "../common/abonnement/plafonds-essai";
 
 /** Auteur d'un changement de prix (historique). */
@@ -84,6 +84,8 @@ export class ProduitsService {
     if (plafonds && (await this.prisma.produit.count({ where: { hotelId } })) >= plafonds.produits) {
       throw new BadRequestException(messagePlafondEssai.produits(plafonds.produits));
     }
+    const refusPrix = raisonRefusPrixProduit(dto.typeProduit, Number(dto.prix));
+    if (refusPrix) throw new BadRequestException(refusPrix);
     const codeBarres = ProduitsService.normaliserCode(dto.codeBarres);
     if (codeBarres && dto.typeProduit === "PLAT") {
       throw new BadRequestException("Un plat préparé n'a pas de code-barres : réservé aux articles de comptoir.");
@@ -103,6 +105,11 @@ export class ProduitsService {
             dto.piecesParColis !== undefined ? dto.piecesParColis : actuel.piecesParColis
           )
         : {};
+    const prixVise = dto.prix ?? (actuel.prix == null ? undefined : Number(actuel.prix));
+    if ((dto.prix !== undefined || dto.typeProduit !== undefined) && prixVise !== undefined) {
+      const refusPrix = raisonRefusPrixProduit(dto.typeProduit ?? actuel.typeProduit, Number(prixVise));
+      if (refusPrix) throw new BadRequestException(refusPrix);
+    }
     const devientPlat = (dto.typeProduit ?? actuel.typeProduit) === "PLAT";
     let codeBarres = ProduitsService.normaliserCode(dto.codeBarres);
     if (devientPlat && codeBarres) {

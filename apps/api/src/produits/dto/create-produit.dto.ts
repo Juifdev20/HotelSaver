@@ -1,7 +1,8 @@
 import { Devise, TypeProduit } from "@hotel-chicago/database";
 import { Type } from "class-transformer";
 import { ChampCodeBarres } from "./code-barres";
-import { IsBoolean, IsEnum, IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, IsUrl, MaxLength, Min } from "class-validator";
+import { MESSAGE_UNITE_INVALIDE, UNITES_MATIERE } from "@hotel-chicago/regles";
+import { IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, IsUrl, MaxLength, Min } from "class-validator";
 
 export class CreateProduitDto {
   @IsString()
@@ -13,7 +14,8 @@ export class CreateProduitDto {
   categorie!: string;
 
   @Type(() => Number)
-  @IsPositive({ message: "Le prix doit être un nombre positif." })
+  // Lot 6.2 : 0 accepté pour une matière (elle ne se vend pas) ; le service refuse 0 pour le reste (raisonRefusPrixProduit).
+  @Min(0, { message: "Le prix doit être un nombre positif." })
   prix!: number;
 
   @IsEnum(Devise, { message: "La devise doit être USD ou CDF." })
@@ -22,7 +24,7 @@ export class CreateProduitDto {
   /** PLAT = préparé en cuisine (photo/description, publiable sur le site, sans
    * stock compté) ; ARTICLE = produit de comptoir stocké (défaut). */
   @IsOptional()
-  @IsEnum(TypeProduit, { message: "Le type doit être ARTICLE ou PLAT." })
+  @IsEnum(TypeProduit, { message: "Le type doit être ARTICLE, PLAT ou MATIERE." })
   typeProduit?: TypeProduit;
 
   @IsOptional()
@@ -80,4 +82,9 @@ export class CreateProduitDto {
   @Type(() => Number)
   @IsInt({ message: "Le nombre de pièces par colis doit être un nombre entier." })
   piecesParColis?: number | null;
+
+  /** Lot 6.2 : unité de la quantité (kg, L…). null = à la pièce. */
+  @IsOptional()
+  @IsIn([...UNITES_MATIERE, null], { message: MESSAGE_UNITE_INVALIDE })
+  unite?: string | null;
 }

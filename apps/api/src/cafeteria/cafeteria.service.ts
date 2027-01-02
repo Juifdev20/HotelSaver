@@ -10,6 +10,8 @@ import {
   MESSAGE_COMPTE_DEJA_FERME,
   MESSAGE_CREANCE_PAYEE_ANNULATION,
   emplacementSepare,
+  estVendable,
+  MESSAGE_MATIERE_NON_VENDUE,
   encoursClient,
   normaliserTelephone,
   raisonRefusAnnulationCompte,
@@ -171,6 +173,8 @@ export class CafeteriaService {
     if (!produit.actif) {
       throw new ConflictException(`Le produit "${produit.nom}" n'est plus disponible à la vente.`);
     }
+    // Lot 6.2 : une matière première (viande, huile…) sert à préparer les plats, elle ne se vend pas.
+    if (!estVendable(produit)) throw new BadRequestException(MESSAGE_MATIERE_NON_VENDUE);
 
     // Pas de `$transaction(async tx => ...)` ici (retiré le 26/09/2026) : le
     // pooler Supabase est coincé en mode "transaction" depuis la panne du

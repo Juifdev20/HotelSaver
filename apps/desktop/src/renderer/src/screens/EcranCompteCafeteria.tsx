@@ -2,7 +2,7 @@ import * as React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClientApi, TauxChange } from "@hotel-chicago/api-client";
 import { ClientCredit, CompteCafeteria, Devise, MenuDuJour, ModePaiement, Produit, StatutLigne, LIBELLE_STATUT_LIGNE, StatutCompte, ProfilConnecte, VenteCafeteria, sousComptesVisibles, peutOperer } from "@hotel-chicago/types";
-import { personnesAEncaisser, raisonRefusAnnulationCompte, raisonRefusClientCredit } from "@hotel-chicago/regles";
+import { personnesAEncaisser, raisonRefusAnnulationCompte, raisonRefusClientCredit, estVendable } from "@hotel-chicago/regles";
 import { construireRecuVente, enteteHotel } from "@hotel-chicago/receipts";
 import { Button, formatMontant } from "@hotel-chicago/ui";
 import { attendreNumeroDefinitif, lireMontant, retrouverRecu } from "@hotel-chicago/miroir-local";
@@ -155,7 +155,7 @@ export function EcranCompteCafeteria({
     client
       .listerProduits()
       .then((liste) => {
-        setProduits(liste);
+        setProduits(liste.filter(estVendable)); // lot 6.2 : jamais de matière première à la vente
         setAvertissementCatalogue(null);
       })
       .catch(() => setAvertissementCatalogue("La liste des produits n'a pas pu être chargée : elle peut être incomplète ou périmée."));

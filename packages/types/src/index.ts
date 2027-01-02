@@ -433,6 +433,8 @@ export enum Devise {
 export enum TypeProduit {
   ARTICLE = "ARTICLE",
   PLAT = "PLAT",
+  /** Lot 6.2 : matière première du restaurant (stockée, livrée, jamais vendue au comptoir). */
+  MATIERE = "MATIERE",
 }
 
 /** Utilisateur authentifié attaché à la requête par le AuthGuard (apps/api). */
@@ -576,6 +578,8 @@ export interface Produit {
   /** Conditionnement d'achat (lot 2) : « Casier » de 24 pièces… null/absent = acheté à la pièce. */
   nomColis?: string | null;
   piecesParColis?: number | null;
+  /** Lot 6.2 : unité de la quantité (kg, L…). null = à la pièce. */
+  unite?: string | null;
   /** Présents en base (comme Chambre) mais absents jusqu'ici de ce type —
    * ajoutés pour le miroir hors ligne Cafétaria (Phase 6, 26/09/2026), voir
    * apps/mobile/src/stockage/stockageLocalMobile.ts. */

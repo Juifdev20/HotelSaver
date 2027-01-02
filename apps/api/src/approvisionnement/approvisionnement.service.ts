@@ -25,7 +25,8 @@ import {
   MESSAGE_TRANSFERT_DEJA_TRAITE,
   MESSAGE_VALIDATION_RESERVEE,
   peutAnnulerDemande,
-  peutEnregistrerLivraison,
+  peutEnregistrerAchat,
+  raisonRefusLivraison,
   peutEnvoyer,
   peutRecevoir,
   peutValiderLivraison,
@@ -92,8 +93,10 @@ export class ApprovisionnementService {
     });
   }
 
-  listerLivraisons(hotelId: string) {
-    return this.prisma.livraisonStock.findMany({ where: { hotelId }, orderBy: { createdAt: "desc" }, take: LIMITE_LISTE });
+  /** Le restaurant ne voit que les livraisons arrivées chez lui (ses achats directs) ; le magasin, le comptable et le patron, toutes. */
+  async listerLivraisons(user: UtilisateurAuthentifie) {
+    const point = user.role === Role.RESTAURANT ? (user.pointDeVenteId ?? (await this.pointsDe(user.hotelId, [])).principalId ?? "__aucun__") : null;
+    return this.prisma.livraisonStock.findMany({ where: { hotelId: user.hotelId, ...(point ? { pointDeVenteId: point } : {}) }, orderBy: { createdAt: "desc" }, take: LIMITE_LISTE });
   }
 
   /** undefined = pas un vendeur (voit tout) ; sinon le point du vendeur (« __aucun__ » s'il n'en a pas : ne voit rien). */
@@ -331,10 +334,14 @@ export class ApprovisionnementService {
   // ─────────────────────────────────────────────────────────── Livraisons
 
   async creerLivraison(dto: CreerLivraisonDto, user: UtilisateurAuthentifie) {
-    if (!peutEnregistrerLivraison(user.role)) throw new ForbiddenException(MESSAGE_LIVRAISON_RESERVEE);
+    if (!peutEnregistrerAchat(user.role)) throw new ForbiddenException(MESSAGE_LIVRAISON_RESERVEE);
     const refus = raisonRefusLignes(dto.lignes);
     if (refus) throw new BadRequestException(refus);
     const { principalId } = await this.pointsDe(user.hotelId, [dto.pointDeVenteId]);
+    // Lot 6.2 : le restaurant enregistre seulement ses achats de matières, livrés chez lui (même règle hors ligne).
+    const typesAchetes = await this.prisma.produit.findMany({ where: { hotelId: user.hotelId, id: { in: dto.lignes.map((l) => l.produitId) } }, select: { typeProduit: true } });
+    const refusAchat = raisonRefusLivraison(user.role, { pointDeVenteId: user.pointDeVenteId, pointDeVentePrincipalId: principalId }, dto.pointDeVenteId, typesAchetes);
+    if (refusAchat) throw new ForbiddenException(refusAchat);
     let fournisseurNom: string | null = null;
     if (dto.fournisseurId) {
       const fournisseur = await this.prisma.fournisseur.findFirst({ where: { id: dto.fournisseurId, hotelId: user.hotelId }, select: { nom: true } });

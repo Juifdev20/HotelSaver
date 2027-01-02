@@ -19,7 +19,7 @@ import {
   resteAPayer,
   totauxSelection,
   TOUTES_CATEGORIES,
-  type SegmentVente,
+  type SegmentVente, estVendable
 } from "@hotel-chicago/regles";
 import { Devise, peutOperer, StatutCompte, TypeProduit, type CompteCafeteria, type Produit } from "@hotel-chicago/types";
 import { evaluerScan, raisonRefusAnnulationCompte, type DernierScan } from "@hotel-chicago/regles";
@@ -103,7 +103,7 @@ export function EcranVente({ onRetour: _onRetour }: { onRetour: () => void }) {
         client.produitsPopulaires().catch(() => []),
         client.listerComptesCafeteria(StatutCompte.OUVERT),
       ]);
-      setProduits(prod);
+      setProduits(prod.filter(estVendable)); // lot 6.2 : jamais de matière première à la vente
       setPopulaires(new Map(pop.map((p) => [p.produitId, p.quantite])));
       setComptes(liste);
       setErreurChargement(null);
