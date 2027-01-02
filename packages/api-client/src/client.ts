@@ -63,6 +63,7 @@ import {
   ClotureCaisse,
   ClientCredit,
   Creance,
+  PaiementCreance,
   DeclarationPerte,
   ArgentFermeture,
   LigneFermeture,
@@ -208,6 +209,14 @@ export type DonneesEncaissement = (
   /** Identifiant de la créance créée hors ligne (le serveur le reprend s'il est libre). */
   creanceId?: string;
 };
+
+/** Lot 5.2 : le client paie son crédit (au moins un montant ; n° de transaction pour le Mobile Money). */
+export interface DonneesPaiementCreance {
+  montantUSD?: number;
+  montantCDF?: number;
+  modePaiement: "CASH" | "MOBILE_MONEY";
+  referencePaiement?: string;
+}
 
 /** Lot 5.1 : plafond de crédit d'un comptoir (null = aucun plafond). */
 export interface DonneesPlafondCredit {
@@ -493,6 +502,7 @@ export const ENTITES_PUSH = [
   "VersementCaisse",
   "DeclarationPerte",
   "ClotureCaisse",
+  "PaiementCreance",
 ] as const;
 export type EntitePush = (typeof ENTITES_PUSH)[number];
 
@@ -1102,6 +1112,16 @@ export class ClientApi {
   /** Lot 5.1 : fiches des clients à crédit (pour les retrouver quand ils reviennent). */
   async listerClientsCredit(): Promise<ClientCredit[]> {
     return this.requete<ClientCredit[]>("/credits/clients");
+  }
+
+  /** Lot 5.2 : le client paie tout ou partie de son crédit, au comptoir. */
+  async payerCreance(creanceId: string, donnees: DonneesPaiementCreance): Promise<PaiementCreance> {
+    return this.requete<PaiementCreance>(`/credits/creances/${creanceId}/payer`, { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  /** Lot 5.2 : paiements reçus (ou ceux d'un crédit). */
+  async listerPaiementsCreances(creanceId?: string): Promise<PaiementCreance[]> {
+    return this.requete<PaiementCreance[]>(`/credits/paiements${creanceId ? `?creanceId=${encodeURIComponent(creanceId)}` : ""}`);
   }
 
   /** Lot 5.1 : plafond de crédit d'un comptoir (comptable, patron). */

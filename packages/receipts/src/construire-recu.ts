@@ -1,4 +1,4 @@
-import { CompteCafeteria, Devise, Facture, ModePaiement, ProfilConnecte, Reservation, VenteCafeteria } from "@hotel-chicago/types";
+import { CompteCafeteria, Creance, Devise, Facture, ModePaiement, PaiementCreance, ProfilConnecte, Reservation, VenteCafeteria } from "@hotel-chicago/types";
 import { formatMontant } from "./format-montant";
 import { LigneRecu } from "./types";
 
@@ -87,7 +87,7 @@ function lignesReglement(donnees: {
     { type: "champ", label: "Mode de paiement", valeur: LIBELLE_MODE_PAIEMENT[donnees.modePaiement] },
   ];
   // Lot 5.1 : un reçu à crédit n'est pas payé — le client doit le savoir en le lisant.
-  if (donnees.modePaiement === ModePaiement.CREDIT) lignes.push({ type: "soustitre", texte: "*** NON PAYÉ — À RÉGLER PLUS TARD ***" });
+  if (donnees.modePaiement === ModePaiement.CREDIT) lignes.push({ type: "soustitre", texte: "*** NON PAYÉ - À RÉGLER PLUS TARD ***" });
   if (donnees.deviseRegleeParClient && donnees.montantRegleParClient) {
     lignes.push({
       type: "montant",
@@ -271,3 +271,30 @@ export function construireRecuVente(
   lignes.push(...piedDePage());
   return lignes;
 }
+
+/**
+ * Lot 5.2 : reçu remis au client qui paie son crédit — ce qu'il a payé, pour quel reçu d'origine, et ce qu'il doit encore sur ce crédit.
+ * N° de reçu = celui du crédit (le paiement n'a pas de numéro à lui) ; la date est celle du paiement.
+ */
+export function construireRecuPaiementCredit(paiement: PaiementCreance, creance: Pick<Creance, "numeroRecu" | "libelle" | "clientTelephone">, hotel: EnteteHotel, options: OptionsRecu = {}): LigneRecu[] {
+  const lignes: LigneRecu[] = [
+    ...enTete(hotel, "Paiement de crédit"),
+    ...bandeauDuplicata(options),
+    { type: "champ", label: "Date", valeur: `${formaterDate(paiement.le)} ${formaterHeure(paiement.le)}` },
+    { type: "champ", label: "Client", valeur: `${paiement.clientNom} (${creance.clientTelephone})` },
+    { type: "champ", label: "Crédit du reçu", valeur: creance.numeroRecu ?? creance.libelle },
+    { type: "champ", label: "Reçu par", valeur: paiement.recuParNom },
+  ];
+  lignes.push(...lignesTotaux(paiement.montantUSD, paiement.montantCDF, "PAYÉ"));
+  lignes.push({ type: "champ", label: "Mode de paiement", valeur: LIBELLE_MODE_PAIEMENT[paiement.modePaiement as ModePaiement] ?? paiement.modePaiement });
+  if (paiement.referencePaiement) lignes.push({ type: "champ", label: "N° de transaction", valeur: paiement.referencePaiement });
+  const resteUSD = Number(paiement.resteUSD), resteCDF = Number(paiement.resteCDF);
+  lignes.push({ type: "separateur" });
+  if (resteUSD > 0 || resteCDF > 0) {
+    if (resteUSD > 0) lignes.push({ type: "montant", libelle: "RESTE À PAYER EN USD", valeur: formatMontant(resteUSD, Devise.USD) });
+    if (resteCDF > 0) lignes.push({ type: "montant", libelle: "RESTE À PAYER EN CDF", valeur: formatMontant(resteCDF, Devise.CDF) });
+  } else lignes.push({ type: "soustitre", texte: "*** CRÉDIT SOLDÉ - MERCI ***" });
+  lignes.push(...piedDePage());
+  return lignes;
+}
+

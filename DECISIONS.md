@@ -4600,3 +4600,28 @@ montant en chiffres et en lettres, mode de paiement, trois signatures. L'applica
 - Deux appareils sans connexion peuvent chacun accorder un crédit au même client sans voir l'autre : le plafond peut alors être dépassé.
 - Vérifié : tests unitaires (regles, API, miroir-local, receipts) et typecheck de toutes les applications ; migration appliquée sur Test.
   NON vérifié : tests sur vraie base (`isolation`, `appareil`, scénario « lot 5.1 » écrit) et écrans à l'usage.
+
+## 02/01/2027 — Grands hôtels, lot 5, étape 2 : paiement des crédits (recouvrement)
+
+**Décisions.**
+- **Le client paie au comptoir** (vendeur CAFETARIA / RESTAURANT du comptoir du crédit, ou le patron s'il opère) : tout ou partie, en espèces
+  ou Mobile Money (n° de transaction). Nouvelle table `PaiementCreance` (montants, mode, reçu par, reste dû après, heure du geste).
+  La créance suit (`apresPaiement`) : montants payés, historique « PAIEMENT », **SOLDEE** (avec `soldeeLe`) quand il ne reste rien.
+  Refus : plus que le reste (`messagePaiementTropEleve`), crédit soldé ou annulé, autre comptoir (`raisonRefusRolePaiementCreance`).
+- **Compté le jour où le client paie** : la fermeture de journée du comptoir ajoute ses paiements du jour aux espèces ou au Mobile Money
+  (`argentDeLaJournee(…, paiementsCredits)`, nouvelle ligne `recouvrements`, pas dans les ventes) ; ils portent ensuite `fermetureId`
+  (remis à vide si la journée est rouverte). L'argent arrive donc à la caisse centrale par le versement de la fermeture, sans rien de plus.
+- **Le comptoir d'une créance et d'un paiement est toujours un vrai point** (le principal quand les articles n'en portent pas) : correction
+  du lot 5.1, où une créance du comptoir principal restait sans point et n'apparaissait pas chez son vendeur.
+- **Hors ligne** : nouveau type `PaiementCreance` (création, identifiant repris par le serveur s'il est libre). Le serveur verrouille la créance
+  (deux paiements simultanés ne dépassent pas le reste) ; un paiement fait sans connexion est toujours enregistré (l'argent a été reçu),
+  même si un autre appareil a soldé le crédit entre-temps (payé > montant, statut SOLDEE).
+- **Reçu de paiement** (`construireRecuPaiementCredit`) : payé, mode, n° de transaction, reste à payer ou « CRÉDIT SOLDÉ », imprimable
+  depuis l'écran « Crédits » (bureau et mobile), qui gagne l'onglet « Paiements reçus ». Le ticket du crédit n'utilise plus le tiret long,
+  que l'imprimante ne sait pas imprimer.
+
+**Limites assumées.**
+- Un paiement ne s'annule pas encore (une erreur se corrige par la réouverture de la journée et un ajustement manuel) ; pas de paiement à la
+  caisse centrale directement (le client paie au comptoir).
+- Vérifié : tests unitaires (regles, API, miroir-local, receipts) et typecheck de toutes les applications ; migration appliquée sur Test.
+  NON vérifié : tests sur vraie base (`isolation`, `appareil` — scénario « lot 5.1 » prolongé) et écrans à l'usage.

@@ -1,8 +1,21 @@
 import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { Role, type Creance, type PointDeVente } from "@hotel-chicago/types";
-import { ancienneteJours, creanciers, LIBELLE_STATUT_CREANCE, MESSAGE_PLAFOND_INVALIDE, resteDu, type StatutCreance } from "@hotel-chicago/regles";
+import { Role, peutOperer, type Creance, type PaiementCreance, type PointDeVente } from "@hotel-chicago/types";
+import {
+  ancienneteJours,
+  creanciers,
+  LIBELLE_STATUT_CREANCE,
+  lireMontant,
+  MESSAGE_PLAFOND_INVALIDE,
+  raisonRefusPaiementCreance,
+  raisonRefusRolePaiementCreance,
+  resteDu,
+  type StatutCreance,
+} from "@hotel-chicago/regles";
+import { construireRecuPaiementCredit, enteteHotel } from "@hotel-chicago/receipts";
+import { ApercuRecu } from "../composants/ApercuRecu";
+import { imprimerLignes } from "../impression/imprimante";
 import { couleurs, espacements, rayons } from "../tokens";
 import { EnteteMobile } from "../composants/EnteteMobile";
 import { EnteteRetour } from "../composants/EnteteRetour";
@@ -13,7 +26,8 @@ import { messageErreur } from "../messagesErreur";
  * Lot 5.1 : les crédits accordés aux clients (créances) — qui doit combien, depuis quand, pour quels reçus. Le comptable et le patron
  * règlent aussi le plafond de chaque comptoir (même écran que le bureau).
  */
-type Onglet = "clients" | "toutes" | "plafonds";
+type Onglet = "clients" | "toutes" | "paiements" | "plafonds";
+type Paiement = { creance: Creance; USD: string; CDF: string; mode: "CASH" | "MOBILE_MONEY"; reference: string };
 
 const montant = (n: number, d: "USD" | "CDF") => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${d === "USD" ? "$" : "FC"}`;
 const deux = (usd: number, cdf: number) => [cdf ? montant(cdf, "CDF") : "", usd ? montant(usd, "USD") : ""].filter(Boolean).join(" + ") || "0";
@@ -25,6 +39,10 @@ export function EcranCredits({ onRetour }: { onRetour: () => void }) {
   const { client, utilisateur } = useSession();
   const reglePlafond = utilisateur.role === Role.COMPTABLE || utilisateur.role === Role.PATRON;
   const [creances, setCreances] = useState<Creance[]>([]);
+  const [paiements, setPaiements] = useState<PaiementCreance[]>([]);
+  const [paiement, setPaiement] = useState<Paiement | null>(null);
+  const [recu, setRecu] = useState<{ paiement: PaiementCreance; creance: Creance } | null>(null);
+  const recoitPaiement = (c: Creance) => c.statut === "OUVERTE" && peutOperer(utilisateur) && raisonRefusRolePaiementCreance(utilisateur.role, utilisateur, c.pointDeVenteId) === null;
   const [points, setPoints] = useState<PointDeVente[]>([]);
   const [saisie, setSaisie] = useState<Record<string, { USD: string; CDF: string }>>({});
   const [onglet, setOnglet] = useState<Onglet>("clients");
@@ -38,7 +56,9 @@ export function EcranCredits({ onRetour }: { onRetour: () => void }) {
     setChargement(true);
     setErreur(null);
     try {
-      setCreances(await client.listerCreances());
+      const [liste, recus] = await Promise.all([client.listerCreances(), client.listerPaiementsCreances()]);
+      setCreances(liste);
+      setPaiements(recus);
       if (reglePlafond) {
         const liste = (await client.listerPointsDeVente()).filter((p) => p.type !== "MAGASIN" && p.actif);
         setPoints(liste);
@@ -81,6 +101,55 @@ export function EcranCredits({ onRetour }: { onRetour: () => void }) {
     }
   }
 
+  function ouvrirPaiement(c: Creance) {
+    const r = resteDu(c);
+    setRecu(null);
+    setMessage(null);
+    setErreur(null);
+    setPaiement({ creance: c, USD: r.USD ? String(r.USD) : "", CDF: r.CDF ? String(r.CDF) : "", mode: "CASH", reference: "" });
+  }
+
+  async function enregistrerPaiement() {
+    if (!paiement) return;
+    const lire = (v: string, d: "USD" | "CDF") => {
+      if (v.trim() === "") return 0;
+      const l = lireMontant(v, d as never, { max: 1_000_000_000 });
+      return l.ok ? l.valeur : NaN;
+    };
+    const montant = { USD: lire(paiement.USD, "USD"), CDF: lire(paiement.CDF, "CDF") };
+    const refus = raisonRefusPaiementCreance(paiement.creance, montant, paiement.mode);
+    if (refus) return setErreur(refus);
+    if (paiement.mode === "MOBILE_MONEY" && !paiement.reference.trim()) return setErreur("Indiquez le n° de la transaction Mobile Money.");
+    setEnEnvoi(true);
+    setErreur(null);
+    try {
+      const p = await client.payerCreance(paiement.creance.id, {
+        montantUSD: montant.USD || undefined,
+        montantCDF: montant.CDF || undefined,
+        modePaiement: paiement.mode,
+        ...(paiement.mode === "MOBILE_MONEY" ? { referencePaiement: paiement.reference.trim() } : {}),
+      });
+      setRecu({ paiement: p, creance: paiement.creance });
+      setPaiement(null);
+      setMessage(Number(p.resteUSD) || Number(p.resteCDF) ? "Paiement enregistré. Il compte dans la recette d'aujourd'hui." : "Crédit soldé. Le paiement compte dans la recette d'aujourd'hui.");
+      await charger();
+    } catch (e) {
+      setErreur(messageErreur(e));
+    } finally {
+      setEnEnvoi(false);
+    }
+  }
+
+  async function imprimerRecu() {
+    if (!recu) return;
+    try {
+      await imprimerLignes(construireRecuPaiementCredit(recu.paiement, recu.creance, enteteHotel(utilisateur)));
+      setMessage("Reçu envoyé à l'imprimante.");
+    } catch (e) {
+      setErreur(messageErreur(e));
+    }
+  }
+
   const puce = (actif: boolean, texte: string, onPress: () => void) => (
     <Pressable key={texte} style={[styles.puce, actif && styles.puceActive]} onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: actif }}>
       <Text style={[styles.puceTexte, actif && styles.puceTexteActive]}>{texte}</Text>
@@ -102,6 +171,11 @@ export function EcranCredits({ onRetour }: { onRetour: () => void }) {
         <Text style={styles.detail}>
           Montant {deux(Number(c.montantUSD), Number(c.montantCDF))} · reste <Text style={styles.fort}>{deux(r.USD, r.CDF)}</Text>
         </Text>
+        {recoitPaiement(c) && (
+          <Pressable style={styles.bouton} onPress={() => ouvrirPaiement(c)} accessibilityRole="button">
+            <Text style={styles.boutonTexte}>Recevoir un paiement</Text>
+          </Pressable>
+        )}
       </View>
     );
   };
@@ -116,8 +190,75 @@ export function EcranCredits({ onRetour }: { onRetour: () => void }) {
         <View style={styles.puces}>
           {puce(onglet === "clients", `À payer${lignes.length ? ` (${lignes.length})` : ""}`, () => setOnglet("clients"))}
           {puce(onglet === "toutes", "Tous les crédits", () => setOnglet("toutes"))}
+          {puce(onglet === "paiements", "Paiements reçus", () => setOnglet("paiements"))}
           {reglePlafond && puce(onglet === "plafonds", "Plafonds", () => setOnglet("plafonds"))}
         </View>
+
+        {paiement && (
+          <View style={styles.carte}>
+            <Text style={styles.nom}>Paiement de {paiement.creance.clientNom}</Text>
+            <Text style={styles.detail}>
+              {paiement.creance.libelle} · reste {deux(resteDu(paiement.creance).USD, resteDu(paiement.creance).CDF)}. L'argent entre dans la recette d'aujourd'hui.
+            </Text>
+            {(["USD", "CDF"] as const)
+              .filter((d) => resteDu(paiement.creance)[d] > 0)
+              .map((d) => (
+                <View key={d}>
+                  <Text style={styles.label}>Payé en {d === "USD" ? "dollars" : "francs"}</Text>
+                  <TextInput style={styles.champ} value={paiement[d]} onChangeText={(v) => setPaiement({ ...paiement, [d]: v })} keyboardType="numeric" accessibilityLabel={`Montant payé en ${d === "USD" ? "dollars" : "francs"}`} />
+                </View>
+              ))}
+            <View style={styles.puces}>
+              {puce(paiement.mode === "CASH", "Espèces", () => setPaiement({ ...paiement, mode: "CASH" }))}
+              {puce(paiement.mode === "MOBILE_MONEY", "Mobile money", () => setPaiement({ ...paiement, mode: "MOBILE_MONEY" }))}
+            </View>
+            {paiement.mode === "MOBILE_MONEY" && (
+              <>
+                <Text style={styles.label}>N° de la transaction</Text>
+                <TextInput style={styles.champ} value={paiement.reference} onChangeText={(v) => setPaiement({ ...paiement, reference: v })} maxLength={60} accessibilityLabel="Numéro de la transaction Mobile Money" />
+              </>
+            )}
+            <Pressable style={styles.bouton} onPress={() => void enregistrerPaiement()} disabled={enEnvoi} accessibilityRole="button">
+              <Text style={styles.boutonTexte}>Enregistrer le paiement</Text>
+            </Pressable>
+            <Pressable style={styles.boutonSecondaire} onPress={() => setPaiement(null)} accessibilityRole="button">
+              <Text style={styles.boutonSecondaireTexte}>Annuler</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {recu && (
+          <View style={styles.carte}>
+            <ApercuRecu lignes={construireRecuPaiementCredit(recu.paiement, recu.creance, enteteHotel(utilisateur))} />
+            <Pressable style={styles.boutonSecondaire} onPress={() => void imprimerRecu()} accessibilityRole="button">
+              <Text style={styles.boutonSecondaireTexte}>Imprimer le reçu</Text>
+            </Pressable>
+            <Pressable style={styles.boutonSecondaire} onPress={() => setRecu(null)} accessibilityRole="button">
+              <Text style={styles.boutonSecondaireTexte}>Fermer</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {onglet === "paiements" &&
+          (paiements.length === 0 ? (
+            <Text style={styles.detail}>Aucun paiement de crédit reçu pour l'instant.</Text>
+          ) : (
+            paiements.map((p) => {
+              const c = creances.find((x) => x.id === p.creanceId);
+              return (
+                <Pressable key={p.id} style={styles.carte} onPress={() => c && setRecu({ paiement: p, creance: c })} accessibilityRole="button">
+                  <View style={styles.ligneEntete}>
+                    <Text style={styles.nom}>{p.clientNom}</Text>
+                    <Text style={styles.fort}>{deux(Number(p.montantUSD), Number(p.montantCDF))}</Text>
+                  </View>
+                  <Text style={styles.detail}>
+                    {quand(p.le)} · {p.modePaiement === "CASH" ? "espèces" : `mobile money${p.referencePaiement ? ` ${p.referencePaiement}` : ""}`} · reçu par {p.recuParNom}
+                  </Text>
+                  <Text style={styles.detail}>{Number(p.resteUSD) || Number(p.resteCDF) ? `Reste ${deux(Number(p.resteUSD), Number(p.resteCDF))}` : "Crédit soldé"}</Text>
+                </Pressable>
+              );
+            })
+          ))}
 
         {onglet === "clients" &&
           (lignes.length === 0 ? (

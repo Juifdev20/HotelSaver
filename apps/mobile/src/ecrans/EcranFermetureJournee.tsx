@@ -222,6 +222,7 @@ export function EcranFermetureJournee({ onRetour }: { onRetour: () => void }) {
                         <Text style={styles.detail}>Espèces encaissées {montant(argent[d].especes, d)} · mobile money {montant(argent[d].mobileMoney, d)}</Text>
                         {argent[d].chambres > 0 && <Text style={styles.detail}>Sur la note d'une chambre {montant(argent[d].chambres, d)}</Text>}
                         {(argent[d].credits ?? 0) > 0 && <Text style={styles.detail}>Crédits accordés (à payer par les clients) {montant(argent[d].credits ?? 0, d)}</Text>}
+                        {(argent[d].recouvrements ?? 0) > 0 && <Text style={styles.detail}>Dont crédits payés aujourd'hui {montant(argent[d].recouvrements ?? 0, d)}</Text>}
                         {argent[d].manquants > 0 && <Text style={styles.erreur}>Manquants au comptage {montant(argent[d].manquants, d)}</Text>}
                         <Text style={[styles.nom, { fontWeight: "800" }]}>Total dû {montant(argent[d].du, d)}</Text>
                         <Text style={styles.label}>Espèces remises</Text>

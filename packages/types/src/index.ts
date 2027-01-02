@@ -104,6 +104,28 @@ export interface Creance {
   syncVersion: number;
 }
 
+/** Lot 5.2 : un paiement reçu pour un crédit (recouvrement), compté dans la journée du comptoir qui l'a reçu. */
+export interface PaiementCreance {
+  id: string;
+  hotelId: string;
+  creanceId: string;
+  clientNom: string;
+  pointDeVenteId: string | null;
+  montantUSD: string;
+  montantCDF: string;
+  modePaiement: "CASH" | "MOBILE_MONEY";
+  referencePaiement: string | null;
+  recuParId: string;
+  recuParNom: string;
+  /** Resté dû après ce paiement. */
+  resteUSD: string;
+  resteCDF: string;
+  le: string;
+  fermetureId: string | null;
+  createdAt: string;
+  syncVersion: number;
+}
+
 /** Stock d'un produit dans un emplacement autre que le comptoir principal (entité synchronisée, lot 2.2). `id` = « produitId:pointDeVenteId ». */
 export interface StockEmplacement {
   id: string;
@@ -251,6 +273,8 @@ export interface ArgentFermetureDevise {
   chambres: number;
   /** Lot 5 : vendu à crédit (créance d'un client) : rien à remettre au comptoir. Absent des fiches d'avant le lot 5. */
   credits?: number;
+  /** Lot 5.2 : crédits payés aujourd'hui par les clients (déjà compris dans espèces / mobile money). Absent des fiches d'avant. */
+  recouvrements?: number;
   /** Valeur des articles manquants au comptage (prix de vente). */
   manquants: number;
   /** Total dû = espèces + mobile money + manquants. */

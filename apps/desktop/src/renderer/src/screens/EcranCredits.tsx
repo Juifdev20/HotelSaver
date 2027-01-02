@@ -1,8 +1,20 @@
 import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import type { ClientApi } from "@hotel-chicago/api-client";
-import { Devise, Role, type Creance, type PointDeVente, type ProfilConnecte } from "@hotel-chicago/types";
-import { ancienneteJours, creanciers, LIBELLE_STATUT_CREANCE, MESSAGE_PLAFOND_INVALIDE, resteDu, type StatutCreance } from "@hotel-chicago/regles";
+import { Devise, Role, peutOperer, type Creance, type PaiementCreance, type PointDeVente, type ProfilConnecte } from "@hotel-chicago/types";
+import {
+  ancienneteJours,
+  creanciers,
+  LIBELLE_STATUT_CREANCE,
+  MESSAGE_PLAFOND_INVALIDE,
+  raisonRefusPaiementCreance,
+  raisonRefusRolePaiementCreance,
+  resteDu,
+  type StatutCreance,
+} from "@hotel-chicago/regles";
+import { construireRecuPaiementCredit, enteteHotel } from "@hotel-chicago/receipts";
+import { lireMontant } from "@hotel-chicago/miroir-local";
+import { ApercuRecu } from "../components/ApercuRecu";
 import { Button, formatMontant } from "@hotel-chicago/ui";
 import { HandCoins, RefreshCw } from "lucide-react";
 
@@ -13,9 +25,11 @@ import { HandCoins, RefreshCw } from "lucide-react";
 interface Props {
   client: ClientApi;
   utilisateur: ProfilConnecte;
+  interfaceImprimante?: string | null;
 }
 
-type Onglet = "clients" | "toutes" | "plafonds";
+type Onglet = "clients" | "toutes" | "paiements" | "plafonds";
+type Paiement = { creance: Creance; USD: string; CDF: string; mode: "CASH" | "MOBILE_MONEY"; reference: string };
 
 function deux(usd: number, cdf: number): string {
   const parts = [usd ? formatMontant(usd, Devise.USD) : "", cdf ? formatMontant(cdf, Devise.CDF) : ""].filter(Boolean);
@@ -30,8 +44,12 @@ function jours(n: number): string {
   return n === 0 ? "aujourd'hui" : n === 1 ? "1 jour" : `${n} jours`;
 }
 
-export function EcranCredits({ client, utilisateur }: Props) {
+export function EcranCredits({ client, utilisateur, interfaceImprimante = null }: Props) {
   const [creances, setCreances] = useState<Creance[]>([]);
+  const [paiements, setPaiements] = useState<PaiementCreance[]>([]);
+  // Lot 5.2 : le paiement en cours de saisie, puis le reçu du dernier paiement (à imprimer ou à montrer).
+  const [paiement, setPaiement] = useState<Paiement | null>(null);
+  const [recu, setRecu] = useState<{ paiement: PaiementCreance; creance: Creance } | null>(null);
   const [points, setPoints] = useState<PointDeVente[]>([]);
   const [onglet, setOnglet] = useState<Onglet>("clients");
   const [ouvert, setOuvert] = useState<string | null>(null);
@@ -40,11 +58,14 @@ export function EcranCredits({ client, utilisateur }: Props) {
   const [saisie, setSaisie] = useState<Record<string, { USD: string; CDF: string }>>({});
   const [enEnvoi, setEnEnvoi] = useState<string | null>(null);
   const reglePlafond = utilisateur.role === Role.COMPTABLE || utilisateur.role === Role.PATRON;
+  const recoitPaiement = (c: Creance) => c.statut === "OUVERTE" && peutOperer(utilisateur) && raisonRefusRolePaiementCreance(utilisateur.role, utilisateur, c.pointDeVenteId) === null;
 
   async function charger() {
     setErreur(null);
     try {
-      setCreances(await client.listerCreances());
+      const [liste, recus] = await Promise.all([client.listerCreances(), client.listerPaiementsCreances()]);
+      setCreances(liste);
+      setPaiements(recus);
       if (reglePlafond) {
         const liste = (await client.listerPointsDeVente()).filter((p) => p.type !== "MAGASIN" && p.actif);
         setPoints(liste);
@@ -90,6 +111,126 @@ export function EcranCredits({ client, utilisateur }: Props) {
     }
   }
 
+  function ouvrirPaiement(c: Creance) {
+    const r = resteDu(c);
+    setRecu(null);
+    setMessage(null);
+    setErreur(null);
+    // Pré-rempli avec tout le reste : le vendeur corrige si le client ne paie qu'une partie.
+    setPaiement({ creance: c, USD: r.USD ? String(r.USD) : "", CDF: r.CDF ? String(r.CDF) : "", mode: "CASH", reference: "" });
+  }
+
+  async function enregistrerPaiement() {
+    if (!paiement) return;
+    const lire = (v: string, d: Devise) => {
+      if (v.trim() === "") return 0;
+      const l = lireMontant(v, d, { max: 1_000_000_000 });
+      return l.ok ? l.valeur : NaN;
+    };
+    const montant = { USD: lire(paiement.USD, Devise.USD), CDF: lire(paiement.CDF, Devise.CDF) };
+    const refus = raisonRefusPaiementCreance(paiement.creance, montant, paiement.mode);
+    if (refus) {
+      setErreur(refus);
+      return;
+    }
+    if (paiement.mode === "MOBILE_MONEY" && !paiement.reference.trim()) {
+      setErreur("Indiquez le n° de la transaction Mobile Money.");
+      return;
+    }
+    setEnEnvoi(paiement.creance.id);
+    setErreur(null);
+    try {
+      const p = await client.payerCreance(paiement.creance.id, {
+        montantUSD: montant.USD || undefined,
+        montantCDF: montant.CDF || undefined,
+        modePaiement: paiement.mode,
+        ...(paiement.mode === "MOBILE_MONEY" ? { referencePaiement: paiement.reference.trim() } : {}),
+      });
+      setRecu({ paiement: p, creance: paiement.creance });
+      setPaiement(null);
+      setMessage(Number(p.resteUSD) || Number(p.resteCDF) ? "Paiement enregistré. Il compte dans la recette d'aujourd'hui." : "Crédit soldé. Le paiement compte dans la recette d'aujourd'hui.");
+      await charger();
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Erreur inconnue.");
+    } finally {
+      setEnEnvoi(null);
+    }
+  }
+
+  async function imprimerRecu() {
+    if (!recu) return;
+    if (!interfaceImprimante) {
+      setMessage("Aucune imprimante configurée — réglez-la depuis Réglages > Imprimante.");
+      return;
+    }
+    try {
+      await window.hotelChicago.imprimer(interfaceImprimante, construireRecuPaiementCredit(recu.paiement, recu.creance, enteteHotel(utilisateur)));
+      setMessage("Reçu envoyé à l'imprimante.");
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Impression impossible.");
+    }
+  }
+
+  const formulairePaiement = paiement && (
+    <div className="carte-formulaire" style={{ maxWidth: 560, marginTop: "var(--hc-space-3)" }}>
+      <p className="hc-text-label">
+        Paiement de {paiement.creance.clientNom} — {paiement.creance.libelle}
+      </p>
+      <p className="hc-text-body texte-discret">
+        Reste à payer : <strong>{deux(resteDu(paiement.creance).USD, resteDu(paiement.creance).CDF)}</strong>. L'argent entre dans la recette d'aujourd'hui.
+      </p>
+      <div className="formulaire" style={{ display: "flex", flexDirection: "column", gap: "var(--hc-space-2)" }}>
+        {(["USD", "CDF"] as const)
+          .filter((d) => resteDu(paiement.creance)[d] > 0)
+          .map((d) => (
+            <React.Fragment key={d}>
+              <label className="hc-text-label" htmlFor={`paye-${d}`}>
+                Payé en {d === "USD" ? "dollars" : "francs"}
+              </label>
+              <input id={`paye-${d}`} type="text" inputMode="decimal" value={paiement[d]} onChange={(e) => setPaiement({ ...paiement, [d]: e.target.value })} />
+            </React.Fragment>
+          ))}
+        <div className="puces" role="group" aria-label="Mode de paiement">
+          {(["CASH", "MOBILE_MONEY"] as const).map((m) => (
+            <button key={m} type="button" className="puce" aria-pressed={paiement.mode === m} onClick={() => setPaiement({ ...paiement, mode: m })}>
+              {m === "CASH" ? "Espèces" : "Mobile money"}
+            </button>
+          ))}
+        </div>
+        {paiement.mode === "MOBILE_MONEY" && (
+          <>
+            <label className="hc-text-label" htmlFor="paye-reference">
+              N° de la transaction
+            </label>
+            <input id="paye-reference" type="text" value={paiement.reference} maxLength={60} onChange={(e) => setPaiement({ ...paiement, reference: e.target.value })} />
+          </>
+        )}
+        <div style={{ display: "flex", gap: "var(--hc-space-2)" }}>
+          <Button type="button" onClick={enregistrerPaiement} disabled={enEnvoi !== null}>
+            Enregistrer le paiement
+          </Button>
+          <Button type="button" variant="secondary" onClick={() => setPaiement(null)}>
+            Annuler
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const blocRecu = recu && (
+    <div className="carte-formulaire" style={{ maxWidth: 420, marginTop: "var(--hc-space-3)" }}>
+      <ApercuRecu lignes={construireRecuPaiementCredit(recu.paiement, recu.creance, enteteHotel(utilisateur))} />
+      <div style={{ display: "flex", gap: "var(--hc-space-2)", marginTop: "var(--hc-space-2)" }}>
+        <Button type="button" variant="secondary" onClick={imprimerRecu}>
+          Imprimer le reçu
+        </Button>
+        <Button type="button" variant="secondary" onClick={() => setRecu(null)}>
+          Fermer
+        </Button>
+      </div>
+    </div>
+  );
+
   const tableauCreances = (liste: Creance[]) => (
     <table className="tableau tableau--dense">
       <thead>
@@ -101,6 +242,7 @@ export function EcranCredits({ client, utilisateur }: Props) {
           <th style={{ textAlign: "right" }}>Montant</th>
           <th style={{ textAlign: "right" }}>Reste à payer</th>
           <th>État</th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
@@ -122,6 +264,13 @@ export function EcranCredits({ client, utilisateur }: Props) {
                 <strong>{deux(r.USD, r.CDF)}</strong>
               </td>
               <td>{LIBELLE_STATUT_CREANCE[c.statut as StatutCreance] ?? c.statut}</td>
+              <td style={{ textAlign: "right" }}>
+                {recoitPaiement(c) && (
+                  <Button type="button" size="sm" onClick={() => ouvrirPaiement(c)}>
+                    Recevoir un paiement
+                  </Button>
+                )}
+              </td>
             </tr>
           );
         })}
@@ -148,10 +297,14 @@ export function EcranCredits({ client, utilisateur }: Props) {
           À payer{lignes.length ? ` (${lignes.length})` : ""}
         </button>
         <button type="button" className="puce" aria-pressed={onglet === "toutes"} onClick={() => setOnglet("toutes")}>Tous les crédits</button>
+        <button type="button" className="puce" aria-pressed={onglet === "paiements"} onClick={() => setOnglet("paiements")}>Paiements reçus</button>
         {reglePlafond && (
           <button type="button" className="puce" aria-pressed={onglet === "plafonds"} onClick={() => setOnglet("plafonds")}>Plafonds</button>
         )}
       </div>
+
+      {formulairePaiement}
+      {blocRecu}
 
       {onglet === "clients" &&
         (lignes.length === 0 ? (
@@ -212,6 +365,54 @@ export function EcranCredits({ client, utilisateur }: Props) {
         ))}
 
       {onglet === "toutes" && (creances.length === 0 ? <p className="hc-text-body texte-discret">Aucun crédit pour l'instant.</p> : <div className="carte-tableau">{tableauCreances(creances)}</div>)}
+
+      {onglet === "paiements" &&
+        (paiements.length === 0 ? (
+          <p className="hc-text-body texte-discret">Aucun paiement de crédit reçu pour l'instant.</p>
+        ) : (
+          <div className="carte-tableau">
+            <table className="tableau tableau--dense">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Client</th>
+                  <th style={{ textAlign: "right" }}>Payé</th>
+                  <th>Mode</th>
+                  <th>Reçu par</th>
+                  <th style={{ textAlign: "right" }}>Reste</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {paiements.map((p) => {
+                  const c = creances.find((x) => x.id === p.creanceId);
+                  return (
+                    <tr key={p.id}>
+                      <td>{date(p.le)}</td>
+                      <td>{p.clientNom}</td>
+                      <td style={{ textAlign: "right" }}>
+                        <strong>{deux(Number(p.montantUSD), Number(p.montantCDF))}</strong>
+                      </td>
+                      <td>
+                        {p.modePaiement === "CASH" ? "Espèces" : "Mobile money"}
+                        {p.referencePaiement ? <span className="texte-discret"> · {p.referencePaiement}</span> : null}
+                      </td>
+                      <td>{p.recuParNom}</td>
+                      <td style={{ textAlign: "right" }}>{Number(p.resteUSD) || Number(p.resteCDF) ? deux(Number(p.resteUSD), Number(p.resteCDF)) : "Soldé"}</td>
+                      <td style={{ textAlign: "right" }}>
+                        {c && (
+                          <Button type="button" size="sm" variant="secondary" onClick={() => setRecu({ paiement: p, creance: c })}>
+                            Reçu
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ))}
 
       {onglet === "plafonds" && reglePlafond && (
         <>

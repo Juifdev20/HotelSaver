@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { IsNumber, IsOptional, Max, Min, ValidateIf } from "class-validator";
 import { MESSAGE_PLAFOND_INVALIDE } from "@hotel-chicago/regles";
 import { Role, UtilisateurAuthentifie } from "@hotel-chicago/types";
@@ -7,7 +7,9 @@ import { RolesGuard } from "../common/guards/roles.guard";
 import { Roles } from "../common/decorators/roles.decorator";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { Fonction } from "../common/decorators/fonction.decorator";
+import { Operationnel } from "../common/decorators/operationnel.decorator";
 import { CreditsService } from "./credits.service";
+import { PayerCreanceDto } from "./dto/payer-creance.dto";
 
 export class PlafondCreditDto {
   @IsOptional()
@@ -44,6 +46,21 @@ export class CreditsController {
   @Roles(...LECTEURS)
   clients(@CurrentUser() u: UtilisateurAuthentifie) {
     return this.service.listerClients(u);
+  }
+
+  /** Lot 5.2 : les paiements reçus (ou ceux d'un crédit). */
+  @Get("paiements")
+  @Roles(...LECTEURS)
+  paiements(@CurrentUser() u: UtilisateurAuthentifie, @Query("creanceId") creanceId?: string) {
+    return this.service.listerPaiements(u, creanceId && /^[0-9a-f-]{36}$/i.test(creanceId) ? creanceId : undefined);
+  }
+
+  /** Lot 5.2 : le client paie son crédit, au comptoir (l'argent entre dans la journée de ce comptoir). */
+  @Operationnel()
+  @Post("creances/:id/payer")
+  @Roles(Role.CAFETARIA, Role.RESTAURANT, Role.PATRON)
+  payer(@Param("id", ParseUUIDPipe) id: string, @Body() dto: PayerCreanceDto, @CurrentUser() u: UtilisateurAuthentifie) {
+    return this.service.payer(u, id, dto);
   }
 
   /** Plafond de crédit d'un comptoir (ce qu'un client peut devoir au total) : comptable ou patron. */

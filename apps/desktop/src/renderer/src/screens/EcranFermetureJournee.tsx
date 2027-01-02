@@ -453,6 +453,7 @@ function BlocArgent({ argent, especes, onEspeces }: { argent: ArgentFermeture; e
           {ligne("Ventes de la journée", "ventes", { discret: true })}
           {ligne("Mis sur la note d'une chambre", "chambres", { discret: true })}
           {devises.some((d) => argent[d].credits) ? ligne("Crédits accordés (à payer par les clients)", "credits", { discret: true }) : null}
+          {devises.some((d) => argent[d].recouvrements) ? ligne("Dont crédits payés aujourd'hui par les clients", "recouvrements", { discret: true }) : null}
           {ligne("Espèces encaissées", "especes")}
           {ligne("Mobile money", "mobileMoney")}
           {ligne("Manquants au comptage (prix de vente)", "manquants")}

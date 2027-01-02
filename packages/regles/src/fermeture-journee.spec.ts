@@ -79,7 +79,7 @@ describe("fermeture de journée", () => {
     const lignes = [{ ecart: -2, prix: 2500, devise: "CDF" as const }, { ecart: 1, prix: 1, devise: "USD" as const }];
     const a = argentDeLaJournee(recus, lignes, { CDF: 25000, USD: 0 });
     expect(a.nombreRecus).toBe(5);
-    expect(a.CDF).toEqual({ ventes: 21500, especes: 24000, mobileMoney: 0, chambres: 7500, credits: 4000, manquants: 5000, du: 29000, especesRemises: 25000, remis: 25000, difference: -4000 });
+    expect(a.CDF).toEqual({ ventes: 21500, especes: 24000, mobileMoney: 0, chambres: 7500, credits: 4000, recouvrements: 0, manquants: 5000, du: 29000, especesRemises: 25000, remis: 25000, difference: -4000 });
     expect(a.USD).toMatchObject({ ventes: 8, especes: 0, mobileMoney: 3, manquants: 0, du: 3, remis: 3, difference: 0 });
     expect(aUneDifference(a)).toBe(true);
     expect(raisonRefusArgent(a, { CDF: 25000 })).toBe(MESSAGE_MOTIF_DIFFERENCE);

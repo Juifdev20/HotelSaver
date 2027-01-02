@@ -11,7 +11,7 @@ const vendeurVip = { userId: "u-vip", supabaseAuthId: "b", role: Role.CAFETARIA,
 const comptable = { userId: "u-cpt", supabaseAuthId: "c", role: Role.COMPTABLE, nom: "Cpt", hotelId: HOTEL, pointDeVentePrincipalId: PRINCIPAL } as any;
 
 /** VIP : 30 Primus à 2 500 FC (ligne d'emplacement), 20 vendues aujourd'hui, 2 reçus en espèces (50 000 FC). */
-function creer(options: { comptesOuverts?: string[]; derniere?: { id: string; fin: Date } | null } = {}) {
+function creer(options: { comptesOuverts?: string[]; derniere?: { id: string; fin: Date } | null; paiements?: any[] } = {}) {
   const crees: any[] = [];
   const prisma: any = {
     $executeRaw: jest.fn().mockResolvedValue(1),
@@ -42,6 +42,7 @@ function creer(options: { comptesOuverts?: string[]; derniere?: { id: string; fi
     produit: { findMany: jest.fn().mockResolvedValue([{ id: "p", nom: "Primus", prix: "2500", devise: "CDF", stockActuel: "100" }]) },
     stockEmplacement: { findMany: jest.fn().mockResolvedValue([{ produitId: "p", pointDeVenteId: VIP, quantite: "10" }]) },
     ligneCommande: { findMany: jest.fn().mockResolvedValue((options.comptesOuverts ?? []).map((t) => ({ sousCompte: { compte: { tableOuNom: t } } }))) },
+    paiementCreance: { findMany: jest.fn().mockResolvedValue(options.paiements ?? []), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     utilisateur: { groupBy: jest.fn().mockResolvedValue([{ role: "PATRON" }, { role: "COMPTABLE" }, { role: "CAFETARIA" }]) },
   };
   prisma.fermetureJournee.create.mockImplementation(async ({ data }: any) => {
@@ -58,6 +59,14 @@ function creer(options: { comptesOuverts?: string[]; derniere?: { id: string; fi
 }
 
 describe("FermeturesService (lot 3)", () => {
+  it("lot 5.2 : un crédit payé aujourd'hui entre dans l'argent à remettre et porte ensuite cette fermeture", async () => {
+    const { service, prisma } = creer({ paiements: [{ modePaiement: "CASH", montantUSD: "0", montantCDF: "5000" }] });
+    const f: any = await service.fermer({ pointDeVenteId: VIP, comptages: [{ produitId: "p", compte: 10 }], especesCDF: 55000 }, vendeurVip);
+    expect(f.argent.CDF).toMatchObject({ ventes: 50000, recouvrements: 5000, du: 55000, difference: 0 });
+    expect(prisma.paiementCreance.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ hotelId: HOTEL, fermetureId: null, pointDeVenteId: VIP }) }));
+    expect(prisma.paiementCreance.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ pointDeVenteId: VIP, fermetureId: null }), data: expect.objectContaining({ fermetureId: "f-1" }) }));
+  });
+
   it("un vendeur ne ferme que SON point", async () => {
     const { service } = creer();
     await expect(service.fermer({ pointDeVenteId: PRINCIPAL }, vendeurVip)).rejects.toThrow(new ForbiddenException(MESSAGE_FERMETURE_AUTRE_POINT));

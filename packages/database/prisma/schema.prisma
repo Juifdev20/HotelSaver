@@ -202,6 +202,7 @@ model Hotel {
   cloturesCaisse             ClotureCaisse[]
   clientsCredit              ClientCredit[]
   creances                   Creance[]
+  paiementsCreances          PaiementCreance[]
   historiquePrix       HistoriquePrix[]
   chambres             Chambre[]
   clients              Client[]
@@ -1717,7 +1718,38 @@ model Creance {
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   syncVersion     Int          @default(1)
+  paiements       PaiementCreance[]
 
   @@index([hotelId, statut])
   @@index([clientId])
+}
+
+/// Lot 5.2 : un paiement reçu pour un crédit (recouvrement). Compté dans la journée du comptoir qui le reçoit (fermetureId à sa fermeture).
+model PaiementCreance {
+  id                String    @id @default(uuid())
+  hotel             Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId           String
+  creance           Creance   @relation(fields: [creanceId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  creanceId         String
+  clientNom         String
+  /// Le vrai comptoir (jamais vide : le principal s'il n'y en a pas d'autre).
+  pointDeVenteId    String?
+  montantUSD        Decimal   @default(0)
+  montantCDF        Decimal   @default(0)
+  /// CASH | MOBILE_MONEY
+  modePaiement      String    @default("CASH")
+  referencePaiement String?
+  recuParId         String
+  recuParNom        String
+  resteUSD          Decimal   @default(0)
+  resteCDF          Decimal   @default(0)
+  /// Heure du geste (sur l'appareil, pour un paiement fait sans connexion).
+  le                DateTime  @default(now())
+  fermetureId       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  syncVersion       Int       @default(1)
+
+  @@index([hotelId, pointDeVenteId, fermetureId])
+  @@index([creanceId])
 }

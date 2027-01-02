@@ -340,14 +340,17 @@ export class CafeteriaService {
     // Lot 5 : vente à crédit — client obligatoire ; plafond du comptoir (pas opposé à une vente déjà faite sans connexion).
     const credit = dto.modePaiement === "CREDIT";
     let clientExistant: { id: string } | null = null;
+    // Le comptoir de la créance : toujours un vrai point (le principal si les articles n'en portent pas), pour que son vendeur la voie.
+    let pointCredit: string | null = null;
     if (credit) {
       const refus = raisonRefusEncaissementCredit(dto) ?? raisonRefusClientCredit(dto.credit);
       if (refus) throw new BadRequestException(refus);
       clientExistant = await this.prisma.clientCredit.findUnique({ where: { hotelId_telephone: { hotelId, telephone: normaliserTelephone(dto.credit!.telephone) } }, select: { id: true } });
+      const lignesReglees = personne ? personne.lignes : toutesLesLignes;
+      const pointId = pointDesLignes(lignesReglees) ?? (await this.prisma.hotel.findUnique({ where: { id: hotelId }, select: { pointDeVentePrincipalId: true } }))?.pointDeVentePrincipalId ?? null;
+      pointCredit = pointId;
       if (!options.horsLigne) {
-        const lignesReglees = personne ? personne.lignes : toutesLesLignes;
         const { usd, cdf } = this.sommerParDevise(lignesReglees);
-        const pointId = pointDesLignes(lignesReglees) ?? (await this.prisma.hotel.findUnique({ where: { id: hotelId }, select: { pointDeVentePrincipalId: true } }))?.pointDeVentePrincipalId;
         const point = pointId ? await this.prisma.pointDeVente.findFirst({ where: { id: pointId, hotelId }, select: { plafondCreditUSD: true, plafondCreditCDF: true } }) : null;
         if (point && clientExistant && (point.plafondCreditUSD !== null || point.plafondCreditCDF !== null)) {
           const ouvertes = await this.prisma.creance.findMany({ where: { hotelId, clientId: clientExistant.id, statut: "OUVERTE" } });
@@ -449,7 +452,7 @@ export class CafeteriaService {
           data: {
             ...(libre ? { id: dto.creanceId } : {}),
             hotelId, clientId: client.id, clientNom: client.nom, clientTelephone: client.telephone,
-            origine: "VENTE", venteId: v.id, numeroRecu: v.numeroRecu, pointDeVenteId: v.pointDeVenteId,
+            origine: "VENTE", venteId: v.id, numeroRecu: v.numeroRecu, pointDeVenteId: v.pointDeVenteId ?? pointCredit,
             libelle: `Reçu ${v.numeroRecu} — ${compte.tableOuNom}`,
             montantUSD: v.montantTotalUSD, montantCDF: v.montantTotalCDF,
             accordeeParId: userId, accordeeParNom: currentUser.nom,

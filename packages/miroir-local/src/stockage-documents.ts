@@ -17,7 +17,7 @@ export const COLLECTIONS_MIROIR: readonly EntitePull[] = [
   // Lot 4.4 : clôtures de la caisse centrale.
   "ClotureCaisse",
   // Lot 5.1 : crédits (fiches des clients, créances).
-  "ClientCredit", "Creance",
+  "ClientCredit", "Creance", "PaiementCreance",
 ];
 
 interface LigneFile extends LigneFileAttente {

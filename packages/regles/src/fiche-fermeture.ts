@@ -89,6 +89,7 @@ export function ficheDeFermeture(f: FermeturePourFiche, hotel: string, point: st
     ligneArgent("Ventes enregistrées", "ventes"),
     ...(devises.some((d) => f.argent[d].chambres) ? [ligneArgent("Dont mis sur la note d'une chambre", "chambres")] : []),
     ...(devises.some((d) => f.argent[d].credits) ? [ligneArgent("Dont crédits accordés (à payer par les clients)", "credits")] : []),
+    ...(devises.some((d) => f.argent[d].recouvrements) ? [ligneArgent("Crédits payés aujourd'hui par les clients (compris dans l'argent)", "recouvrements")] : []),
     ligneArgent("Espèces encaissées", "especes"),
     ligneArgent("Mobile money", "mobileMoney"),
     ...(devises.some((d) => f.argent[d].manquants) ? [ligneArgent("Manquants au comptage (prix de vente)", "manquants")] : []),

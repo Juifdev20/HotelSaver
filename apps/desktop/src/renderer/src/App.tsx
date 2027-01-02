@@ -804,7 +804,7 @@ export function App() {
     } else if (page === "pertes") {
       contenu = <EcranPertes client={client} utilisateur={utilisateur} />;
     } else if (page === "credits") {
-      contenu = <EcranCredits client={client} utilisateur={utilisateur} />;
+      contenu = <EcranCredits client={client} utilisateur={utilisateur} interfaceImprimante={configuration.imprimanteInterface} />;
     } else if (page === "caisse-centrale") {
       contenu = <EcranCaisseCentrale client={client} utilisateur={utilisateur} />;
     } else if (page === "suivi-comptoirs") {

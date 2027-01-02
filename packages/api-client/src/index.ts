@@ -17,6 +17,7 @@ export type {
   DonneesPaiementDepense,
   DonneesClotureCaisse,
   DonneesPlafondCredit,
+  DonneesPaiementCreance,
   DonneesVersement,
   DonneesPerte,
   ModificationReglagesHotel,

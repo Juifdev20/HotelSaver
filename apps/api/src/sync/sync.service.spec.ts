@@ -28,6 +28,7 @@ function creerPrismaMock() {
     clotureCaisse: { findMany: jest.fn().mockResolvedValue([]) },
     clientCredit: { findMany: jest.fn().mockResolvedValue([]) },
     creance: { findMany: jest.fn().mockResolvedValue([]) },
+    paiementCreance: { findMany: jest.fn().mockResolvedValue([]) },
     fermetureJournee: { findMany: jest.fn().mockResolvedValue([]) },
     fournisseur: { findMany: jest.fn().mockResolvedValue([]) },
     suppression: { findMany: jest.fn().mockResolvedValue([]) },
@@ -96,7 +97,7 @@ describe("SyncService", () => {
     };
     service = new SyncService(
       prisma, chambresService, reservationsService, produitsService, stockService, cafeteriaService, depensesService, facturesService,
-      { update: jest.fn() } as any, { emettre: jest.fn() } as any, approvisionnement, fermetures, caisse, validations
+      { update: jest.fn() } as any, { emettre: jest.fn() } as any, approvisionnement, fermetures, caisse, validations, { payer: jest.fn() } as any
     );
   });
 
@@ -501,6 +502,7 @@ describe("SyncService", () => {
           "VersementCaisse",
           "DeclarationPerte",
           "ClotureCaisse",
+          "PaiementCreance",
           "Fournisseur",
           "ClientCredit",
           "Creance",

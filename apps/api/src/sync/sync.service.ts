@@ -1,3 +1,5 @@
+import { CreditsService } from "../credits/credits.service";
+import { PayerCreanceDto } from "../credits/dto/payer-creance.dto";
 import { BadRequestException, ConflictException, HttpException, Inject, Injectable, Logger } from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
@@ -109,6 +111,7 @@ const ROLES_LECTURE: Record<EntitePull, Role[]> = {
   // Lot 5.1 : crédits (le vendeur voit les créances de son comptoir).
   ClientCredit: [Role.CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER, Role.PATRON],
   Creance: [Role.CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER, Role.PATRON],
+  PaiementCreance: [Role.CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER, Role.PATRON],
   Fournisseur: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
 };
 
@@ -142,6 +145,7 @@ const FONCTION_PAR_ENTITE: Partial<Record<TypeOperationPush | EntitePull, string
   ClotureCaisse: "CAISSE_CENTRALE",
   ClientCredit: "CAFETERIA",
   Creance: "CAFETERIA",
+  PaiementCreance: "CAFETERIA",
   // Lot 4.2 : les pertes touchent au stock de la cafétéria ; les dépenses (validées ou non) n'exigent aucune fonction.
   DeclarationPerte: "CAFETERIA",
   ActionPerte: "CAFETERIA",
@@ -187,6 +191,10 @@ const FILTRE_LECTURE: Partial<Record<EntitePull, (user: UtilisateurAuthentifie) 
     const point = pointVendeur(user);
     return point ? { pointDeVenteId: point } : {};
   },
+  PaiementCreance: (user) => {
+    const point = pointVendeur(user);
+    return point ? { pointDeVenteId: point } : {};
+  },
 };
 
 /** Point de vente d'un vendeur (« __aucun__ » s'il n'en a pas) ; null pour les autres rôles, qui voient tout. */
@@ -198,12 +206,12 @@ function pointVendeur(user: UtilisateurAuthentifie): string | null {
 /** Opérations du quotidien (séparation des tâches) : la synchronisation applique la même règle que les routes
  * HTTP marquées @Operationnel — sinon le patron les contournerait en passant par l'écriture hors ligne. */
 const ENTITES_OPERATIONNELLES: ReadonlySet<TypeOperationPush> = new Set<TypeOperationPush>([
-  "Reservation", "CompteCafeteria", "SousCompte", "LigneCommande", "Facture", "VenteCafeteria", "ActionReservation", "ActionCompte",
+  "Reservation", "CompteCafeteria", "SousCompte", "LigneCommande", "Facture", "VenteCafeteria", "ActionReservation", "ActionCompte", "PaiementCreance",
 ]);
 
 /** Champs du payload qui désignent une autre ligne. Hors ligne, l'appareil ne connaît parfois que l'identifiant LOCAL d'une
  * ligne créée plus tôt dans la même file (réservation puis check-in puis facture…) : le serveur le remplace par le vrai. */
-const CLES_REFERENCE = ["chambreId", "clientId", "reservationId", "reservationLieeId", "compteId", "sousCompteId", "produitId", "ligneId", "transfertId", "demandeId", "versementId", "depenseId", "perteId"] as const;
+const CLES_REFERENCE = ["chambreId", "clientId", "reservationId", "reservationLieeId", "compteId", "sousCompteId", "produitId", "ligneId", "transfertId", "demandeId", "versementId", "depenseId", "perteId", "creanceId"] as const;
 
 /** Une réservation « EN_COURS » plus ancienne que ça vient d'un traitement interrompu (serveur arrêté en plein travail). */
 const DELAI_RESERVATION_PERIMEE_MS = 2 * 60_000;
@@ -242,7 +250,8 @@ export class SyncService {
     private readonly approvisionnement: ApprovisionnementService,
     private readonly fermetures: FermeturesService,
     private readonly caisse: CaisseService,
-    private readonly validations: ValidationsService
+    private readonly validations: ValidationsService,
+    private readonly credits: CreditsService
   ) {
     // Chaque entité délègue à son service métier existant plutôt qu'à un
     // passthrough Prisma générique : ça réutilise gratuitement toute la
@@ -429,6 +438,17 @@ export class SyncService {
         create: async (payload, currentUser) => {
           const v = await this.caisse.creer(await this.valider(CreerVersementDto, payload), currentUser, { horsLigne: true });
           return { id: v.id, syncVersion: v.syncVersion };
+        },
+      },
+      // Lot 5.2 : paiement d'un crédit reçu sans connexion (l'argent est déjà dans la caisse du comptoir).
+      PaiementCreance: {
+        rolesCreate: [Role.CAFETARIA, Role.RESTAURANT, Role.PATRON],
+        rolesUpdate: [],
+        create: async (payload, currentUser) => {
+          const creanceId = texteCourt(payload.creanceId);
+          if (!creanceId) throw new BadRequestException("creanceId est obligatoire pour payer un crédit.");
+          const p = await this.credits.payer(currentUser, creanceId, await this.valider(PayerCreanceDto, payload), { horsLigne: true });
+          return { id: p.id, syncVersion: p.syncVersion };
         },
       },
       ClotureCaisse: {

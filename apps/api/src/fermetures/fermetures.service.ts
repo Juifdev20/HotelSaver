@@ -81,7 +81,7 @@ export class FermeturesService {
       pointDeVenteId,
       debut: etat.debut,
       lignes: etat.lignes,
-      argent: argentDeLaJournee(etat.ventes, [], {}),
+      argent: argentDeLaJournee(etat.ventes, [], {}, etat.paiements),
       comptesOuverts: etat.comptesOuverts,
     };
   }
@@ -103,7 +103,7 @@ export class FermeturesService {
       const etat = await this.etat(tx, user.hotelId, dto.pointDeVenteId, principalId, fin);
       if (etat.comptesOuverts.length > 0 && !options.horsLigne) throw new ConflictException(messageComptesOuverts(etat.comptesOuverts));
       const { lignes, corrections } = appliquerComptage(etat.lignes, comptages);
-      const argent = argentDeLaJournee(etat.ventes, lignes, especes);
+      const argent = argentDeLaJournee(etat.ventes, lignes, especes, etat.paiements);
       let motif = texte(dto.motif);
       const refusArgent = raisonRefusArgent(argent, especes, motif);
       if (refusArgent) {
@@ -143,6 +143,11 @@ export class FermeturesService {
       const journee = { hotelId: user.hotelId, fermetureId: null, pointDeVenteId: emplacement, createdAt: { lte: fin } };
       await tx.mouvementStock.updateMany({ where: journee, data: { fermetureId: fermeture.id, syncVersion: { increment: 1 } } });
       await tx.venteCafeteria.updateMany({ where: journee, data: { fermetureId: fermeture.id, syncVersion: { increment: 1 } } });
+      // Lot 5.2 : les crédits payés pendant la journée (ils portent le vrai comptoir, jamais « vide » pour le principal).
+      await tx.paiementCreance.updateMany({
+        where: { hotelId: user.hotelId, fermetureId: null, pointDeVenteId: dto.pointDeVenteId, createdAt: { lte: fin } },
+        data: { fermetureId: fermeture.id, syncVersion: { increment: 1 } },
+      });
       // Lot 4.1 : la caisse centrale attend les espèces que le vendeur a déclaré remettre.
       const point = await tx.pointDeVente.findUnique({ where: { id: dto.pointDeVenteId }, select: { nom: true } });
       const versement = await this.caisse.versementDeFermeture(tx, {
@@ -198,6 +203,7 @@ export class FermeturesService {
       }
       await tx.mouvementStock.updateMany({ where: { hotelId: user.hotelId, fermetureId: id, id: { notIn: gardes } }, data: { fermetureId: null, syncVersion: { increment: 1 } } });
       await tx.venteCafeteria.updateMany({ where: { hotelId: user.hotelId, fermetureId: id }, data: { fermetureId: null, syncVersion: { increment: 1 } } });
+      await tx.paiementCreance.updateMany({ where: { hotelId: user.hotelId, fermetureId: id }, data: { fermetureId: null, syncVersion: { increment: 1 } } });
       // Le versement attendu de cette journée n'a plus lieu d'être : la prochaine fermeture en créera un nouveau.
       if (versement) {
         const { count: annules } = await tx.versementCaisse.updateMany({
@@ -232,7 +238,7 @@ export class FermeturesService {
     const debut = derniere?.fin ?? debutPremiereJournee(maintenant);
     // Première fermeture : ce qui précède le début n'est pas compté (historique d'avant le lot 3), mais sera marqué avec la journée.
     const periode = { hotelId, fermetureId: null, pointDeVenteId: emplacement, createdAt: { lte: maintenant, ...(derniere ? {} : { gte: debut }) } };
-    const [mouvements, ventes, produits, lignesStock, ouvertes] = await Promise.all([
+    const [mouvements, ventes, produits, lignesStock, ouvertes, paiements] = await Promise.all([
       client.mouvementStock.findMany({ where: periode, select: { produitId: true, type: true, quantite: true, categorie: true } }),
       client.venteCafeteria.findMany({
         where: periode,
@@ -244,6 +250,10 @@ export class FermeturesService {
         where: { hotelId, pointDeVenteId: emplacement, venteId: null, sousCompte: { payeLe: null, compte: { statut: "OUVERT" } } },
         select: { sousCompte: { select: { compte: { select: { tableOuNom: true } } } } },
         take: 500,
+      }),
+      client.paiementCreance.findMany({
+        where: { ...periode, pointDeVenteId },
+        select: { modePaiement: true, montantUSD: true, montantCDF: true },
       }),
     ]);
     const autres = new Map<string, { pointDeVenteId: string; quantite: string }[]>();
@@ -269,6 +279,7 @@ export class FermeturesService {
         montantMonnaieRendue: v.montantMonnaieRendue?.toString() ?? null,
       })),
       comptesOuverts: [...new Set(ouvertes.map((o) => o.sousCompte.compte.tableOuNom))],
+      paiements: paiements.map((x) => ({ modePaiement: x.modePaiement, montantUSD: x.montantUSD.toString(), montantCDF: x.montantCDF.toString() })),
     };
   }
 

@@ -668,6 +668,24 @@ decrire("Appareils hors ligne face au vrai serveur", () => {
     expect(await p.clientCredit.count({ where: { hotelId: A.hotelId, telephone: "243995551234" } })).toBe(1);
     // Rien chez l'autre hôtel.
     expect(await p.creance.count({ where: { hotelId: B.hotelId, venteId: serveur.venteId } })).toBe(0);
+
+    // Lot 5.2 : le client revient et paie une partie, sans connexion ; puis le reste, en ligne : la créance est soldée.
+    const du = Number(serveur.montantUSD);
+    coupes.add("C51");
+    const p1 = await caf.client.payerCreance(locale.id, { montantUSD: 1, modePaiement: "CASH" });
+    expect(Number(p1.resteUSD)).toBe(du - 1);
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(caf);
+    expect(await caf.actionsEnAttente()).toBe(0);
+    const apres = await p.creance.findUnique({ where: { id: locale.id } });
+    expect([Number(apres.payeUSD), apres.statut]).toEqual([1, "OUVERTE"]);
+    expect(await p.paiementCreance.findUnique({ where: { id: p1.id } })).toMatchObject({ hotelId: A.hotelId, creanceId: locale.id, modePaiement: "CASH" });
+    await expect(caf.client.payerCreance(locale.id, { montantUSD: du, modePaiement: "CASH" })).rejects.toThrow(/ne doit plus que/);
+    await caf.client.payerCreance(locale.id, { montantUSD: du - 1, modePaiement: "MOBILE_MONEY", referencePaiement: "MP-51" });
+    await synchroniser(caf);
+    expect(await p.creance.findUnique({ where: { id: locale.id } })).toMatchObject({ statut: "SOLDEE" });
+    expect(await p.paiementCreance.count({ where: { creanceId: locale.id } })).toBe(2);
   });
 
   it("deux changements d'état d'une chambre faits hors ligne, l'un sur l'autre : aucun faux conflit", async () => {

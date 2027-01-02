@@ -31,6 +31,8 @@ export const ENTITES_PUSH = [
   "DeclarationPerte",
   // Lot 4.4 : clôture de la caisse centrale (le serveur recalcule l'attendu).
   "ClotureCaisse",
+  // Lot 5.2 : paiement d'un crédit (le serveur met la créance à jour).
+  "PaiementCreance",
 ] as const;
 export type EntitePush = (typeof ENTITES_PUSH)[number];
 
@@ -80,4 +82,5 @@ export const ACCESSEUR_PRISMA: Record<EntitePull, string> = {
   // Lot 5.1 : lus seulement (ils naissent d'un encaissement à crédit).
   ClientCredit: "clientCredit",
   Creance: "creance",
+  PaiementCreance: "paiementCreance",
 };

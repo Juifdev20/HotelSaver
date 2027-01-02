@@ -180,6 +180,13 @@ export function appliquerComptage(
 
 // ------------------------------------------------------------------ Argent
 
+/** Lot 5.2 : un paiement de crédit reçu pendant la journée. */
+export interface PaiementCreditPourFermeture {
+  modePaiement: string;
+  montantUSD: number | string;
+  montantCDF: number | string;
+}
+
 export interface RecuPourFermeture {
   modePaiement: string;
   montantTotalUSD: number | string;
@@ -209,8 +216,9 @@ export function argentDeLaJournee(
   recus: readonly RecuPourFermeture[],
   lignes: readonly Pick<LigneFermeture, "ecart" | "prix" | "devise">[],
   especesRemises: Partial<Record<Devise, number>>,
+  paiementsCredits: readonly PaiementCreditPourFermeture[] = [],
 ): ArgentFermeture {
-  const vide = () => ({ ventes: 0, especes: 0, mobileMoney: 0, chambres: 0, credits: 0, manquants: 0, du: 0, especesRemises: 0, remis: 0, difference: 0 });
+  const vide = () => ({ ventes: 0, especes: 0, mobileMoney: 0, chambres: 0, credits: 0, recouvrements: 0, manquants: 0, du: 0, especesRemises: 0, remis: 0, difference: 0 });
   const a = { USD: vide(), CDF: vide() };
   let nombreRecus = 0;
   for (const r of recus) {
@@ -226,6 +234,15 @@ export function argentDeLaJournee(
       a[r.deviseRegleeParClient as Devise].especes += Number(r.montantRegleParClient);
       if (r.deviseMonnaieRendue && r.montantMonnaieRendue) a[r.deviseMonnaieRendue as Devise].especes -= Number(r.montantMonnaieRendue);
     } else for (const d of DEVISES) a[d].especes += total[d];
+  }
+  // Lot 5.2 : un crédit payé aujourd'hui entre dans l'argent d'aujourd'hui (espèces ou Mobile Money), pas dans les ventes.
+  for (const p of paiementsCredits) {
+    const m: Record<Devise, number> = { USD: Number(p.montantUSD ?? 0), CDF: Number(p.montantCDF ?? 0) };
+    for (const d of DEVISES) {
+      a[d].recouvrements += m[d];
+      if (p.modePaiement === "MOBILE_MONEY") a[d].mobileMoney += m[d];
+      else a[d].especes += m[d];
+    }
   }
   return completerArgent({ ...a, nombreRecus }, lignes, especesRemises);
 }
@@ -243,7 +260,7 @@ export function completerArgent(
   for (const l of lignes) if (l.ecart < 0) resultat[l.devise].manquants += -l.ecart * l.prix;
   for (const d of DEVISES) {
     const x = resultat[d];
-    for (const k of ["ventes", "especes", "mobileMoney", "chambres", "credits", "manquants"] as const) x[k] = arrondiDevise(x[k] ?? 0, d);
+    for (const k of ["ventes", "especes", "mobileMoney", "chambres", "credits", "recouvrements", "manquants"] as const) x[k] = arrondiDevise(x[k] ?? 0, d);
     x.du = arrondiDevise(x.especes + x.mobileMoney + x.manquants, d);
     x.especesRemises = arrondiDevise(Math.max(0, Number(especesRemises[d] ?? 0) || 0), d);
     x.remis = arrondiDevise(x.especesRemises + x.mobileMoney, d);

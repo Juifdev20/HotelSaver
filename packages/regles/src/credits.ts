@@ -119,3 +119,55 @@ export function creanciers(
   }
   return [...parClient.values()].sort((a, b) => b.plusAncienne - a.plusAncienne || a.nom.localeCompare(b.nom, "fr"));
 }
+
+// ------------------------------------------------------------------ Lot 5.2 : paiement d'un crédit (recouvrement)
+//
+// Le client revient payer tout ou partie de sa dette, au comptoir : l'argent compte dans la recette du JOUR où il paie (fermeture de ce
+// comptoir, ligne « paiements de crédits »), pas dans celle du jour du crédit. Quand il ne reste rien, la créance est « soldée ».
+
+export const MODES_PAIEMENT_CREANCE = ["CASH", "MOBILE_MONEY"] as const;
+export const ROLES_PAIEMENT_CREANCE = ["CAFETARIA", "RESTAURANT", "PATRON"];
+export const MESSAGE_MONTANT_PAIEMENT_CREANCE = "Indiquez le montant payé par le client (plus que 0).";
+export const MESSAGE_MODE_PAIEMENT_CREANCE = "Un crédit se paie en espèces ou par Mobile Money.";
+export const MESSAGE_CREANCE_FERMEE = "Ce crédit est déjà soldé ou annulé : il n'y a plus rien à payer.";
+export const MESSAGE_PAIEMENT_CREANCE_AUTRE_COMPTOIR = "Ce crédit a été accordé à un autre comptoir : c'est là que le client le paie.";
+export const MESSAGE_PAIEMENT_CREANCE_ROLE = "Seul le comptoir (ou le patron) reçoit le paiement d'un crédit : l'argent entre dans sa journée.";
+export function messagePaiementTropEleve(devise: Code, reste: number): string {
+  return `Le client ne doit plus que ${reste.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${devise === "USD" ? "$" : "FC"} : le montant payé ne peut pas dépasser ce reste.`;
+}
+
+export interface MontantPaiement {
+  USD?: number | string | null;
+  CDF?: number | string | null;
+}
+
+const lu = (v: number | string | null | undefined) => (v === null || v === undefined || v === "" ? 0 : Number(v));
+
+/** Qui peut recevoir le paiement : un vendeur, pour un crédit de SON comptoir ; le patron (qui vend sur un petit hôtel). */
+export function raisonRefusRolePaiementCreance(role: string, poste: { pointDeVenteId?: string | null; pointDeVentePrincipalId?: string | null }, pointDeLaCreance: string | null | undefined): string | null {
+  if (!ROLES_PAIEMENT_CREANCE.includes(role)) return MESSAGE_PAIEMENT_CREANCE_ROLE;
+  if (role === "PATRON") return null;
+  const point = poste.pointDeVenteId ?? poste.pointDeVentePrincipalId ?? null;
+  if (pointDeLaCreance && point !== pointDeLaCreance) return MESSAGE_PAIEMENT_CREANCE_AUTRE_COMPTOIR;
+  return null;
+}
+
+/** Contrôles du paiement (créance ouverte, montant positif, pas plus que le reste dans chaque devise, mode permis). */
+export function raisonRefusPaiementCreance(c: CreancePourCalcul, montant: MontantPaiement, modePaiement: string): string | null {
+  if (c.statut !== "OUVERTE") return MESSAGE_CREANCE_FERMEE;
+  if (!(MODES_PAIEMENT_CREANCE as readonly string[]).includes(modePaiement)) return MESSAGE_MODE_PAIEMENT_CREANCE;
+  const m = { USD: lu(montant.USD), CDF: lu(montant.CDF) };
+  if (!Number.isFinite(m.USD) || !Number.isFinite(m.CDF) || m.USD < 0 || m.CDF < 0 || (m.USD === 0 && m.CDF === 0)) return MESSAGE_MONTANT_PAIEMENT_CREANCE;
+  const reste = resteDu(c);
+  for (const d of ["USD", "CDF"] as const) if (arrondi(m[d], d) > reste[d]) return messagePaiementTropEleve(d, reste[d]);
+  return null;
+}
+
+/** La créance après le paiement : nouveaux montants payés et statut (SOLDEE quand il ne reste rien). Un paiement fait sans connexion qui
+ * dépasse le reste (deux appareils) est gardé tel quel : l'argent a été reçu. */
+export function apresPaiement(c: CreancePourCalcul, montant: MontantPaiement): { payeUSD: number; payeCDF: number; statut: StatutCreance; soldee: boolean } {
+  const payeUSD = arrondi(lu(c.payeUSD) + lu(montant.USD), "USD");
+  const payeCDF = arrondi(lu(c.payeCDF) + lu(montant.CDF), "CDF");
+  const soldee = payeUSD >= arrondi(lu(c.montantUSD), "USD") && payeCDF >= arrondi(lu(c.montantCDF), "CDF");
+  return { payeUSD, payeCDF, statut: soldee ? "SOLDEE" : (c.statut as StatutCreance), soldee };
+}

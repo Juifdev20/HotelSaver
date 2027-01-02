@@ -18,6 +18,7 @@ import {
   type DonneesPaiementDepense,
   type DonneesClotureCaisse,
   type DonneesPlafondCredit,
+  type DonneesPaiementCreance,
   type DonneesPerte,
   type PreparationFermeture,
   type DonneesTransfert,
@@ -38,6 +39,7 @@ import type {
   ClotureCaisse,
   ClientCredit,
   Creance,
+  PaiementCreance,
   DeclarationPerte,
   DemandeStock,
   Fournisseur,
@@ -501,7 +503,7 @@ export class ClientHorsLigne extends ClientApi {
   override async preparerFermeture(pointDeVenteId: string): Promise<PreparationFermeture> {
     if (!this.local()) return super.preparerFermeture(pointDeVenteId);
     const etat = this.ecritures.journeeDuPoint(pointDeVenteId);
-    return { pointDeVenteId, debut: etat.debut, lignes: etat.lignes, argent: argentDeLaJournee(etat.ventes as never, [], {}), comptesOuverts: etat.comptesOuverts };
+    return { pointDeVenteId, debut: etat.debut, lignes: etat.lignes, argent: argentDeLaJournee(etat.ventes as never, [], {}, etat.paiements), comptesOuverts: etat.comptesOuverts };
   }
 
   override async fermerJournee(donnees: DonneesFermeture): Promise<FermetureJournee> {
@@ -678,6 +680,18 @@ export class ClientHorsLigne extends ClientApi {
       .lister("Creance")
       .filter((c) => !statut || c.statut === statut)
       .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) as unknown as Creance[];
+  }
+
+  override async payerCreance(creanceId: string, donnees: DonneesPaiementCreance): Promise<PaiementCreance> {
+    return (await this.ecritures.payerCreance(creanceId, donnees)) as unknown as PaiementCreance;
+  }
+
+  override async listerPaiementsCreances(creanceId?: string): Promise<PaiementCreance[]> {
+    if (!this.local()) return super.listerPaiementsCreances(creanceId);
+    return this.s
+      .lister("PaiementCreance")
+      .filter((x) => !creanceId || x.creanceId === creanceId)
+      .sort((a, b) => String(b.le).localeCompare(String(a.le))) as unknown as PaiementCreance[];
   }
 
   override async listerClientsCredit(): Promise<ClientCredit[]> {

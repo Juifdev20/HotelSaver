@@ -4,6 +4,10 @@
  * personne soit prévenue sur le champ ; le serveur reste l'autorité (il refuse ce que le miroir ne pouvait pas savoir).
  */
 import {
+  apresPaiement,
+  raisonRefusPaiementCreance,
+  raisonRefusRolePaiementCreance,
+  resteDu,
   encoursClient,
   normaliserTelephone,
   raisonRefusClientCredit,
@@ -958,7 +962,7 @@ export class Ecritures {
       creanceId = uuid();
       ecritures.push(this.ecrire("Creance", this.base({
         id: creanceId, clientId: connu?.id ?? null, clientNom: nom, clientTelephone: telephone, origine: "VENTE", venteId: v.id, numeroRecu: v.numeroRecu,
-        pointDeVenteId: v.pointDeVenteId, libelle: `Reçu ${v.numeroRecu} — ${compte.tableOuNom}`, montantUSD: v.montantTotalUSD, montantCDF: v.montantTotalCDF,
+        pointDeVenteId: v.pointDeVenteId ?? this.principal(), libelle: `Reçu ${v.numeroRecu} — ${compte.tableOuNom}`, montantUSD: v.montantTotalUSD, montantCDF: v.montantTotalCDF,
         payeUSD: "0", payeCDF: "0", statut: "OUVERTE", accordeeParId: u.userId, accordeeParNom: u.nom ?? null, soldeeLe: null,
         historique: [{ action: "ACCORDEE", par: u.nom ?? "", le: maintenant }],
       })));
@@ -1021,7 +1025,12 @@ export class Ecritures {
       .filter((c) => c.statut === "OUVERT")
       .filter((c) => this.v.sousComptes(c.id).some((sc) => !sc.payeLe && sc.lignes.some((l: Doc) => (l.pointDeVenteId ?? null) === emplacement)))
       .map((c) => String(c.tableOuNom));
-    return { debut, lignes, ventes, comptesOuverts };
+    // Lot 5.2 : les crédits payés à ce comptoir pendant la journée (ils portent le vrai comptoir, même pour le principal).
+    const paiements = this.s
+      .lister("PaiementCreance")
+      .filter((x) => x.pointDeVenteId === pointDeVenteId && dansLaJournee(x, debut))
+      .map((x) => ({ modePaiement: String(x.modePaiement), montantUSD: x.montantUSD, montantCDF: x.montantCDF }));
+    return { debut, lignes, ventes, comptesOuverts, paiements };
   }
 
   async fermerJournee(d: { pointDeVenteId: string; comptages?: ComptageArticle[]; especesUSD?: number; especesCDF?: number; motif?: string }) {
@@ -1041,7 +1050,7 @@ export class Ecritures {
     if (etat.comptesOuverts.length > 0) throw erreur(409, messageComptesOuverts(etat.comptesOuverts));
     const { lignes, corrections } = appliquerComptage(etat.lignes, comptages);
     const especes = { USD: Number(d.especesUSD ?? 0), CDF: Number(d.especesCDF ?? 0) };
-    const argent = argentDeLaJournee(etat.ventes as never, lignes, especes);
+    const argent = argentDeLaJournee(etat.ventes as never, lignes, especes, etat.paiements);
     const motif = texte(d.motif);
     const refusArgent = raisonRefusArgent(argent, especes, motif);
     if (refusArgent) throw erreur(400, refusArgent);
@@ -1077,6 +1086,43 @@ export class Ecritures {
     };
     await this.agir([this.ecrire("FermetureJournee", fermeture), ...ecritures], this.creation("FermetureJournee", fermeture, payload, touche));
     return fermeture;
+  }
+
+  // =============================================================== Paiement d'un crédit (lot 5.2)
+  // Mêmes règles et messages que apps/api/src/credits (packages/regles). L'argent entre dans la journée de CE comptoir.
+
+  async payerCreance(creanceId: string, d: { montantUSD?: number; montantCDF?: number; modePaiement: string; referencePaiement?: string }) {
+    const u = this.ctx.utilisateur();
+    exigerOperationnel(u);
+    const c = this.s.obtenir("Creance", creanceId);
+    if (!c) throw erreur(404, "Ce crédit n'existe pas dans votre hôtel.");
+    const refusRole = raisonRefusRolePaiementCreance(u.role, u, c.pointDeVenteId);
+    if (refusRole) throw erreur(403, refusRole);
+    const montant = { USD: Number(d.montantUSD ?? 0), CDF: Math.round(Number(d.montantCDF ?? 0)) };
+    const refus = raisonRefusPaiementCreance(c as any, montant, d.modePaiement);
+    if (refus) throw erreur(400, refus);
+    const apres = apresPaiement(c as any, montant);
+    const reste = resteDu({ ...(c as any), statut: "OUVERTE", payeUSD: apres.payeUSD, payeCDF: apres.payeCDF });
+    const le = iso(this.ctx.maintenant());
+    const historique = [
+      ...(Array.isArray(c.historique) ? c.historique : []),
+      { action: "PAIEMENT", par: u.nom ?? "", le, USD: montant.USD, CDF: montant.CDF },
+      ...(apres.soldee ? [{ action: "SOLDEE", par: u.nom ?? "", le }] : []),
+    ];
+    const creance = this.touche("Creance", { ...c, payeUSD: String(apres.payeUSD), payeCDF: String(apres.payeCDF), statut: apres.statut, ...(apres.soldee ? { soldeeLe: le } : {}), historique });
+    const point = roleAffecteAUnPointDeVente(u.role) ? (u.pointDeVenteId ?? u.pointDeVentePrincipalId ?? null) : (c.pointDeVenteId ?? this.principal());
+    const reference = d.modePaiement === "CASH" ? null : texte(d.referencePaiement).slice(0, 60) || null;
+    const paiement = this.base({
+      id: uuid(), creanceId, clientNom: c.clientNom, pointDeVenteId: point, montantUSD: String(montant.USD), montantCDF: String(montant.CDF), modePaiement: d.modePaiement,
+      referencePaiement: reference, recuParId: u.userId, recuParNom: u.nom ?? "", resteUSD: String(reste.USD), resteCDF: String(reste.CDF), le, fermetureId: null,
+    });
+    await this.agir(
+      [this.ecrire("Creance", creance), this.ecrire("PaiementCreance", paiement)],
+      this.creation("PaiementCreance", paiement, { creanceId, montantUSD: montant.USD, montantCDF: montant.CDF, modePaiement: d.modePaiement, ...(reference ? { referencePaiement: reference } : {}), id: paiement.id, le }, [
+        { entiteType: "Creance", id: creanceId },
+      ]),
+    );
+    return paiement;
   }
 
   // =============================================================== Dépenses
