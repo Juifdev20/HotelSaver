@@ -360,6 +360,23 @@ export const messages = {
       lien: { ecran: "caisse-centrale", id: p.versementId },
     };
   },
+  // ── Location d'espaces (lot 7.2) ──
+  reservationEspace(p: { espace: string; client: string; periode: string; acompte: number; devise: "USD" | "CDF"; reservationId: string }): MessageNotification {
+    return {
+      type: "RESERVATION_ESPACE",
+      titre: `Espace réservé : ${p.espace}`,
+      corps: `${p.client}, ${p.periode}.${p.acompte > 0 ? ` Acompte à encaisser : ${montant(p.acompte, p.devise)}.` : ""}`,
+      lien: { ecran: "espaces", id: p.reservationId },
+    };
+  },
+  prixEspaceBaisse(p: { espace: string; client: string; calcule: number; convenu: number; devise: "USD" | "CDF"; motif: string; par: string; reservationId: string }): MessageNotification {
+    return {
+      type: "PRIX_ESPACE_BAISSE",
+      titre: `Prix baissé : ${p.espace}`,
+      corps: `${p.par} a convenu ${montant(p.convenu, p.devise)} au lieu de ${montant(p.calcule, p.devise)} pour ${p.client}. Motif : ${p.motif}`,
+      lien: { ecran: "espaces", id: p.reservationId },
+    };
+  },
   // ── Cuisine (lot 6.1) ──
   commandeCuisine(p: { plat: string; quantite: number; table: string; comptoir: string | null }): MessageNotification {
     return {

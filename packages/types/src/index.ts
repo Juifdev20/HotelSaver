@@ -337,6 +337,8 @@ export interface ClotureCaisse {
 export interface VersementCaisse {
   id: string;
   hotelId: string;
+  /** Lot 7.2 : paiement d'une réservation d'espace. */
+  reservationEspaceId?: string | null;
   source: "COMPTOIR" | "RECEPTION" | "ESPACE" | "AUTRE";
   pointDeVenteId: string | null;
   fermetureId: string | null;
@@ -431,6 +433,53 @@ export interface OptionEspace {
   devise: "USD" | "CDF";
   parInvite: boolean;
   actif: boolean;
+}
+
+/** Lot 7.2 : un paiement (acompte ou solde) d'une réservation d'espace = une entrée de la caisse centrale, avec son bon d'entrée. */
+export interface PaiementEspace {
+  versementId: string;
+  numeroBon: string | null;
+  montant: number;
+  modePaiement: string | null;
+  referencePaiement: string | null;
+  recuParNom: string | null;
+  recuLe: string | null;
+}
+
+/** Lot 7.2 : une réservation d'espace (GET /espaces/reservations). Montants en nombres (déjà arrondis selon la devise). */
+export interface ReservationEspace {
+  id: string;
+  espaceId: string;
+  espaceNom: string;
+  typeActiviteId: string;
+  activiteNom: string;
+  clientNom: string;
+  clientTelephone: string | null;
+  debut: string;
+  fin: string;
+  invites: number;
+  mode: ModeTarifEspace;
+  prixUnitaire: number;
+  unites: number;
+  devise: "USD" | "CDF";
+  options: { id: string; nom: string; montant: number }[];
+  montantCalcule: number;
+  montantTotal: number;
+  motifAjustement: string | null;
+  acomptePourcent: number;
+  acompteDu: number;
+  note: string | null;
+  statut: "RESERVEE" | "ANNULEE";
+  motifAnnulation: string | null;
+  annuleParNom: string | null;
+  annuleLe: string | null;
+  creeParNom: string;
+  createdAt: string;
+  /** Payé = entrées de caisse reçues liées à la réservation. */
+  paye: number;
+  reste: number;
+  etatPaiement: "A_PAYER" | "ACOMPTE_PAYE" | "SOLDEE";
+  paiements: PaiementEspace[];
 }
 
 /** Lot 7.1 : tout le catalogue en une lecture (GET /espaces/catalogue). */
@@ -1333,6 +1382,9 @@ export const TYPES_NOTIFICATION = [
   // Lot 6.1 : commandes de plats entre les comptoirs et la cuisine.
   "COMMANDE_CUISINE",
   "PLAT_PRET",
+  // Lot 7.2 : location d'espaces (acompte à encaisser ; prix baissé, signalé au patron).
+  "RESERVATION_ESPACE",
+  "PRIX_ESPACE_BAISSE",
   // Lot 4.2 : dépenses et pertes validées.
   "DEPENSE_A_VALIDER",
   "DEPENSE_A_PAYER",
@@ -1384,6 +1436,8 @@ export const CATEGORIE_PAR_TYPE: Record<TypeNotification, CategorieNotification>
   CREDITS_EN_RETARD: "quotidien",
   COMMANDE_CUISINE: "reservations",
   PLAT_PRET: "reservations",
+  RESERVATION_ESPACE: "reservations",
+  PRIX_ESPACE_BAISSE: "securite",
   DEPENSE_A_VALIDER: "quotidien",
   DEPENSE_A_PAYER: "quotidien",
   DEPENSE_REFUSEE: "quotidien",
@@ -1412,7 +1466,7 @@ export interface ResultatTestPush {
 }
 
 /** Écrans que le clic sur une notification peut ouvrir (mêmes ids que la navigation des apps). */
-export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement" | "fermeture" | "caisse-centrale" | "validations" | "pertes" | "depenses" | "credits" | "cuisine";
+export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement" | "fermeture" | "caisse-centrale" | "validations" | "pertes" | "depenses" | "credits" | "cuisine" | "espaces";
 
 export interface LienNotification {
   ecran: EcranNotification;

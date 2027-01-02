@@ -137,7 +137,8 @@ export class CaisseService {
   }
 
   /** La caisse enregistre une entrée qui ne vient pas d'une fermeture de comptoir : reçue d'emblée. */
-  async creer(dto: CreerVersementDto, user: UtilisateurAuthentifie, options: { horsLigne?: boolean; id?: string } = {}) {
+  /** `reservationEspaceId` (lot 7.2) : paiement d'une réservation d'espace, fait depuis l'écran des espaces (mêmes règles de caisse). */
+  async creer(dto: CreerVersementDto, user: UtilisateurAuthentifie, options: { horsLigne?: boolean; id?: string; reservationEspaceId?: string } = {}) {
     await this.exigerCaisse(user);
     const refus = raisonRefusNouveauVersement(dto) ?? raisonRefusModePaiement(dto.modePaiement, dto.referencePaiement, await this.modesDe(user.hotelId));
     if (refus) throw new BadRequestException(refus);
@@ -153,6 +154,7 @@ export class CaisseService {
         hotelId: user.hotelId,
         source: dto.source,
         pointDeVenteId: dto.pointDeVenteId ?? null,
+        reservationEspaceId: options.reservationEspaceId ?? null,
         libelle: texte(dto.libelle, 200)!,
         attenduUSD: recu.USD,
         attenduCDF: recu.CDF,

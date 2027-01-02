@@ -58,6 +58,7 @@ import {
   TypeActivite,
   OptionEspace,
   TarifEspace,
+  ReservationEspace,
   ChangementPrix,
   RepartitionStock,
   TransfertStock,
@@ -943,6 +944,44 @@ export class ClientApi {
 
   async reglerEspaces(acomptePourcent: number): Promise<{ acomptePourcent: number }> {
     return this.requete<{ acomptePourcent: number }>("/espaces/reglages", { method: "PATCH", body: JSON.stringify({ acomptePourcent }) });
+  }
+
+  /** Lot 7.2 : réservations qui touchent la période (calendrier). */
+  async listerReservationsEspaces(filtre: { du?: string; au?: string } = {}): Promise<ReservationEspace[]> {
+    const q = new URLSearchParams();
+    if (filtre.du) q.set("du", filtre.du);
+    if (filtre.au) q.set("au", filtre.au);
+    const s = q.toString();
+    return this.requete<ReservationEspace[]>(`/espaces/reservations${s ? `?${s}` : ""}`);
+  }
+
+  async reservationEspace(id: string): Promise<ReservationEspace> {
+    return this.requete<ReservationEspace>(`/espaces/reservations/${id}`);
+  }
+
+  async reserverEspace(donnees: {
+    espaceId: string;
+    typeActiviteId: string;
+    clientNom: string;
+    clientTelephone?: string | null;
+    debut: string;
+    fin: string;
+    invites: number;
+    optionIds?: string[];
+    montantConvenu?: number | null;
+    motifAjustement?: string | null;
+    note?: string | null;
+  }): Promise<ReservationEspace> {
+    return this.requete<ReservationEspace>("/espaces/reservations", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  async annulerReservationEspace(id: string, motif: string): Promise<ReservationEspace> {
+    return this.requete<ReservationEspace>(`/espaces/reservations/${id}/annuler`, { method: "POST", body: JSON.stringify({ motif }) });
+  }
+
+  /** Acompte ou solde encaissé par la caisse : une entrée de la caisse centrale (bon d'entrée). */
+  async payerReservationEspace(id: string, donnees: { montant: number; modePaiement?: string; referencePaiement?: string }): Promise<ReservationEspace> {
+    return this.requete<ReservationEspace>(`/espaces/reservations/${id}/payer`, { method: "POST", body: JSON.stringify(donnees) });
   }
 
   /** Fournisseurs de l'hôtel (patron, comptable, magasin) — lot 2. */

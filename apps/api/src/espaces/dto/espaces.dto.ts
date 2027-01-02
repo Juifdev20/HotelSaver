@@ -1,4 +1,5 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, Min } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min } from "class-validator";
+import { Type } from "class-transformer";
 import { MAX_TARIFS_ESPACE, MESSAGE_TARIFS_TROP } from "@hotel-chicago/regles";
 import type { TarifEspace } from "@hotel-chicago/types";
 
@@ -121,4 +122,78 @@ export class ModifierOptionDto {
 export class ReglagesEspacesDto {
   @IsInt({ message: "L'acompte doit être un pourcentage entier entre 0 et 100." })
   acomptePourcent!: number;
+}
+
+// ─────────────────────────────────────────────────────────── Réservations (lot 7.2)
+
+export class CreerReservationEspaceDto {
+  @IsUUID(undefined, { message: "Choisissez un espace." })
+  espaceId!: string;
+
+  @IsUUID(undefined, { message: "Choisissez le type d'activité." })
+  typeActiviteId!: string;
+
+  @IsString()
+  @MaxLength(120, { message: "Le nom du client doit faire 120 caractères au plus." })
+  clientNom!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30, { message: "Le téléphone doit faire 30 caractères au plus." })
+  clientTelephone?: string | null;
+
+  @IsDateString({}, { message: "L'heure de début n'est pas une date valide." })
+  debut!: string;
+
+  @IsDateString({}, { message: "L'heure de fin n'est pas une date valide." })
+  fin!: string;
+
+  @Type(() => Number)
+  @IsInt({ message: "Le nombre d'invités doit être un nombre entier positif." })
+  @Min(0, { message: "Le nombre d'invités doit être un nombre entier positif." })
+  invites!: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsUUID(undefined, { each: true })
+  optionIds?: string[];
+
+  /** Prix convenu, s'il diffère du prix calculé (motif obligatoire). */
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({}, { message: "Le prix convenu doit être un nombre positif (ou zéro pour une location offerte)." })
+  montantConvenu?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  motifAjustement?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string | null;
+}
+
+export class AnnulerReservationEspaceDto {
+  @IsString()
+  @MaxLength(300)
+  motif!: string;
+}
+
+export class PayerReservationEspaceDto {
+  @Type(() => Number)
+  @IsNumber({}, { message: "Le montant payé doit être un nombre positif." })
+  montant!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  modePaiement?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  referencePaiement?: string;
 }

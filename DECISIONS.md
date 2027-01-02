@@ -4723,3 +4723,24 @@ n'y avait pas accès (routes, synchronisation et règles hors ligne réservées 
   (elles réserveront et encaisseront).
 - **En ligne seulement** : le catalogue change rarement et la réservation (7.2) devra vérifier les conflits de calendrier au serveur ; pas
   de miroir local pour l'instant. Photos des espaces : plus tard, avec leur page sur le site public.
+
+## 03/01/2027 — Grands hôtels, lot 7, étape 2 : réservations d'espaces
+
+- **`ReservationEspace`** : espace et activité RECOPIÉS (nom, façon de calculer, prix unitaire, unités, options retenues) — un changement de
+  grille ne touche jamais une réservation faite. Prix calculé par `prixLocation` au SERVEUR (l'appareil calcule le même pour l'affichage) ;
+  prix convenu différent = motif obligatoire, une BAISSE est signalée au patron (`PRIX_ESPACE_BAISSE`, sauf si c'est lui). Acompte = pourcentage
+  de l'hôtel au moment de la réservation, appliqué au prix convenu. Option d'une autre devise que le tarif : refusée (USD et CDF séparés).
+- **Calendrier** : conflit = même espace, réservation non annulée, périodes qui se chevauchent (une fin à 14 h et un début à 14 h ne se gênent
+  pas). Vérification et création dans UNE transaction qui verrouille la ligne de l'espace (`SELECT … FOR UPDATE`) : deux postes ne réservent
+  jamais la même salle au même moment. Message : « « Salle A » est déjà réservé le 14/02/2027 de 16 h à 23 h (Mariage — Kahindo). »
+- **Heures** : saisies et affichées à l'heure de Lubumbashi (UTC+2) sur le bureau comme sur le téléphone, quel que soit le réglage de
+  l'appareil (`periodeDepuisSaisie`, `jourEtHeureLubumbashi`) ; une fin avant le début = le lendemain (soirée de 18 h à 2 h). 7 jours au plus.
+- **Paiement = entrée de la caisse centrale** (source ESPACE, reçue, bon d'entrée BE numéroté) avec `VersementCaisse.reservationEspaceId` :
+  le livre de caisse, la clôture, le tableau financier et les bons la comptent sans rien de plus. Le payé = les entrées REÇUES liées (une
+  réception annulée par la caisse ne compte plus). Réservé à qui tient la caisse (`peutTenirCaisse` : caissier, sinon comptable, sinon
+  patron), même sans la fonction CAISSE_CENTRALE dans la formule. Jamais plus que le reste. Limite : deux encaissements simultanés du même
+  solde ne sont pas verrouillés l'un contre l'autre (rare ; la caisse le verrait au livre).
+- **Qui réserve** : `RESERVER_ESPACE` (comptable, sinon réception, sinon patron). La caisse est prévenue à chaque réservation
+  (`RESERVATION_ESPACE`, acompte à encaisser). Annulation : motif obligatoire, jamais d'effacement ; l'argent déjà reçu reste à la caisse
+  (acompte retenu), sauf si la caisse annule sa réception.
+- **En ligne seulement**, comme le catalogue (le calendrier doit être vérifié au serveur).

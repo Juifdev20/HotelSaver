@@ -67,7 +67,7 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     // Lot 3 (31/12/2026)
     ["/fermetures", "patron", true], ["/caisse/versements", "patron", true], ["/validations/depenses", "patron", true], ["/validations/pertes", "patron", true], ["/caisse/clotures", "patron", true], ["/credits/creances", "patron", true], ["/credits/clients", "patron", true], ["/credits/paiements", "patron", true], ["/credits/sejours", "patron", false], ["/credits/reglages", "patron", false], ["/credits/creances", "caf", false], ["/fermetures", "caf", false],
     // Lot 7.1
-    ["/espaces/catalogue", "patron", true], ["/espaces/catalogue", "recep", true], // vendeur du jeu sans comptoir : liste vide, mais rien de B
+    ["/espaces/catalogue", "patron", true], ["/espaces/catalogue", "recep", true], ["/espaces/reservations", "patron", true], // vendeur du jeu sans comptoir : liste vide, mais rien de B
   ];
 
   describe("une liste ne contient jamais un identifiant de l'autre hôtel", () => {
@@ -106,6 +106,10 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     { nom: "supprimer un produit", methode: "delete", chemin: (o) => `/produits/${o.produitId}`, role: "caf" },
     { nom: "historique des prix d'un produit", methode: "get", chemin: (o) => `/produits/${o.produitId}/historique-prix`, role: "patron" },
     { nom: "modifier le prix d'un produit (patron)", methode: "patch", chemin: (o) => `/produits/${o.produitId}`, role: "patron", corps: () => ({ prix: 999 }) },
+    { nom: "lire une réservation d'espace", methode: "get", chemin: (o) => `/espaces/reservations/${o.reservationEspaceId}`, role: "patron" },
+    { nom: "annuler une réservation d'espace", methode: "post", chemin: (o) => `/espaces/reservations/${o.reservationEspaceId}/annuler`, role: "patron", corps: () => ({ motif: "piraté" }) },
+    { nom: "encaisser une réservation d'espace", methode: "post", chemin: (o) => `/espaces/reservations/${o.reservationEspaceId}/payer`, role: "patron", corps: () => ({ montant: 10 }) },
+    { nom: "réserver l'espace d'un autre hôtel", methode: "post", chemin: () => `/espaces/reservations`, role: "patron", corps: (o) => ({ espaceId: o.espaceId, typeActiviteId: o.activiteId, clientNom: "Pirate", debut: "2031-01-01T10:00:00Z", fin: "2031-01-01T12:00:00Z", invites: 1 }) },
     { nom: "modifier un espace", methode: "patch", chemin: (o) => `/espaces/${o.espaceId}`, role: "patron", corps: () => ({ nom: "Piraté" }) },
     { nom: "modifier un type d'activité", methode: "patch", chemin: (o) => `/espaces/activites/${o.activiteId}`, role: "patron", corps: () => ({ nom: "Piraté" }) },
     { nom: "modifier une option d'espace", methode: "patch", chemin: (o) => `/espaces/options/${o.optionEspaceId}`, role: "patron", corps: () => ({ prix: 1 }) },

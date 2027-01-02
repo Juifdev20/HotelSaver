@@ -5,6 +5,7 @@ import { Role, type CatalogueEspaces, type Espace, type ModeTarifEspace, type Op
 import { LIBELLE_MODE_TARIF, MODES_TARIF, libelleTarif } from "@hotel-chicago/regles";
 import { Button, StatusBadge } from "@hotel-chicago/ui";
 import { Building2 } from "lucide-react";
+import { ReservationsEspaces } from "./ReservationsEspaces";
 
 type Devise = "USD" | "CDF";
 
@@ -35,7 +36,8 @@ const lireNombre = (t: string) => Number(t.trim().replace(/\s/g, "").replace(","
 export function EcranEspaces({ client, utilisateur }: { client: ClientApi; utilisateur: ProfilConnecte }) {
   const gestion = utilisateur.role === Role.PATRON || utilisateur.role === Role.COMPTABLE;
   const [catalogue, setCatalogue] = useState<CatalogueEspaces | null>(null);
-  const [onglet, setOnglet] = useState<"espaces" | "activites">("espaces");
+  // Lot 7.2 : le calendrier des réservations d'abord (c'est ce qui sert chaque jour).
+  const [onglet, setOnglet] = useState<"reservations" | "espaces" | "activites">("reservations");
   const [saisie, setSaisie] = useState<SaisieEspace>(ESPACE_VIDE);
   const [enEdition, setEnEdition] = useState<string | null>(null);
   const [nomActivite, setNomActivite] = useState("");
@@ -164,12 +166,15 @@ export function EcranEspaces({ client, utilisateur }: { client: ClientApi; utili
         <div>
           <h1 className="hc-text-display-md page__titre">Location d'espaces</h1>
           <p className="hc-text-body page__sous-titre">
-            Vos salles, terrasses et autres espaces, avec leurs prix selon l'activité.{gestion ? "" : " Consultation seulement : le patron ou le comptable fixent les prix."}
+            Le calendrier des réservations, vos salles et terrasses, et leurs prix selon l'activité.{gestion ? "" : " Consultation seulement : le patron ou le comptable fixent les prix."}
           </p>
         </div>
       </header>
 
       <div className="puces" role="tablist" style={{ display: "flex", gap: "var(--hc-space-2)" }}>
+        <button type="button" className="puce" aria-pressed={onglet === "reservations"} onClick={() => setOnglet("reservations")}>
+          Réservations
+        </button>
         <button type="button" className="puce" aria-pressed={onglet === "espaces"} onClick={() => setOnglet("espaces")}>
           Espaces
         </button>
@@ -191,6 +196,8 @@ export function EcranEspaces({ client, utilisateur }: { client: ClientApi; utili
 
       {catalogue === null ? (
         <p className="hc-text-body texte-discret">Chargement…</p>
+      ) : onglet === "reservations" ? (
+        <ReservationsEspaces client={client} utilisateur={utilisateur} catalogue={catalogue} />
       ) : onglet === "espaces" ? (
         <>
           {gestion && (

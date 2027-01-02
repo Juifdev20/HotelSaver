@@ -211,6 +211,7 @@ model Hotel {
   espaces                    Espace[]
   typesActivite              TypeActivite[]
   optionsEspace              OptionEspace[]
+  reservationsEspace         ReservationEspace[]
   /// Part du prix d'une location payée à la réservation (0 à 100 ; 100 = tout à la réservation).
   acompteEspacesPourcent     Int                        @default(100)
   historiquePrix       HistoriquePrix[]
@@ -921,6 +922,8 @@ model VersementCaisse {
   viseParId         String?
   viseParNom        String?
   viseLe            DateTime?
+  /// Lot 7.2 : paiement (acompte ou solde) d'une réservation d'espace ; le total payé se lit sur ces entrées (réceptions annulées exclues).
+  reservationEspaceId String?
   /// Ce qui est arrivé au versement (reçu, réception annulée…) : qui, quand, combien, pourquoi.
   historique     Json      @default("[]")
   creeParId      String
@@ -932,6 +935,7 @@ model VersementCaisse {
   @@unique([hotelId, numeroBon])
   @@index([hotelId, statut])
   @@index([hotelId, recuLe])
+  @@index([reservationEspaceId])
 }
 
 model DemandeStock {
@@ -1826,4 +1830,49 @@ model OptionEspace {
 
   @@unique([hotelId, nom])
   @@index([hotelId])
+}
+
+/// Lot 7.2 (03/01/2027) : réservation d'un espace pour un événement. Espace et activité sont RECOPIÉS (nom, prix) : un changement de grille
+/// ne touche jamais une réservation déjà faite. Jamais supprimée : annulée avec un motif. Le payé = les entrées de caisse liées (VersementCaisse).
+model ReservationEspace {
+  id                String    @id @default(uuid())
+  hotel             Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId           String
+  espaceId          String
+  espaceNom         String
+  typeActiviteId    String
+  activiteNom       String
+  clientNom         String
+  clientTelephone   String?
+  debut             DateTime
+  fin               DateTime
+  invites           Int       @default(0)
+  /// Prix de la grille au moment de la réservation : façon de calculer, prix unitaire, unités facturées.
+  mode              String
+  prixUnitaire      Decimal
+  unites            Int
+  devise            Devise
+  /// Options retenues [{ id, nom, montant }] et prix calculé par packages/regles (prixLocation).
+  options           Json      @default("[]")
+  montantCalcule    Decimal
+  /// Prix convenu (= calculé, sauf remise motivée — une baisse est signalée au patron).
+  montantTotal      Decimal
+  motifAjustement   String?
+  acomptePourcent   Int
+  acompteDu         Decimal
+  note              String?
+  /// RESERVEE | ANNULEE
+  statut            String    @default("RESERVEE")
+  motifAnnulation   String?
+  annuleParNom      String?
+  annuleLe          DateTime?
+  historique        Json      @default("[]")
+  creeParId         String
+  creeParNom        String
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  syncVersion       Int       @default(1)
+
+  @@index([hotelId, debut])
+  @@index([espaceId, debut])
 }

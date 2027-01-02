@@ -10,6 +10,7 @@ import { EnteteRetour } from "../composants/EnteteRetour";
 import { useSession } from "../contexteSession";
 import { useSyncEtat } from "../hooks/useSyncEtat";
 import { messageErreur } from "../messagesErreur";
+import { ReservationsEspaces } from "./ReservationsEspaces";
 
 type Devise = "USD" | "CDF";
 interface SaisieTarif {
@@ -36,7 +37,8 @@ export function EcranEspaces({ onRetour }: { onRetour: () => void }) {
   const etatSync = useSyncEtat();
   const gestion = utilisateur.role === Role.PATRON || utilisateur.role === Role.COMPTABLE;
   const [catalogue, setCatalogue] = useState<CatalogueEspaces | null>(null);
-  const [onglet, setOnglet] = useState<"espaces" | "activites">("espaces");
+  // Lot 7.2 : le calendrier des réservations d'abord.
+  const [onglet, setOnglet] = useState<"reservations" | "espaces" | "activites">("reservations");
   const [saisie, setSaisie] = useState<SaisieEspace>(ESPACE_VIDE);
   const [enEdition, setEnEdition] = useState<string | null>(null);
   const [formulaireOuvert, setFormulaireOuvert] = useState(false);
@@ -161,14 +163,15 @@ export function EcranEspaces({ onRetour }: { onRetour: () => void }) {
   return (
     <View style={styles.page}>
       <EnteteMobile />
-      <EnteteRetour titre="Location d'espaces" sousTitre="Salles, terrasses et leurs prix." onRetour={onRetour} />
+      <EnteteRetour titre="Location d'espaces" sousTitre="Réservations, salles et leurs prix." onRetour={onRetour} />
       <ScrollView contentContainerStyle={styles.contenu} refreshControl={<RefreshControl refreshing={chargement} onRefresh={charger} />} keyboardShouldPersistTaps="handled">
         {!etatSync.enLigne && <Text style={styles.horsLigne}>Hors ligne — le catalogue des espaces demande une connexion.</Text>}
         {!gestion && <Text style={styles.detail}>Consultation seulement : le patron ou le comptable fixent les prix.</Text>}
 
         <View style={styles.ligneBoutons}>
+          <Puce actif={onglet === "reservations"} libelle="Réservations" onPress={() => setOnglet("reservations")} />
           <Puce actif={onglet === "espaces"} libelle="Espaces" onPress={() => setOnglet("espaces")} />
-          <Puce actif={onglet === "activites"} libelle="Activités, options, acompte" onPress={() => setOnglet("activites")} />
+          <Puce actif={onglet === "activites"} libelle="Tarifs et options" onPress={() => setOnglet("activites")} />
         </View>
 
         {erreur && (
@@ -178,7 +181,9 @@ export function EcranEspaces({ onRetour }: { onRetour: () => void }) {
         )}
         {message && <Text style={styles.succes}>{message}</Text>}
 
-        {catalogue === null ? null : onglet === "espaces" ? (
+        {catalogue === null ? null : onglet === "reservations" ? (
+          <ReservationsEspaces catalogue={catalogue} />
+        ) : onglet === "espaces" ? (
           <>
             {gestion && !formulaireOuvert && (
               <Pressable style={styles.bouton} onPress={() => ouvrirEdition(null)} accessibilityRole="button">
