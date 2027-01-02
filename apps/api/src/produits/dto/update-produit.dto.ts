@@ -1,8 +1,8 @@
 import { Devise, TypeProduit } from "@hotel-chicago/database";
 import { Type } from "class-transformer";
-import { IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, IsUrl, MaxLength, Min } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsNotEmpty, IsOptional, IsPositive, IsString, IsUrl, MaxLength, Min } from "class-validator";
 import { ChampCodeBarres } from "./code-barres";
-import { MESSAGE_UNITE_INVALIDE, UNITES_MATIERE } from "@hotel-chicago/regles";
+import { MAX_LIGNES_RECETTE, MESSAGE_RECETTE_TROP_LONGUE, MESSAGE_UNITE_INVALIDE, UNITES_MATIERE } from "@hotel-chicago/regles";
 
 /**
  * `stockActuel` est volontairement absent : seul le module Stock peut changer
@@ -91,4 +91,10 @@ export class UpdateProduitDto {
   @IsOptional()
   @IsIn([...UNITES_MATIERE, null], { message: MESSAGE_UNITE_INVALIDE })
   unite?: string | null;
+
+  /** Lot 6.3 : fiche technique d'un plat — [{ produitId, quantite }] ; vide ou null = aucune. Contrôlée par le service (raisonRefusRecette). */
+  @IsOptional()
+  @IsArray({ message: "La fiche technique doit être une liste." })
+  @ArrayMaxSize(MAX_LIGNES_RECETTE, { message: MESSAGE_RECETTE_TROP_LONGUE })
+  recette?: { produitId: string; quantite: number }[] | null;
 }

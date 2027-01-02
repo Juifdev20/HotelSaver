@@ -42,9 +42,11 @@ interface FormulaireProduit {
   piecesParColis: string;
   /** Lot 6.2 : unité d'une matière première (kg, L…) ; vide = à la pièce. */
   unite: string;
+  /** Lot 6.3 : fiche technique d'un plat — quantité saisie par matière (vide = pas utilisée). */
+  recette: Record<string, string>;
 }
 
-const FORMULAIRE_VIDE: FormulaireProduit = { nom: "", categorie: "", prix: "", devise: Devise.USD, typeProduit: TypeProduit.ARTICLE, seuilAlerte: "", prixAchat: "", quantiteInitiale: "", portionsDisponibles: "", description: "", commandableEnLigne: false, actif: true, codeBarres: "", nomColis: "", piecesParColis: "", unite: "" };
+const FORMULAIRE_VIDE: FormulaireProduit = { nom: "", categorie: "", prix: "", devise: Devise.USD, typeProduit: TypeProduit.ARTICLE, seuilAlerte: "", prixAchat: "", quantiteInitiale: "", portionsDisponibles: "", description: "", commandableEnLigne: false, actif: true, codeBarres: "", nomColis: "", piecesParColis: "", unite: "", recette: {} };
 
 /** Placeholders adaptés au type : « Coca-Cola » ne doit pas être suggéré
  * quand on saisit un plat. */
@@ -129,6 +131,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
       portionsDisponibles: produit.portionsDisponibles != null ? String(produit.portionsDisponibles) : "",
       typeProduit: produit.typeProduit === TypeProduit.PLAT ? TypeProduit.PLAT : produit.typeProduit === TypeProduit.MATIERE ? TypeProduit.MATIERE : TypeProduit.ARTICLE,
       unite: produit.unite ?? "",
+      recette: Object.fromEntries((produit.recette ?? []).map((l) => [l.produitId, String(l.quantite).replace(".", ",")])),
       description: produit.description ?? "",
       commandableEnLigne: produit.commandableEnLigne === true,
       actif: produit.actif,
@@ -226,6 +229,19 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
       setErreurFormulaire(`Quantité initiale : ${quantiteInitialeLu.message}`);
       return;
     }
+    // Lot 6.3 : fiche technique (plats seulement) — chaque quantité saisie doit être un nombre positif.
+    const recette: { produitId: string; quantite: number }[] = [];
+    if (formulaire.typeProduit === TypeProduit.PLAT) {
+      for (const [produitId, texte] of Object.entries(formulaire.recette)) {
+        if (!texte.trim()) continue;
+        const q = Number(texte.replace(",", "."));
+        if (!Number.isFinite(q) || q <= 0) {
+          setErreurFormulaire(`Fiche technique : la quantité de « ${(produits ?? []).find((p) => p.id === produitId)?.nom ?? "la matière"} » doit être un nombre positif.`);
+          return;
+        }
+        recette.push({ produitId, quantite: q });
+      }
+    }
     setEnEnvoi(true);
     setErreurFormulaire(null);
     try {
@@ -264,6 +280,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
           codeBarres: estPlat ? undefined : code || null,
           ...conditionnement,
           unite: formulaire.typeProduit === TypeProduit.MATIERE ? formulaire.unite || null : undefined,
+          recette: estPlat ? recette : undefined,
         });
       } else {
         enregistre = await client.creerProduit({
@@ -282,6 +299,7 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
           codeBarres: !estPlat && code ? code : undefined,
           ...(piecesColis && !estPlat ? conditionnement : {}),
           unite: formulaire.typeProduit === TypeProduit.MATIERE ? formulaire.unite || null : undefined,
+          recette: estPlat && recette.length ? recette : undefined,
         });
       }
       // Enregistré : on ne garde dans le stockage que la photo conservée.
@@ -703,6 +721,39 @@ export function EcranMenu({ client, utilisateur, interfaceImprimante = null }: E
                 />
               )}
             </>
+          )}
+
+          {formulaire.typeProduit === TypeProduit.PLAT && (
+            <div className="champ">
+              <span className="hc-text-label">Fiche technique (matières pour UN plat)</span>
+              {(produits ?? []).filter((p) => p.typeProduit === TypeProduit.MATIERE && p.actif).length === 0 ? (
+                <p className="hc-text-caption texte-discret">
+                  Aucune matière première. Créez d'abord « Poulet (kg) », « Huile (L) »… (type Matière première) pour que chaque plat vendu les retire du stock de la cuisine.
+                </p>
+              ) : (
+                <>
+                  <p className="hc-text-caption texte-discret">Laissez vide une matière que ce plat n'utilise pas. Chaque plat commandé retire ces quantités du stock de la cuisine.</p>
+                  <div className="champs-grille">
+                    {(produits ?? [])
+                      .filter((p) => p.typeProduit === TypeProduit.MATIERE && (p.actif || formulaire.recette[p.id]))
+                      .map((m) => (
+                        <div className="champ" key={m.id}>
+                          <label className="hc-text-label" htmlFor={`recette-${m.id}`}>
+                            {m.nom}{m.unite ? ` (${m.unite})` : ""}
+                          </label>
+                          <input
+                            id={`recette-${m.id}`}
+                            inputMode="decimal"
+                            value={formulaire.recette[m.id] ?? ""}
+                            onChange={(e) => setFormulaire((f) => ({ ...f, recette: { ...f.recette, [m.id]: e.target.value } }))}
+                            placeholder="—"
+                          />
+                        </div>
+                      ))}
+                  </div>
+                </>
+              )}
+            </div>
           )}
 
           {formulaire.typeProduit === TypeProduit.PLAT && (

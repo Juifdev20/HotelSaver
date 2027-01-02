@@ -88,6 +88,24 @@ describe("ProduitsService", () => {
       await expect(service.create({ nom: "Coca", categorie: "Boissons", prix: 0, devise: "USD" } as any, HOTEL_ID)).rejects.toThrow("Le prix doit être un nombre positif.");
     });
 
+    it("lot 6.3 — fiche technique : seulement des matières de l'hôtel, quantités arrondies ; un article n'en a pas", async () => {
+      prisma.produit.create = jest.fn(({ data }: any) => Promise.resolve(data));
+      prisma.produit.findMany = jest.fn().mockResolvedValue([{ id: "poulet", typeProduit: "MATIERE" }, { id: "coca", typeProduit: "ARTICLE" }]);
+      await expect(
+        service.create({ nom: "Poulet braisé", categorie: "Plats", prix: 8, devise: "USD", typeProduit: "PLAT", recette: [{ produitId: "poulet", quantite: 0.2500001 }] } as any, HOTEL_ID)
+      ).resolves.toMatchObject({ recette: [{ produitId: "poulet", quantite: 0.25 }] });
+      expect(prisma.produit.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { hotelId: HOTEL_ID, id: { in: ["poulet"] } } }));
+      await expect(
+        service.create({ nom: "Riz", categorie: "Plats", prix: 5, devise: "USD", typeProduit: "PLAT", recette: [{ produitId: "coca", quantite: 1 }] } as any, HOTEL_ID)
+      ).rejects.toThrow("Une fiche technique ne contient que des matières premières de l'hôtel.");
+      await expect(
+        service.create({ nom: "Riz", categorie: "Plats", prix: 5, devise: "USD", typeProduit: "PLAT", recette: [{ produitId: "poulet", quantite: 0 }] } as any, HOTEL_ID)
+      ).rejects.toThrow("Chaque quantité de la fiche technique doit être positive (1000 au plus).");
+      await expect(
+        service.create({ nom: "Coca", categorie: "Boissons", prix: 1, devise: "USD", recette: [{ produitId: "poulet", quantite: 1 }] } as any, HOTEL_ID)
+      ).rejects.toThrow("Seul un plat préparé a une fiche technique.");
+    });
+
     it("un plat préparé n'accepte pas de code-barres", async () => {
       await expect(
         service.create({ nom: "Riz", categorie: "Plats", prix: 5, devise: "USD", typeProduit: "PLAT", codeBarres: "2000000000008" } as any, HOTEL_ID)

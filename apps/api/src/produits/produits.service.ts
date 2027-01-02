@@ -4,7 +4,7 @@ import { PRISMA } from "../prisma/prisma.module";
 import { CreateProduitDto } from "./dto/create-produit.dto";
 import { UpdateProduitDto } from "./dto/update-produit.dto";
 import { FindProduitsQueryDto } from "./dto/find-produits.query.dto";
-import { emplacementSepare, messagePlafondEssai, raisonRefusConditionnement, type PosteDeVente, raisonRefusPrixProduit } from "@hotel-chicago/regles";
+import { emplacementSepare, messagePlafondEssai, raisonRefusConditionnement, type PosteDeVente, raisonRefusPrixProduit, normaliserRecette, raisonRefusRecette } from "@hotel-chicago/regles";
 import { plafondsEssaiDe } from "../common/abonnement/plafonds-essai";
 
 /** Auteur d'un changement de prix (historique). */
@@ -23,6 +23,12 @@ function conditionnementNormalise(
   const refus = raisonRefusConditionnement({ nomColis: nom, piecesParColis: pieces });
   if (refus) throw new BadRequestException(refus);
   return pieces === null ? { nomColis: null, piecesParColis: null } : { nomColis: nom, piecesParColis: pieces };
+}
+
+/** La fiche technique saisie n'est jamais écrite telle quelle : elle passe par recetteValidee (lot 6.3). */
+function sansRecette<T extends { recette?: unknown }>(dto: T): Omit<T, "recette"> {
+  const { recette: _recette, ...reste } = dto;
+  return reste;
 }
 
 @Injectable()
@@ -91,8 +97,9 @@ export class ProduitsService {
       throw new BadRequestException("Un plat préparé n'a pas de code-barres : réservé aux articles de comptoir.");
     }
     const conditionnement = conditionnementNormalise(dto.nomColis, dto.piecesParColis);
+    const recette = await this.recetteValidee(hotelId, dto.typeProduit ?? "ARTICLE", dto.recette);
     return this.ecrireAvecCodeUnique(hotelId, codeBarres, () =>
-      this.prisma.produit.create({ data: { ...dto, ...conditionnement, codeBarres, hotelId, stockActuel: dto.stockActuel ?? 0 } })
+      this.prisma.produit.create({ data: { ...sansRecette(dto), ...conditionnement, ...recette, codeBarres, hotelId, stockActuel: dto.stockActuel ?? 0 } })
     );
   }
 
@@ -117,16 +124,36 @@ export class ProduitsService {
     }
     // Un article qui devient plat perd son code (sinon il resterait scannable).
     if (devientPlat && actuel.codeBarres) codeBarres = null;
+    // Lot 6.3 : fiche technique (un produit qui cesse d'être un plat la perd).
+    const recette =
+      dto.recette !== undefined
+        ? await this.recetteValidee(hotelId, dto.typeProduit ?? actuel.typeProduit, dto.recette)
+        : !devientPlat && actuel.recette != null
+          ? { recette: Prisma.DbNull }
+          : {};
     // syncVersion incrémenté manuellement (voir ChambresService.update pour le
     // détail complet) — indispensable pour la détection de conflit hors ligne.
     const maj = await this.ecrireAvecCodeUnique(hotelId, codeBarres, () =>
       this.prisma.produit.update({
         where: { id, hotelId },
-        data: { ...dto, ...conditionnement, ...(codeBarres !== undefined ? { codeBarres } : {}), syncVersion: { increment: 1 } },
+        data: { ...sansRecette(dto), ...conditionnement, ...recette, ...(codeBarres !== undefined ? { codeBarres } : {}), syncVersion: { increment: 1 } },
       })
     );
     await this.tracerPrix(actuel, maj, auteur);
     return maj;
+  }
+
+  /** Lot 6.3 : fiche technique vérifiée (matières de CET hôtel, quantités positives, pas de doublon), prête à écrire. */
+  private async recetteValidee(hotelId: string, typeProduit: string, saisie: { produitId: string; quantite: number }[] | null | undefined) {
+    if (saisie === undefined) return {};
+    const lignes = (saisie ?? []).map((l) => ({ produitId: String(l?.produitId ?? ""), quantite: Number(l?.quantite) }));
+    const matieres = lignes.length
+      ? await this.prisma.produit.findMany({ where: { hotelId, id: { in: lignes.map((l) => l.produitId) } }, select: { id: true, typeProduit: true } })
+      : [];
+    const refus = raisonRefusRecette(typeProduit, lignes, matieres);
+    if (refus) throw new BadRequestException(refus);
+    const recette = normaliserRecette(lignes);
+    return { recette: recette === null ? Prisma.DbNull : (recette as unknown as Prisma.InputJsonValue) };
   }
 
   /**

@@ -58,6 +58,9 @@ import {
   MESSAGE_MATIERE_NON_VENDUE,
   raisonRefusPrixProduit,
   raisonRefusUnite,
+  consommationTheorique,
+  normaliserRecette,
+  raisonRefusRecette,
   peutEnvoyer,
   peutRecevoir,
   raisonRefusDemande,
@@ -220,7 +223,7 @@ export class Ecritures {
     if (plafonds && this.s.lister("Produit").length >= plafonds.produits) throw erreur(400, messagePlafondEssai.produits(plafonds.produits));
     if (d.codeBarres && this.s.lister("Produit").some((p) => p.codeBarres === d.codeBarres)) throw erreur(409, "Ce code-barres est déjà associé à un autre produit.");
     // Lot 6.2 : même contrôle du prix et de l'unité que le serveur (0 permis pour une matière seulement).
-    const refusPrix = raisonRefusPrixProduit(d.typeProduit, Number(d.prix)) ?? raisonRefusUnite(d.unite);
+    const refusPrix = raisonRefusPrixProduit(d.typeProduit, Number(d.prix)) ?? raisonRefusUnite(d.unite) ?? this.refusRecette(d.typeProduit ?? "ARTICLE", d.recette);
     if (refusPrix) throw erreur(400, refusPrix);
     const produit = this.base({
       id: uuid(), nom: d.nom, categorie: d.categorie, prix: String(d.prix), devise: d.devise, typeProduit: d.typeProduit ?? "ARTICLE", photo: d.photo ?? null,
@@ -228,6 +231,7 @@ export class Ecritures {
       commandableEnLigne: d.commandableEnLigne ?? false, description: d.description ?? null, portionsDisponibles: d.portionsDisponibles ?? null, codeBarres: d.codeBarres ?? null,
       ...this.conditionnement(d.nomColis, d.piecesParColis),
       unite: d.unite ?? null,
+      recette: Array.isArray(d.recette) ? normaliserRecette(d.recette) : null,
     });
     await this.agir([this.ecrire("Produit", produit)], this.creation("Produit", produit, d));
     return produit;
@@ -242,9 +246,12 @@ export class Ecritures {
       const refusPrix = raisonRefusPrixProduit(d.typeProduit ?? produit.typeProduit, Number(prixVise));
       if (refusPrix) throw erreur(400, refusPrix);
     }
-    const refusUnite = raisonRefusUnite(d.unite);
+    const refusUnite = raisonRefusUnite(d.unite) ?? (d.recette !== undefined ? this.refusRecette(d.typeProduit ?? produit.typeProduit, d.recette) : null);
     if (refusUnite) throw erreur(400, refusUnite);
     const champs: Doc = { ...d };
+    // Lot 6.3 : fiche normalisée comme au serveur ; un produit qui cesse d'être un plat la perd.
+    if (d.recette !== undefined) champs.recette = Array.isArray(d.recette) ? normaliserRecette(d.recette) : null;
+    else if ((d.typeProduit ?? produit.typeProduit) !== "PLAT" && produit.recette != null) champs.recette = null;
     if (d.nomColis !== undefined || d.piecesParColis !== undefined) {
       Object.assign(
         champs,
@@ -255,6 +262,31 @@ export class Ecritures {
     const maj = this.touche("Produit", { ...produit, ...champs });
     await this.agir([this.ecrire("Produit", maj)], this.modification("Produit", produit, d));
     return maj;
+  }
+
+  /** Lot 6.3 : même contrôle de la fiche technique que le serveur (matières de l'hôtel connues sur l'appareil). */
+  private refusRecette(typeProduit: string, recette: unknown): string | null {
+    if (recette === undefined || recette === null) return null;
+    const lignes = (Array.isArray(recette) ? recette : []).map((l: any) => ({ produitId: String(l?.produitId ?? ""), quantite: Number(l?.quantite) }));
+    return raisonRefusRecette(typeProduit, lignes, lignes.map((l) => ({ id: l.produitId, typeProduit: this.s.obtenir("Produit", l.produitId)?.typeProduit ?? null })));
+  }
+
+  /**
+   * Lot 6.3 : variations de stock de la fiche technique d'un plat (sens 1 = la cuisine consomme, -1 = retour), au point de la cuisine.
+   * Négatif permis (comme au serveur). Le serveur refait le calcul à la synchronisation : en cas de doute, il a raison.
+   */
+  private variationsRecette(plat: Doc, quantite: number, sens: 1 | -1, cuisine: string | null, dejaModifies = new Map<string, Doc>()) {
+    const ecritures: OperationMagasin[] = [];
+    const touche: NonNullable<Operation["touche"]> = [];
+    for (const l of consommationTheorique(plat.recette, quantite)) {
+      const matiere = dejaModifies.get(l.produitId) ?? this.s.obtenir("Produit", l.produitId);
+      if (!matiere) continue;
+      const v = this.varierStock(matiere, cuisine, -sens * l.quantite);
+      dejaModifies.set(l.produitId, v.produitMaj);
+      ecritures.push(...v.ecritures);
+      touche.push(...v.touche);
+    }
+    return { ecritures, touche };
   }
 
   /**
@@ -769,7 +801,8 @@ export class Ecritures {
     return { ...sc, lignes: [] };
   }
 
-  async ajouterLigne(compteId: string, d: { sousCompteId: string; produitId: string; quantite: number }) {
+  /** `options.cuisine` (lot 6.3) : emplacement où la cuisine prend ses matières (emplacementCuisine), connu par la liste des points. */
+  async ajouterLigne(compteId: string, d: { sousCompteId: string; produitId: string; quantite: number }, options: { cuisine?: string | null } = {}) {
     const u = this.ctx.utilisateur();
     exigerRole(u, "CAFETARIA", "PATRON");
     exigerOperationnel(u);
@@ -796,6 +829,10 @@ export class Ecritures {
       const produitMaj = this.touche("Produit", { ...produit, portionsDisponibles: produit.portionsDisponibles - quantite });
       stock = { ecritures: [this.ecrire("Produit", produitMaj)], touche: [{ entiteType: "Produit", id: produit.id }] };
     }
+    if (estPlat) {
+      const recette = this.variationsRecette(produit, quantite, 1, options.cuisine ?? null);
+      if (recette.ecritures.length) stock = { ecritures: [...(stock?.ecritures ?? []), ...recette.ecritures], touche: [...(stock?.touche ?? []), ...recette.touche] };
+    }
     const ligne = this.base({
       id: uuid(), sousCompteId: sc.id, produitId: produit.id, quantite: String(quantite), prixUnitaire: produit.prix, devise: produit.devise,
       statut: estPlat && u.cuisineActivee ? "EN_ATTENTE" : "SERVI", prisEnChargeA: null, pretA: null, note: null, pointDeVenteId: estPlat ? null : emplacement,
@@ -809,7 +846,7 @@ export class Ecritures {
 
   /** Annule un compte créé par erreur (19/10/2026) : mêmes règles et messages que le serveur (raisonRefusAnnulationCompte). Le
    * compte passe ANNULE, les articles retournent en stock et les portions des plats sont rendues, dans UNE action locale. */
-  async annulerCompte(compteId: string, motif?: string | null) {
+  async annulerCompte(compteId: string, motif?: string | null, options: { cuisine?: string | null } = {}) {
     const u = this.ctx.utilisateur();
     exigerRole(u, "CAFETARIA", "PATRON");
     exigerOperationnel(u);
@@ -836,6 +873,10 @@ export class Ecritures {
       const p = produitsModifies.get(produitId) ?? this.s.obtenir("Produit", produitId);
       if (!p) continue;
       if (p.typeProduit === "PLAT") {
+        // Lot 6.3 : les matières de la fiche technique reviennent à la cuisine, comme au serveur.
+        const recette = this.variationsRecette(p, quantite, -1, options.cuisine ?? null, produitsModifies);
+        ecritures.push(...recette.ecritures);
+        touche.push(...recette.touche);
         // Plat « cuisiné à la commande » (portions illimitées) : rien à rendre.
         if (p.portionsDisponibles == null) continue;
         const maj = this.touche("Produit", { ...p, portionsDisponibles: Number(p.portionsDisponibles) + quantite });
@@ -1026,7 +1067,8 @@ export class Ecritures {
     const debut: string = derniere?.fin ?? iso(debutPremiereJournee(this.ctx.maintenant()));
     const dedans = (x: Doc) => (x.pointDeVenteId ?? null) === emplacement && dansLaJournee(x, debut);
     const lignes = pointageDuJour(
-      this.s.lister("Produit").filter((p) => p.typeProduit === "ARTICLE").map((p) => ({ id: p.id, nom: p.nom, prix: p.prix, devise: p.devise })),
+      // Lot 6.3 : les matières premières aussi (le restaurant compte sa viande), comme au serveur.
+      this.s.lister("Produit").filter((p) => p.typeProduit === "ARTICLE" || p.typeProduit === "MATIERE").map((p) => ({ id: p.id, nom: p.nom, prix: p.prix, devise: p.devise })),
       (id) => {
         const p = this.s.obtenir("Produit", id);
         return p ? this.disponible(p, emplacement) : 0;

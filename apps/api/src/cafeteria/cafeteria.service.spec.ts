@@ -211,6 +211,48 @@ describe("CafeteriaService", () => {
     });
   });
 
+  describe("fiches techniques (lot 6.3)", () => {
+    const compteOuvert = { id: "c1", statut: "OUVERT", tableOuNom: "Table 4", sousComptes: [{ id: "sc1", lignes: [] }] };
+    const recette = [{ produitId: "poulet", quantite: 0.25 }, { produitId: "huile", quantite: 0.05 }];
+    let mouvementAutomatique: jest.Mock;
+
+    beforeEach(() => {
+      mouvementAutomatique = jest.fn().mockResolvedValue(undefined);
+      service = new CafeteriaService(prisma, { ...stockService, mouvementAutomatique } as any, { emettre: jest.fn().mockResolvedValue(undefined) } as any);
+      prisma.hotel = { findUnique: jest.fn().mockResolvedValue({ pointDeVentePrincipalId: "principal" }) };
+      prisma.pointDeVente = { findMany: jest.fn().mockResolvedValue([{ id: "resto", type: "RESTAURANT", ordre: 2 }]), findFirst: jest.fn().mockResolvedValue(null) };
+      prisma.compteCafeteria.findUnique.mockResolvedValue(compteOuvert);
+      prisma.ligneCommande.create.mockImplementation(({ data }: any) => Promise.resolve({ id: "l1", ...data }));
+    });
+
+    it("un plat commandé retire sa consommation théorique du stock du restaurant (négatif permis)", async () => {
+      prisma.produit.findUnique.mockResolvedValue({ id: "p1", nom: "Poulet braisé", actif: true, prix: 8, devise: "USD", typeProduit: "PLAT", portionsDisponibles: null, recette });
+      await service.ajouterLigne("c1", { sousCompteId: "sc1", produitId: "p1", quantite: 2 } as any, currentUser);
+      expect(mouvementAutomatique).toHaveBeenCalledTimes(2);
+      expect(mouvementAutomatique).toHaveBeenCalledWith(prisma, expect.objectContaining({
+        hotelId: HOTEL_ID, produitId: "poulet", pointDeVenteId: "resto", type: "SORTIE_VENTE", quantite: 0.5, autoriserNegatif: true, motif: "Fiche technique : Poulet braisé × 2",
+      }));
+      expect(mouvementAutomatique).toHaveBeenCalledWith(prisma, expect.objectContaining({ produitId: "huile", quantite: 0.1 }));
+    });
+
+    it("sans restaurant, la cuisine est au comptoir principal ; un plat sans fiche ne bouge aucun stock", async () => {
+      prisma.pointDeVente.findMany.mockResolvedValue([]);
+      prisma.produit.findUnique.mockResolvedValue({ id: "p1", nom: "Poulet braisé", actif: true, prix: 8, devise: "USD", typeProduit: "PLAT", portionsDisponibles: null, recette });
+      await service.ajouterLigne("c1", { sousCompteId: "sc1", produitId: "p1", quantite: 1 } as any, currentUser);
+      expect(mouvementAutomatique).toHaveBeenCalledWith(prisma, expect.objectContaining({ produitId: "poulet", pointDeVenteId: null }));
+      mouvementAutomatique.mockClear();
+      prisma.produit.findUnique.mockResolvedValue({ id: "p2", nom: "Omelette", actif: true, prix: 3, devise: "USD", typeProduit: "PLAT", portionsDisponibles: null, recette: null });
+      await service.ajouterLigne("c1", { sousCompteId: "sc1", produitId: "p2", quantite: 1 } as any, currentUser);
+      expect(mouvementAutomatique).not.toHaveBeenCalled();
+    });
+
+    it("une panne du stock des matières ne fait jamais échouer la commande", async () => {
+      mouvementAutomatique.mockRejectedValue(new Error("réseau"));
+      prisma.produit.findUnique.mockResolvedValue({ id: "p1", nom: "Poulet braisé", actif: true, prix: 8, devise: "USD", typeProduit: "PLAT", portionsDisponibles: null, recette });
+      await expect(service.ajouterLigne("c1", { sousCompteId: "sc1", produitId: "p1", quantite: 1 } as any, currentUser)).resolves.toMatchObject({ id: "l1" });
+    });
+  });
+
   describe("encaisser", () => {
     function compteAvecLignes(lignesParSousCompte: Array<Array<{ devise: string; prixUnitaire: number; quantite: number }>>) {
       return {

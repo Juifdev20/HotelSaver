@@ -49,6 +49,8 @@ interface FormulaireProduit {
   piecesParColis: string;
   /** Lot 6.2 : unité d'une matière première (kg, L…) ; vide = à la pièce. */
   unite: string;
+  /** Lot 6.3 : fiche technique d'un plat — quantité saisie par matière (vide = pas utilisée). */
+  recette: Record<string, string>;
 }
 
 const FORMULAIRE_VIDE: FormulaireProduit = {
@@ -68,6 +70,7 @@ const FORMULAIRE_VIDE: FormulaireProduit = {
   nomColis: "",
   piecesParColis: "",
   unite: "",
+  recette: {},
 };
 
 /** Placeholders adaptés au type : un formulaire « plat » ne doit pas suggérer
@@ -154,6 +157,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
       devise: produit.devise,
       typeProduit: produit.typeProduit === TypeProduit.PLAT ? TypeProduit.PLAT : produit.typeProduit === TypeProduit.MATIERE ? TypeProduit.MATIERE : TypeProduit.ARTICLE,
       unite: produit.unite ?? "",
+      recette: Object.fromEntries((produit.recette ?? []).map((l) => [l.produitId, String(l.quantite).replace(".", ",")])),
       seuilAlerte: produit.seuilAlerte,
       prixAchat: produit.prixAchat ?? "",
       quantiteInitiale: "",
@@ -268,6 +272,19 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
       setErreurFormulaire(`Quantité initiale : ${quantiteInitialeLu.message}`);
       return;
     }
+    // Lot 6.3 : fiche technique (plats seulement) — chaque quantité saisie doit être un nombre positif.
+    const recette: { produitId: string; quantite: number }[] = [];
+    if (formulaire.typeProduit === TypeProduit.PLAT) {
+      for (const [produitId, texte] of Object.entries(formulaire.recette)) {
+        if (!texte.trim()) continue;
+        const q = Number(texte.replace(",", "."));
+        if (!Number.isFinite(q) || q <= 0) {
+          setErreurFormulaire(`Fiche technique : la quantité de « ${(produits ?? []).find((p) => p.id === produitId)?.nom ?? "la matière"} » doit être un nombre positif.`);
+          return;
+        }
+        recette.push({ produitId, quantite: q });
+      }
+    }
     setEnEnvoi(true);
     setErreurFormulaire(null);
     try {
@@ -308,6 +325,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
           codeBarres: estPlat ? undefined : code || null,
           ...conditionnement,
           unite: formulaire.typeProduit === TypeProduit.MATIERE ? formulaire.unite || null : undefined,
+          recette: estPlat ? recette : undefined,
         });
       } else {
         enregistre = await client.creerProduit({
@@ -326,6 +344,7 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
           codeBarres: !estPlat && code ? code : undefined,
           ...(piecesColis && !estPlat ? conditionnement : {}),
           unite: formulaire.typeProduit === TypeProduit.MATIERE ? formulaire.unite || null : undefined,
+          recette: estPlat && recette.length ? recette : undefined,
         });
       }
       // Enregistré : on ne garde dans le stockage que la photo conservée.
@@ -819,6 +838,40 @@ export function EcranMenu({ client, utilisateur, onRetour }: EcranMenuProps) {
               }}
               onFermer={() => setScannerOuvert(false)}
             />
+          </>
+        )}
+
+        {formulaire.typeProduit === TypeProduit.PLAT && (
+          <>
+            <Text style={styles.label}>Fiche technique (matières pour UN plat)</Text>
+            {(produits ?? []).filter((p) => p.typeProduit === TypeProduit.MATIERE && p.actif).length === 0 ? (
+              <Text style={styles.aideOnglet}>
+                Aucune matière première. Créez d'abord « Poulet (kg) », « Huile (L) »… (type Matière première) pour que chaque plat vendu les retire du stock de la cuisine.
+              </Text>
+            ) : (
+              <>
+                <Text style={styles.aideOnglet}>Laissez vide une matière que ce plat n'utilise pas. Chaque plat commandé retire ces quantités du stock de la cuisine.</Text>
+                {(produits ?? [])
+                  .filter((p) => p.typeProduit === TypeProduit.MATIERE && (p.actif || formulaire.recette[p.id]))
+                  .map((m) => (
+                    <View key={m.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                      <Text style={{ flex: 1, color: couleurs.encre }}>
+                        {m.nom}
+                        {m.unite ? ` (${m.unite})` : ""}
+                      </Text>
+                      <TextInput
+                        style={[styles.champ, { width: 90 }]}
+                        keyboardType="decimal-pad"
+                        value={formulaire.recette[m.id] ?? ""}
+                        onChangeText={(t) => setFormulaire((f) => ({ ...f, recette: { ...f.recette, [m.id]: t } }))}
+                        placeholder="—"
+                        placeholderTextColor={couleurs.encreFaible}
+                        accessibilityLabel={`Quantité de ${m.nom} par plat`}
+                      />
+                    </View>
+                  ))}
+              </>
+            )}
           </>
         )}
 

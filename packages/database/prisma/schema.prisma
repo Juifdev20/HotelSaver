@@ -781,6 +781,8 @@ model Produit {
   piecesParColis      Int?
   /// Lot 6.2 : unité de la quantité (kg, L, sac… — liste UNITES_MATIERE de packages/regles). null = à la pièce.
   unite               String?
+  /// Lot 6.3 : fiche technique d'un PLAT — [{ produitId (matière), quantite par plat }] (packages/regles, fiches-techniques.ts). null = aucune.
+  recette             Json?
   historiquePrix      HistoriquePrix[]
   stocksEmplacement   StockEmplacement[]
   mouvementsStock     MouvementStock[]

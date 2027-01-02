@@ -12,6 +12,9 @@ import {
   emplacementSepare,
   estVendable,
   MESSAGE_MATIERE_NON_VENDUE,
+  consommationTheorique,
+  emplacementCuisine,
+  motifConsommation,
   encoursClient,
   normaliserTelephone,
   raisonRefusAnnulationCompte,
@@ -269,11 +272,46 @@ export class CafeteriaService {
       throw erreur;
     }
 
+    // Lot 6.3 : la fiche technique du plat retire sa consommation théorique du stock de la cuisine (négatif permis : la cuisine a
+    // cuisiné, l'écart se verra au comptage). Une panne ici ne fait jamais échouer la commande.
+    if (estPlat) await this.consommerRecette(currentUser, produit, Number(dto.quantite), 1).catch(() => undefined);
     // Lot 6.1 : un plat qui entre dans la file de la cuisine prévient la cuisine (sans attendre : la vente n'en dépend pas).
     if (ecrit[1].statut === StatutLigne.EN_ATTENTE) {
       void this.notifierCuisine(currentUser, { plat: produit.nom, quantite: Number(dto.quantite), table: compte.tableOuNom, pointDeVenteId: emplacement });
     }
     return ecrit[1];
+  }
+
+  /**
+   * Lot 6.3 : mouvement de la fiche technique d'un plat — `sens` 1 = la cuisine consomme (commande), -1 = les matières reviennent
+   * (compte annulé par erreur). Au premier restaurant actif de l'hôtel, sinon au comptoir principal (emplacementCuisine).
+   */
+  private async consommerRecette(
+    user: UtilisateurAuthentifie,
+    plat: { nom: string; recette?: Prisma.JsonValue | null },
+    quantite: number,
+    sens: 1 | -1,
+    client: Prisma.TransactionClient | PrismaClient = this.prisma
+  ): Promise<void> {
+    const lignes = consommationTheorique(plat.recette, quantite);
+    if (lignes.length === 0) return;
+    const [hotel, points] = await Promise.all([
+      client.hotel.findUnique({ where: { id: user.hotelId }, select: { pointDeVentePrincipalId: true } }),
+      client.pointDeVente.findMany({ where: { hotelId: user.hotelId, type: "RESTAURANT", actif: true }, select: { id: true, type: true, ordre: true } }),
+    ]);
+    const emplacement = emplacementCuisine(points, hotel?.pointDeVentePrincipalId ?? null);
+    for (const l of lignes) {
+      await this.stockService.mouvementAutomatique(client, {
+        hotelId: user.hotelId,
+        produitId: l.produitId,
+        pointDeVenteId: emplacement,
+        type: sens === 1 ? "SORTIE_VENTE" : "ENTREE",
+        quantite: l.quantite,
+        motif: sens === 1 ? motifConsommation(plat.nom, quantite) : `Annulation : ${motifConsommation(plat.nom, quantite)}`,
+        createdBy: user.userId,
+        autoriserNegatif: true,
+      });
+    }
   }
 
   /** Avertit le restaurant d'une nouvelle commande de plat, avec le comptoir qui commande. Ne lève jamais. */
@@ -677,7 +715,7 @@ export class CafeteriaService {
     const raison = motif?.trim() || null;
 
     // Par produit ET par comptoir (lot 2.2) : chaque article revient au comptoir qui l'a vendu.
-    const parProduit = new Map<string, { produitId: string; pointDeVenteId: string | null; nom: string; quantite: number; type: string; portions: number | null }>();
+    const parProduit = new Map<string, { produitId: string; pointDeVenteId: string | null; nom: string; quantite: number; type: string; portions: number | null; recette: Prisma.JsonValue | null }>();
     for (const ligne of compte.sousComptes.flatMap((sc) => sc.lignes)) {
       const cle = `${ligne.produitId}|${ligne.pointDeVenteId ?? ""}`;
       const courant = parProduit.get(cle) ?? {
@@ -687,6 +725,7 @@ export class CafeteriaService {
         quantite: 0,
         type: ligne.produit.typeProduit,
         portions: ligne.produit.portionsDisponibles,
+        recette: ligne.produit.recette ?? null,
       };
       courant.quantite += Number(ligne.quantite);
       parProduit.set(cle, courant);
@@ -702,6 +741,8 @@ export class CafeteriaService {
         for (const p of parProduit.values()) {
           const produitId = p.produitId;
           if (p.type === TypeProduit.PLAT) {
+            // Lot 6.3 : compte créé par erreur — les matières de la fiche technique reviennent à la cuisine (fiche actuelle du plat).
+            await this.consommerRecette(currentUser, { nom: p.nom, recette: p.recette }, p.quantite, -1, tx);
             // Plat « cuisiné à la commande » (portions illimitées) : rien à rendre.
             if (p.portions == null) continue;
             await tx.produit.updateMany({ where: { id: produitId, hotelId: currentUser.hotelId }, data: { portionsDisponibles: { increment: p.quantite }, syncVersion: { increment: 1 } } });

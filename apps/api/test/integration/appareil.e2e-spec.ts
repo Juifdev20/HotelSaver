@@ -750,6 +750,29 @@ decrire("Appareils hors ligne face au vrai serveur", () => {
     await p.utilisateur.update({ where: { id: chef.id }, data: { actif: false } });
   });
 
+  it("lot 6.3 — deux poulets braisés commandés sans connexion : la fiche technique retire 0,5 kg de poulet à la cuisine sur le serveur ; le compte annulé le rend", async () => {
+    const poulet = await p.produit.create({ data: { hotelId: A.hotelId, nom: "Poulet 63-A", categorie: "Viandes", prix: 0, devise: "USD", typeProduit: "MATIERE", unite: "kg" } });
+    const plat = await p.produit.create({
+      data: { hotelId: A.hotelId, nom: "Poulet braisé 63-A", categorie: "Plats", prix: 8, devise: "USD", typeProduit: "PLAT", recette: [{ produitId: poulet.id, quantite: 0.25 }] },
+    });
+    const caf = await creerAppareil("C63", A, "caf");
+    await synchroniser(caf);
+    coupes.add("C63");
+    const compte = await caf.client.ouvrirCompteCafeteria({ tableOuNom: "Table 63" });
+    await caf.client.ajouterLigne(compte.id, { sousCompteId: compte.sousComptes[0].id, produitId: plat.id, quantite: 2 });
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(caf);
+    expect(await caf.actionsEnAttente()).toBe(0);
+    // Négatif permis : la cuisine a cuisiné ; l'écart se verra au comptage de la fermeture.
+    expect(Number((await p.produit.findUnique({ where: { id: poulet.id } })).stockActuel)).toBe(-0.5);
+    expect(await p.mouvementStock.findFirst({ where: { produitId: poulet.id, type: "SORTIE_VENTE" } })).toMatchObject({ motif: "Fiche technique : Poulet braisé 63-A × 2" });
+
+    await caf.client.annulerCompteCafeteria(compte.id, "mauvaise table");
+    await synchroniser(caf);
+    expect(Number((await p.produit.findUnique({ where: { id: poulet.id } })).stockActuel)).toBe(0);
+  });
+
   it("deux changements d'état d'une chambre faits hors ligne, l'un sur l'autre : aucun faux conflit", async () => {
     const recep = await creerAppareil("R6", A, "recep");
     await synchroniser(recep);

@@ -580,6 +580,8 @@ export interface Produit {
   piecesParColis?: number | null;
   /** Lot 6.2 : unité de la quantité (kg, L…). null = à la pièce. */
   unite?: string | null;
+  /** Lot 6.3 : fiche technique d'un plat — matières consommées par plat (dans l'unité de chaque matière). null = aucune. */
+  recette?: { produitId: string; quantite: number }[] | null;
   /** Présents en base (comme Chambre) mais absents jusqu'ici de ce type —
    * ajoutés pour le miroir hors ligne Cafétaria (Phase 6, 26/09/2026), voir
    * apps/mobile/src/stockage/stockageLocalMobile.ts. */

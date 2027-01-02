@@ -244,7 +244,8 @@ export class FermeturesService {
         where: periode,
         select: { modePaiement: true, montantTotalUSD: true, montantTotalCDF: true, deviseRegleeParClient: true, montantRegleParClient: true, deviseMonnaieRendue: true, montantMonnaieRendue: true, annuleLe: true },
       }),
-      client.produit.findMany({ where: { hotelId, typeProduit: "ARTICLE" }, select: { id: true, nom: true, prix: true, devise: true, stockActuel: true } }),
+      // Lot 6.3 : les matières premières aussi — le restaurant compte sa viande à la fermeture (consommation théorique ↔ réelle).
+      client.produit.findMany({ where: { hotelId, typeProduit: { in: ["ARTICLE", "MATIERE"] } }, select: { id: true, nom: true, prix: true, devise: true, stockActuel: true } }),
       client.stockEmplacement.findMany({ where: { hotelId }, select: { produitId: true, pointDeVenteId: true, quantite: true } }),
       client.ligneCommande.findMany({
         where: { hotelId, pointDeVenteId: emplacement, venteId: null, sousCompte: { payeLe: null, compte: { statut: "OUVERT" } } },

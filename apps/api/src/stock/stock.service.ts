@@ -288,7 +288,8 @@ export class StockService {
       hotelId: string;
       produitId: string;
       pointDeVenteId: string | null;
-      type: "ENTREE" | "PERTE" | typeof TYPE_TRANSFERT | typeof TYPE_COMPTAGE;
+      /** Lot 6.3 : SORTIE_VENTE = consommation d'une fiche technique (matière prise par la cuisine). */
+      type: "ENTREE" | "PERTE" | "SORTIE_VENTE" | typeof TYPE_TRANSFERT | typeof TYPE_COMPTAGE;
       quantite: number;
       motif: string;
       createdBy: string;
@@ -299,7 +300,7 @@ export class StockService {
       fermetureId?: string | null;
     }
   ) {
-    const delta = p.type === "PERTE" ? -Math.abs(p.quantite) : p.type === "ENTREE" ? Math.abs(p.quantite) : p.quantite;
+    const delta = p.type === "PERTE" || p.type === "SORTIE_VENTE" ? -Math.abs(p.quantite) : p.type === "ENTREE" ? Math.abs(p.quantite) : p.quantite;
     if (delta === 0) return null;
     if (delta < 0 && p.pointDeVenteId === null && !p.autoriserNegatif) {
       const [produit, autres] = await Promise.all([

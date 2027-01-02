@@ -4689,3 +4689,20 @@ n'y avait pas accès (routes, synchronisation et règles hors ligne réservées 
 - La fermeture de journée et l'inventaire physique restent limités aux articles (l'inventaire des matières vient avec les fiches techniques).
 - Vérifié : tests unitaires (regles, API, miroir-local, api-client, sync-engine, receipts) et typecheck de toutes les applications ;
   migration appliquée sur Test. NON vérifié : scénario « lot 6.2 » d'`appareil.e2e-spec.ts` (vraie base) et écrans à l'usage.
+
+## 02/01/2027 — Grands hôtels, lot 6, étape 3 : fiches techniques
+
+- **Fiche technique** = `Produit.recette` (JSON `[{ produitId, quantite }]`, quantités pour UN plat), seulement sur un PLAT et seulement avec des
+  matières (MATIERE) du même hôtel ; 20 lignes au plus, quantité > 0 et ≤ 1000, pas de doublon. Règles et messages dans
+  `packages/regles/src/fiches-techniques.ts` (serveur ET `Ecritures`). Un produit qui cesse d'être un plat perd sa fiche.
+  Colonne JSON plutôt qu'une table : une fiche se lit toujours avec son plat, reste petite, et se synchronise avec lui sans nouvelle entité.
+- **Consommation théorique** : chaque plat commandé (`ajouterLigne`) retire `quantité × fiche` du stock de la cuisine par un mouvement
+  SORTIE_VENTE (motif « Fiche technique : <plat> × <n> »). La cuisine = le premier point RESTAURANT actif (par `ordre`), sinon le comptoir
+  principal (`emplacementCuisine`). **Stock négatif permis** : la cuisine a déjà cuisiné ; refuser la commande serait pire que l'écart.
+  Une panne de ce retrait ne fait jamais échouer la commande (serveur).
+- **Hors ligne** : `Ecritures.ajouterLigne` fait le même retrait, au point calculé par `ClientHorsLigne` avec la liste des points en cache ;
+  le serveur refait le calcul à la synchronisation et a le dernier mot.
+- **Écart** : la fermeture de journée compte aussi les matières (ARTICLE + MATIERE, serveur et appareil). Le restaurant compte sa viande ;
+  l'écart théorique/réel part au comptable avec la notification d'écart existante.
+- **Limites connues** : le compte annulé rend les matières selon la fiche ACTUELLE du plat (pas celle du moment de la commande) ;
+  l'annulation d'un reçu (`annulerVente`) ne rend pas les matières (le plat a été servi et mangé) ; l'inventaire physique reste sur les ARTICLE.

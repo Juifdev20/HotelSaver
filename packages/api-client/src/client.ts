@@ -142,6 +142,8 @@ export interface DonneesProduit {
   piecesParColis?: number | null;
   /** Lot 6.2 : unité (kg, L…) ; null = à la pièce. */
   unite?: string | null;
+  /** Lot 6.3 : fiche technique d'un plat (vide ou null = aucune). */
+  recette?: { produitId: string; quantite: number }[] | null;
 }
 
 /** Champs de apps/api/src/produits/dto/update-produit.dto.ts (stockActuel
@@ -163,6 +165,8 @@ export interface DonneesModificationProduit {
   piecesParColis?: number | null;
   /** Lot 6.2 : unité (kg, L…) ; null = à la pièce. */
   unite?: string | null;
+  /** Lot 6.3 : fiche technique d'un plat (vide ou null = aucune). */
+  recette?: { produitId: string; quantite: number }[] | null;
   description?: string;
   /** PLAT : portions préparées ; null = repasser en illimité. */
   portionsDisponibles?: number | null;

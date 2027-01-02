@@ -1,4 +1,4 @@
-import { acomptesEncaisses, argentDeLaJournee, emplacementSepare, repartitionDuStock, idStockEmplacement, pointDuVendeur, roleAffecteAUnPointDeVente } from "@hotel-chicago/regles";
+import { acomptesEncaisses, argentDeLaJournee, emplacementSepare, repartitionDuStock, idStockEmplacement, pointDuVendeur, roleAffecteAUnPointDeVente, emplacementCuisine } from "@hotel-chicago/regles";
 import {
   ClientApi,
   ErreurApi,
@@ -657,11 +657,21 @@ export class ClientHorsLigne extends ClientApi {
   }
 
   override async ajouterLigne(compteId: string, donnees: { sousCompteId: string; produitId: string; quantite: number }): Promise<LigneCommande> {
-    return (await this.ecritures.ajouterLigne(compteId, donnees)) as unknown as LigneCommande;
+    return (await this.ecritures.ajouterLigne(compteId, donnees, { cuisine: await this.emplacementCuisine(donnees.produitId) })) as unknown as LigneCommande;
   }
 
   override async annulerCompteCafeteria(compteId: string, motif?: string | null): Promise<CompteCafeteria> {
-    return (await this.ecritures.annulerCompte(compteId, motif)) as unknown as CompteCafeteria;
+    return (await this.ecritures.annulerCompte(compteId, motif, { cuisine: await this.emplacementCuisine() })) as unknown as CompteCafeteria;
+  }
+
+  /** Lot 6.3 : où la cuisine prend ses matières (liste des points connue, celle du cache sans connexion) ; seulement utile pour un plat avec fiche. */
+  private async emplacementCuisine(produitId?: string): Promise<string | null> {
+    if (produitId) {
+      const p = this.s.obtenir("Produit", produitId);
+      if (!p || p.typeProduit !== "PLAT" || !Array.isArray(p.recette) || p.recette.length === 0) return null;
+    }
+    const points = await this.listerPointsDeVente().catch(() => [] as PointDeVente[]);
+    return emplacementCuisine(points, this.ctx.utilisateur().pointDeVentePrincipalId ?? null);
   }
 
   override async fermerCompteCafeteria(compteId: string): Promise<CompteCafeteria> {
