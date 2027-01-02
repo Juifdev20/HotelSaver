@@ -154,7 +154,7 @@ export const SECTIONS_PLUS: SectionMenuPlus[] = [
       { id: "suivi-comptoirs", libelle: "Suivi des comptoirs", roles: [Role.PATRON, Role.COMPTABLE], disponible: true },
       { id: "fermeture", libelle: "Fermer la journée", roles: [...CAFETARIA_ROLES, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER], disponible: true },
       // Crédits (lot 5.1) : ce que les clients doivent ; le comptable et le patron règlent les plafonds.
-      { id: "credits", libelle: "Crédits", roles: [...CAFETARIA_ROLES, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER], disponible: true },
+      { id: "credits", libelle: "Crédits", roles: [...CAFETARIA_ROLES, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER, Role.RECEPTIONNISTE], disponible: true },
       // Pertes et casse (lot 4.2) : déclarées par le comptoir, le restaurant, le magasin ; le stock baisse à la validation.
       { id: "pertes", libelle: "Pertes et casse", roles: [Role.CAFETARIA, Role.RESTAURANT, Role.MAGASINIER], disponible: true },
     ],

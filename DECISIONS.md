@@ -4625,3 +4625,24 @@ montant en chiffres et en lettres, mode de paiement, trois signatures. L'applica
   caisse centrale directement (le client paie au comptoir).
 - Vérifié : tests unitaires (regles, API, miroir-local, receipts) et typecheck de toutes les applications ; migration appliquée sur Test.
   NON vérifié : tests sur vraie base (`isolation`, `appareil` — scénario « lot 5.1 » prolongé) et écrans à l'usage.
+
+## 02/01/2027 — Grands hôtels, lot 5, étape 3 : alertes, relances et séjours non payés
+
+**Décision.**
+- **Délai d'alerte réglable** : `Hotel.joursAlerteCredit` (7 par défaut, vide = jamais), modifiable par le comptable ou le patron dans l'onglet
+  « Réglages » de l'écran Crédits (ancien « Plafonds »). La règle `creditEnRetard` (`packages/regles`) colore les crédits en retard sur les écrans.
+- **Alerte quotidienne** : `AlertesCreditsService`, tous les jours à 08:00 (Lubumbashi), UNE requête pour tous les hôtels (licence essai ou active).
+  Notification `CREDITS_EN_RETARD` au comptable et au patron (nombre, montant), une seule fois par crédit (`Creance.alerteEnvoyeeLe`),
+  clé anti-doublon par jour.
+- **Relances notées** : moyen (appel, SMS, visite, autre) + réponse facultative, dans l'historique de la créance (`derniereRelanceLe`,
+  `nombreRelances`). Le vendeur relance ses crédits, le comptable, le caissier et le patron tous. Sur mobile, « Appeler » et « Envoyer un SMS »
+  (message pré-rempli par `texteRelance`) proposent ensuite de noter la relance sur le plus vieux crédit du client.
+- **Séjours partis sans payer** : réservations TERMINEE sans facture dont le total (chambre + ventes liées) n'est pas nul, affichées dans la
+  même liste (onglet « Clients ») pour le comptable, le caissier, le patron et la réception. Lecture seule : ils s'encaissent par la facture du séjour.
+
+**Limites assumées.**
+- La relance se note en ligne seulement ; l'alerte part une seule fois par crédit (pas de rappel hebdomadaire).
+- Sur Render gratuit, le serveur peut dormir à 08:00 : l'alerte part alors au premier réveil de ce jour-là… ou pas du tout ce jour-là.
+- Les routes Crédits exigent la fonction CAFETERIA : un hôtel « réception seule » ne voit pas les séjours non payés ici.
+- Vérifié : tests unitaires (regles, API, miroir-local, receipts, api-client, sync-engine) et typecheck de toutes les applications ; migration
+  `20270102190000_relances_credits` appliquée sur Test. NON vérifié : tests sur vraie base (`isolation` prolongé) et écrans à l'usage.

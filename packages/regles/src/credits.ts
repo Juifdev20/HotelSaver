@@ -7,6 +7,8 @@
  * devoir au total (toutes ses créances ouvertes), par devise.
  */
 
+import { totauxFactureSejour, type EntreeFactureSejour } from "./sejour";
+
 type Code = "USD" | "CDF";
 const arrondi = (n: number, d: Code) => (d === "CDF" ? Math.round(n) : Math.round(n * 100) / 100);
 
@@ -171,3 +173,81 @@ export function apresPaiement(c: CreancePourCalcul, montant: MontantPaiement): {
   const soldee = payeUSD >= arrondi(lu(c.montantUSD), "USD") && payeCDF >= arrondi(lu(c.montantCDF), "CDF");
   return { payeUSD, payeCDF, statut: soldee ? "SOLDEE" : (c.statut as StatutCreance), soldee };
 }
+
+// ------------------------------------------------------------------ Lot 5.3 : ancienneté, alerte, relances, séjours non payés
+
+/** Seuil d'alerte par défaut : un crédit ouvert depuis plus de 7 jours est « en retard » (réglable par hôtel, vide = pas d'alerte). */
+export const JOURS_ALERTE_CREDIT_DEFAUT = 7;
+export const MESSAGE_SEUIL_ALERTE_CREDIT = "Le délai d'alerte doit être un nombre de jours entre 1 et 365 (laissez vide pour ne pas être alerté).";
+export function raisonRefusSeuilAlerteCredit(jours: number | null | undefined): string | null {
+  if (jours === null || jours === undefined) return null;
+  return Number.isInteger(jours) && jours >= 1 && jours <= 365 ? null : MESSAGE_SEUIL_ALERTE_CREDIT;
+}
+
+/** Le seuil de l'hôtel (absent = défaut ; null = pas d'alerte). */
+export function seuilAlerteCredit(reglage: number | null | undefined): number | null {
+  return reglage === undefined ? JOURS_ALERTE_CREDIT_DEFAUT : reglage;
+}
+
+/** Un crédit ouvert plus vieux que le seuil. */
+export function creditEnRetard(c: { statut: string; createdAt: string | Date }, seuil: number | null, maintenant: string | Date | number = Date.now()): boolean {
+  return seuil !== null && c.statut === "OUVERTE" && ancienneteJours(c.createdAt, maintenant) > seuil;
+}
+
+export const MOYENS_RELANCE = ["APPEL", "SMS", "VISITE", "AUTRE"] as const;
+export type MoyenRelance = (typeof MOYENS_RELANCE)[number];
+export const LIBELLE_MOYEN_RELANCE: Record<MoyenRelance, string> = { APPEL: "Appel", SMS: "SMS", VISITE: "Visite", AUTRE: "Autre" };
+export const ROLES_RELANCE = ["CAFETARIA", "RESTAURANT", "COMPTABLE", "CAISSIER", "PATRON"];
+export const MESSAGE_RELANCE_INVALIDE = "Choisissez comment le client a été relancé (appel, SMS, visite, autre).";
+export const MESSAGE_RELANCE_FERMEE = "Ce crédit n'est plus à payer : inutile de relancer le client.";
+
+/** Qui relance : le comptable, la caisse, le patron partout ; un vendeur, les crédits de SON comptoir. */
+export function raisonRefusRelance(role: string, poste: { pointDeVenteId?: string | null; pointDeVentePrincipalId?: string | null }, c: { statut: string; pointDeVenteId?: string | null }, moyen: string): string | null {
+  if (!ROLES_RELANCE.includes(role)) return "Seuls le comptoir, le comptable, la caisse et le patron relancent les clients.";
+  if ((role === "CAFETARIA" || role === "RESTAURANT") && c.pointDeVenteId && (poste.pointDeVenteId ?? poste.pointDeVentePrincipalId ?? null) !== c.pointDeVenteId) return MESSAGE_PAIEMENT_CREANCE_AUTRE_COMPTOIR;
+  if (c.statut !== "OUVERTE") return MESSAGE_RELANCE_FERMEE;
+  if (!(MOYENS_RELANCE as readonly string[]).includes(moyen)) return MESSAGE_RELANCE_INVALIDE;
+  return null;
+}
+
+/** Le SMS de relance, poli et court (le vendeur peut le modifier avant de l'envoyer). */
+export function texteRelance(p: { nom: string; hotel: string; du: { USD: number; CDF: number } }): string {
+  const f = (n: number, d: Code) => `${n.toLocaleString("fr-FR", { maximumFractionDigits: 2 })} ${d === "USD" ? "$" : "FC"}`;
+  const montant = [p.du.USD ? f(p.du.USD, "USD") : "", p.du.CDF ? f(p.du.CDF, "CDF") : ""].filter(Boolean).join(" + ");
+  return `Bonjour ${p.nom}, ${p.hotel} vous rappelle qu'il reste ${montant} à payer sur votre crédit. Merci de passer le régler. Bonne journée.`;
+}
+
+/** Un séjour terminé (le client est parti) sans facture : ce qu'il doit encore, comme un crédit (même liste). */
+export interface SejourPourCreance extends EntreeFactureSejour {
+  reservationId: string;
+  statut: string;
+  aUneFacture: boolean;
+  clientNom: string;
+  clientTelephone: string | null;
+  chambre: string;
+  departLe: string | Date | null;
+}
+
+export interface LigneSejourNonPaye {
+  reservationId: string;
+  nom: string;
+  telephone: string;
+  chambre: string;
+  du: { USD: number; CDF: number };
+  /** Jours depuis le départ du client. */
+  depuis: number;
+  parti: string;
+}
+
+export function sejoursNonPayes(sejours: readonly SejourPourCreance[], maintenant: string | Date | number = Date.now()): LigneSejourNonPaye[] {
+  const lignes: LigneSejourNonPaye[] = [];
+  for (const s of sejours) {
+    if (s.statut !== "TERMINEE" || s.aUneFacture) continue;
+    const t = totauxFactureSejour(s);
+    if (!t.montantTotalUSD && !t.montantTotalCDF) continue;
+    const parti = new Date(s.departLe ?? s.dateDepart).toISOString();
+    lignes.push({ reservationId: s.reservationId, nom: s.clientNom, telephone: s.clientTelephone ?? "", chambre: s.chambre, du: { USD: t.montantTotalUSD, CDF: t.montantTotalCDF }, depuis: ancienneteJours(parti, maintenant), parti });
+  }
+  return lignes.sort((a, b) => b.depuis - a.depuis || a.nom.localeCompare(b.nom, "fr"));
+}
+

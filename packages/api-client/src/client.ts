@@ -64,6 +64,8 @@ import {
   ClientCredit,
   Creance,
   PaiementCreance,
+  ReglagesCredits,
+  SejourNonPaye,
   DeclarationPerte,
   ArgentFermeture,
   LigneFermeture,
@@ -1122,6 +1124,25 @@ export class ClientApi {
   /** Lot 5.2 : paiements reçus (ou ceux d'un crédit). */
   async listerPaiementsCreances(creanceId?: string): Promise<PaiementCreance[]> {
     return this.requete<PaiementCreance[]>(`/credits/paiements${creanceId ? `?creanceId=${encodeURIComponent(creanceId)}` : ""}`);
+  }
+
+  /** Lot 5.3 : noter une relance du client (appel, SMS, visite, autre). */
+  async relancerCreance(creanceId: string, donnees: { moyen: "APPEL" | "SMS" | "VISITE" | "AUTRE"; note?: string }): Promise<Creance> {
+    return this.requete<Creance>(`/credits/creances/${creanceId}/relancer`, { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  /** Lot 5.3 : séjours terminés sans facture (comptable, caisse, patron, réception). */
+  async listerSejoursNonPayes(): Promise<SejourNonPaye[]> {
+    return this.requete<SejourNonPaye[]>("/credits/sejours");
+  }
+
+  async lireReglagesCredits(): Promise<ReglagesCredits> {
+    return this.requete<ReglagesCredits>("/credits/reglages");
+  }
+
+  /** Lot 5.3 : délai d'alerte des crédits en retard (comptable, patron) ; null = pas d'alerte. */
+  async modifierReglagesCredits(donnees: ReglagesCredits): Promise<ReglagesCredits> {
+    return this.requete<ReglagesCredits>("/credits/reglages", { method: "PATCH", body: JSON.stringify(donnees) });
   }
 
   /** Lot 5.1 : plafond de crédit d'un comptoir (comptable, patron). */

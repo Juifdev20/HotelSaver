@@ -1,10 +1,18 @@
 import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { Role, peutOperer, type Creance, type PaiementCreance, type PointDeVente } from "@hotel-chicago/types";
+import { Role, peutOperer, type Creance, type PaiementCreance, type PointDeVente, type SejourNonPaye } from "@hotel-chicago/types";
 import {
   ancienneteJours,
   creanciers,
+  creditEnRetard,
+  LIBELLE_MOYEN_RELANCE,
+  MOYENS_RELANCE,
+  raisonRefusRelance,
+  raisonRefusSeuilAlerteCredit,
+  seuilAlerteCredit,
+  texteRelance,
+  type MoyenRelance,
   LIBELLE_STATUT_CREANCE,
   lireMontant,
   MESSAGE_PLAFOND_INVALIDE,
@@ -34,6 +42,7 @@ const deux = (usd: number, cdf: number) => [cdf ? montant(cdf, "CDF") : "", usd 
 const quand = (iso: string) => new Date(iso).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lubumbashi" });
 const jours = (n: number) => (n === 0 ? "aujourd'hui" : n === 1 ? "depuis 1 jour" : `depuis ${n} jours`);
 const cleClient = (c: Creance) => c.clientId ?? `tel:${c.clientTelephone}`;
+const VOIENT_SEJOURS: string[] = [Role.COMPTABLE, Role.CAISSIER, Role.PATRON, Role.RECEPTIONNISTE];
 
 export function EcranCredits({ onRetour }: { onRetour: () => void }) {
   const { client, utilisateur } = useSession();
@@ -51,14 +60,25 @@ export function EcranCredits({ onRetour }: { onRetour: () => void }) {
   const [message, setMessage] = useState<string | null>(null);
   const [chargement, setChargement] = useState(false);
   const [enEnvoi, setEnEnvoi] = useState(false);
+  // Lot 5.3 : délai d'alerte (null = jamais en retard), relance en cours de saisie, séjours partis sans payer.
+  const [seuil, setSeuil] = useState<number | null>(seuilAlerteCredit(undefined));
+  const [saisieSeuil, setSaisieSeuil] = useState("");
+  const [relance, setRelance] = useState<{ creance: Creance; moyen: MoyenRelance; note: string } | null>(null);
+  const [sejours, setSejours] = useState<SejourNonPaye[]>([]);
+  const relancePermise = (c: Creance) => raisonRefusRelance(utilisateur.role, utilisateur, c, "APPEL") === null;
 
   async function charger() {
     setChargement(true);
     setErreur(null);
     try {
-      const [liste, recus] = await Promise.all([client.listerCreances(), client.listerPaiementsCreances()]);
+      const [liste, recus, reglages] = await Promise.all([client.listerCreances(), client.listerPaiementsCreances(), client.lireReglagesCredits().catch(() => null)]);
       setCreances(liste);
       setPaiements(recus);
+      if (reglages) {
+        setSeuil(reglages.joursAlerteCredit);
+        setSaisieSeuil(reglages.joursAlerteCredit === null ? "" : String(reglages.joursAlerteCredit));
+      }
+      if (VOIENT_SEJOURS.includes(utilisateur.role)) setSejours(await client.listerSejoursNonPayes().catch(() => []));
       if (reglePlafond) {
         const liste = (await client.listerPointsDeVente()).filter((p) => p.type !== "MAGASIN" && p.actif);
         setPoints(liste);
@@ -156,6 +176,46 @@ export function EcranCredits({ onRetour }: { onRetour: () => void }) {
     </Pressable>
   );
 
+  async function enregistrerRelance() {
+    if (!relance) return;
+    setErreur(null);
+    try {
+      await client.relancerCreance(relance.creance.id, { moyen: relance.moyen, ...(relance.note.trim() ? { note: relance.note.trim() } : {}) });
+      setMessage(`Relance de ${relance.creance.clientNom} notée.`);
+      setRelance(null);
+      await charger();
+    } catch (e) {
+      setErreur(messageErreur(e));
+    }
+  }
+
+  /** Appeler ou écrire au client ouvre l'application du téléphone, puis propose de noter la relance sur son plus vieux crédit. */
+  function contacter(clientId: string, telephone: string, moyen: "APPEL" | "SMS") {
+    const ouvertes = creances.filter((c) => c.statut === "OUVERTE" && cleClient(c) === clientId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const plusVieux = ouvertes[0];
+    if (moyen === "APPEL") void Linking.openURL(`tel:${telephone}`);
+    else {
+      const du = ouvertes.reduce((t, c) => ({ USD: t.USD + resteDu(c).USD, CDF: t.CDF + resteDu(c).CDF }), { USD: 0, CDF: 0 });
+      const corps = texteRelance({ nom: plusVieux?.clientNom ?? "", hotel: utilisateur.hotelNom ?? "", du });
+      void Linking.openURL(`sms:${telephone}?body=${encodeURIComponent(corps)}`);
+    }
+    if (plusVieux && relancePermise(plusVieux)) setRelance({ creance: plusVieux, moyen, note: "" });
+  }
+
+  async function enregistrerSeuil() {
+    const j = saisieSeuil.trim() === "" ? null : Number(saisieSeuil.trim());
+    const refus = raisonRefusSeuilAlerteCredit(j);
+    if (refus) return setErreur(refus);
+    setErreur(null);
+    try {
+      const r = await client.modifierReglagesCredits({ joursAlerteCredit: j });
+      setSeuil(r.joursAlerteCredit);
+      setMessage(r.joursAlerteCredit === null ? "Plus d'alerte pour les crédits anciens." : `Alerte au comptable et au patron après ${r.joursAlerteCredit} jours.`);
+    } catch (e) {
+      setErreur(messageErreur(e));
+    }
+  }
+
   const carteCreance = (c: Creance) => {
     const r = resteDu(c);
     return (
@@ -168,12 +228,19 @@ export function EcranCredits({ onRetour }: { onRetour: () => void }) {
           {quand(c.createdAt)}
           {c.statut === "OUVERTE" ? ` · ${jours(ancienneteJours(c.createdAt, maintenant))}` : ""} · accordé par {c.accordeeParNom ?? "—"}
         </Text>
+        {creditEnRetard(c, seuil, maintenant) && <Text style={styles.erreur}>En retard : à relancer</Text>}
+        {c.nombreRelances ? <Text style={styles.detail}>Relancé {c.nombreRelances} fois{c.derniereRelanceLe ? `, la dernière le ${quand(c.derniereRelanceLe)}` : ""}</Text> : null}
         <Text style={styles.detail}>
           Montant {deux(Number(c.montantUSD), Number(c.montantCDF))} · reste <Text style={styles.fort}>{deux(r.USD, r.CDF)}</Text>
         </Text>
         {recoitPaiement(c) && (
           <Pressable style={styles.bouton} onPress={() => ouvrirPaiement(c)} accessibilityRole="button">
             <Text style={styles.boutonTexte}>Recevoir un paiement</Text>
+          </Pressable>
+        )}
+        {relancePermise(c) && (
+          <Pressable style={styles.boutonSecondaire} onPress={() => setRelance({ creance: c, moyen: "VISITE", note: "" })} accessibilityRole="button">
+            <Text style={styles.boutonSecondaireTexte}>Noter une relance</Text>
           </Pressable>
         )}
       </View>
@@ -191,7 +258,7 @@ export function EcranCredits({ onRetour }: { onRetour: () => void }) {
           {puce(onglet === "clients", `À payer${lignes.length ? ` (${lignes.length})` : ""}`, () => setOnglet("clients"))}
           {puce(onglet === "toutes", "Tous les crédits", () => setOnglet("toutes"))}
           {puce(onglet === "paiements", "Paiements reçus", () => setOnglet("paiements"))}
-          {reglePlafond && puce(onglet === "plafonds", "Plafonds", () => setOnglet("plafonds"))}
+          {reglePlafond && puce(onglet === "plafonds", "Réglages", () => setOnglet("plafonds"))}
         </View>
 
         {paiement && (
@@ -223,6 +290,22 @@ export function EcranCredits({ onRetour }: { onRetour: () => void }) {
             </Pressable>
             <Pressable style={styles.boutonSecondaire} onPress={() => setPaiement(null)} accessibilityRole="button">
               <Text style={styles.boutonSecondaireTexte}>Annuler</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {relance && (
+          <View style={styles.carte}>
+            <Text style={styles.nom}>Relance de {relance.creance.clientNom}</Text>
+            <Text style={styles.detail}>{relance.creance.libelle}</Text>
+            <View style={styles.puces}>{MOYENS_RELANCE.map((m) => puce(relance.moyen === m, LIBELLE_MOYEN_RELANCE[m], () => setRelance({ ...relance, moyen: m })))}</View>
+            <Text style={styles.label}>Ce que le client a répondu (facultatif)</Text>
+            <TextInput style={styles.champ} value={relance.note} onChangeText={(v) => setRelance({ ...relance, note: v })} maxLength={300} placeholder="Ex. il passe payer samedi" placeholderTextColor={couleurs.encreFaible} accessibilityLabel="Réponse du client" />
+            <Pressable style={styles.bouton} onPress={() => void enregistrerRelance()} accessibilityRole="button">
+              <Text style={styles.boutonTexte}>Enregistrer la relance</Text>
+            </Pressable>
+            <Pressable style={styles.boutonSecondaire} onPress={() => setRelance(null)} accessibilityRole="button">
+              <Text style={styles.boutonSecondaireTexte}>Plus tard</Text>
             </Pressable>
           </View>
         )}
@@ -282,20 +365,59 @@ export function EcranCredits({ onRetour }: { onRetour: () => void }) {
                     <Text style={styles.detail}>
                       {l.telephone} · {l.nombre} reçu{l.nombre > 1 ? "s" : ""} · {jours(l.plusAncienne)}
                     </Text>
+                    {seuil !== null && l.plusAncienne > seuil && <Text style={styles.erreur}>En retard : à relancer</Text>}
                   </Pressable>
-                  <Pressable style={styles.boutonSecondaire} onPress={() => void Linking.openURL(`tel:${l.telephone}`)} accessibilityRole="button">
-                    <Text style={styles.boutonSecondaireTexte}>Appeler</Text>
-                  </Pressable>
+                  <View style={styles.puces}>
+                    <Pressable style={[styles.boutonSecondaire, { flex: 1 }]} onPress={() => contacter(l.clientId, l.telephone, "APPEL")} accessibilityRole="button">
+                      <Text style={styles.boutonSecondaireTexte}>Appeler</Text>
+                    </Pressable>
+                    <Pressable style={[styles.boutonSecondaire, { flex: 1 }]} onPress={() => contacter(l.clientId, l.telephone, "SMS")} accessibilityRole="button">
+                      <Text style={styles.boutonSecondaireTexte}>Envoyer un SMS</Text>
+                    </Pressable>
+                  </View>
                   {ouvert === l.clientId && creances.filter((c) => c.statut === "OUVERTE" && cleClient(c) === l.clientId).map(carteCreance)}
                 </View>
               ))}
             </>
           ))}
 
+        {onglet === "clients" && sejours.length > 0 && (
+          <>
+            <Text style={styles.titreSection}>Séjours partis sans payer</Text>
+            <Text style={styles.detail}>Le reste s'encaisse à la réception (Séjours › « Encaisser le séjour »), le jour où le client paie.</Text>
+            {sejours.map((s) => (
+              <View key={s.reservationId} style={styles.carte}>
+                <View style={styles.ligneEntete}>
+                  <Text style={styles.nom}>{s.nom}</Text>
+                  <Text style={styles.fort}>{deux(s.du.USD, s.du.CDF)}</Text>
+                </View>
+                <Text style={styles.detail}>
+                  Chambre {s.chambre} · parti {jours(s.depuis)}
+                  {s.telephone ? ` · ${s.telephone}` : ""}
+                </Text>
+                {seuil !== null && s.depuis > seuil && <Text style={styles.erreur}>En retard : à relancer</Text>}
+                {s.telephone ? (
+                  <Pressable style={styles.boutonSecondaire} onPress={() => void Linking.openURL(`tel:${s.telephone}`)} accessibilityRole="button">
+                    <Text style={styles.boutonSecondaireTexte}>Appeler</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+          </>
+        )}
+
         {onglet === "toutes" && (creances.length === 0 ? <Text style={styles.detail}>Aucun crédit pour l'instant.</Text> : creances.map(carteCreance))}
 
         {onglet === "plafonds" && reglePlafond && (
           <>
+            <View style={styles.carte}>
+              <Text style={styles.nom}>Alerte des crédits anciens</Text>
+              <Text style={styles.detail}>Le comptable et le patron sont prévenus (une fois par crédit, à 8 h) quand un crédit attend depuis plus de ce nombre de jours. Vide = jamais.</Text>
+              <TextInput style={styles.champ} value={saisieSeuil} onChangeText={setSaisieSeuil} keyboardType="numeric" placeholder="Jamais" placeholderTextColor={couleurs.encreFaible} accessibilityLabel="Nombre de jours avant l'alerte" />
+              <Pressable style={styles.bouton} onPress={() => void enregistrerSeuil()} accessibilityRole="button">
+                <Text style={styles.boutonTexte}>Enregistrer</Text>
+              </Pressable>
+            </View>
             <Text style={styles.detail}>Le plafond est ce qu'un même client peut devoir au total à un comptoir. Laissez vide pour ne fixer aucun plafond.</Text>
             {points.map((p) => (
               <View key={p.id} style={styles.carte}>
@@ -336,6 +458,7 @@ const styles = StyleSheet.create({
   ligneEntete: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: espacements.s2 },
   nom: { fontSize: 15, fontWeight: "600", color: couleurs.encre, flexShrink: 1 },
   fort: { fontSize: 15, fontWeight: "800", color: couleurs.encre },
+  titreSection: { fontSize: 16, fontWeight: "700", color: couleurs.encre, marginTop: espacements.s3 },
   gros: { fontSize: 20, fontWeight: "800", color: couleurs.encre },
   detail: { fontSize: 13, color: couleurs.encreAttenuee },
   statut: { fontSize: 12, fontWeight: "700", color: couleurs.encreAttenuee },

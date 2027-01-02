@@ -360,6 +360,14 @@ export const messages = {
       lien: { ecran: "caisse-centrale", id: p.versementId },
     };
   },
+  creditsEnRetard(p: { nombre: number; jours: number; montant: string }): MessageNotification {
+    return {
+      type: "CREDITS_EN_RETARD",
+      titre: `${p.nombre} crédit${p.nombre > 1 ? "s" : ""} à relancer`,
+      corps: `${p.nombre > 1 ? `${p.nombre} clients n'ont` : "Un client n'a"} pas payé depuis plus de ${p.jours} jours (${p.montant}). Ouvrez « Crédits » pour les relancer.`,
+      lien: { ecran: "credits" },
+    };
+  },
   ecartClotureCaisse(p: { jour: string; par: string; ecart: string; motif: string; clotureId: string }): MessageNotification {
     return {
       type: "ECART_CLOTURE_CAISSE",

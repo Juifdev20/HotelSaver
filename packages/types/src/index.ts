@@ -99,9 +99,29 @@ export interface Creance {
   accordeeParId: string;
   accordeeParNom: string;
   soldeeLe: string | null;
-  historique: { action: string; par: string; le: string; motif?: string | null; USD?: number; CDF?: number }[];
+  /** Lot 5.3 : relances notées (qui, quand, comment dans l'historique). */
+  derniereRelanceLe?: string | null;
+  nombreRelances?: number;
+  historique: { action: string; par: string; le: string; motif?: string | null; USD?: number; CDF?: number; moyen?: string; note?: string | null }[];
   createdAt: string;
   syncVersion: number;
+}
+
+/** Lot 5.3 : un séjour terminé sans facture (le client est parti sans tout payer) — dans la même liste que les crédits. */
+export interface SejourNonPaye {
+  reservationId: string;
+  nom: string;
+  telephone: string;
+  chambre: string;
+  du: { USD: number; CDF: number };
+  /** Jours depuis le départ. */
+  depuis: number;
+  parti: string;
+}
+
+/** Lot 5.3 : réglage des crédits de l'hôtel (null = pas d'alerte). */
+export interface ReglagesCredits {
+  joursAlerteCredit: number | null;
 }
 
 /** Lot 5.2 : un paiement reçu pour un crédit (recouvrement), compté dans la journée du comptoir qui l'a reçu. */
@@ -1254,6 +1274,8 @@ export const TYPES_NOTIFICATION = [
   "ECART_VERSEMENT",
   // Lot 4.4 : clôture de la caisse centrale.
   "ECART_CLOTURE_CAISSE",
+  // Lot 5.3 : crédits qui attendent depuis trop longtemps.
+  "CREDITS_EN_RETARD",
   // Lot 4.2 : dépenses et pertes validées.
   "DEPENSE_A_VALIDER",
   "DEPENSE_A_PAYER",
@@ -1302,6 +1324,7 @@ export const CATEGORIE_PAR_TYPE: Record<TypeNotification, CategorieNotification>
   VERSEMENT_A_RECEVOIR: "quotidien",
   ECART_VERSEMENT: "securite",
   ECART_CLOTURE_CAISSE: "securite",
+  CREDITS_EN_RETARD: "quotidien",
   DEPENSE_A_VALIDER: "quotidien",
   DEPENSE_A_PAYER: "quotidien",
   DEPENSE_REFUSEE: "quotidien",
@@ -1330,7 +1353,7 @@ export interface ResultatTestPush {
 }
 
 /** Écrans que le clic sur une notification peut ouvrir (mêmes ids que la navigation des apps). */
-export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement" | "fermeture" | "caisse-centrale" | "validations" | "pertes" | "depenses";
+export type EcranNotification = "reservations" | "arrivees-departs" | "chambres" | "stock" | "facturation" | "tableau-de-bord" | "rapports" | "comptes-ouverts" | "mise-a-jour" | "approvisionnement" | "fermeture" | "caisse-centrale" | "validations" | "pertes" | "depenses" | "credits";
 
 export interface LienNotification {
   ecran: EcranNotification;

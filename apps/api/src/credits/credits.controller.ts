@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
-import { IsNumber, IsOptional, Max, Min, ValidateIf } from "class-validator";
-import { MESSAGE_PLAFOND_INVALIDE } from "@hotel-chicago/regles";
+import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateIf } from "class-validator";
+import { MESSAGE_PLAFOND_INVALIDE, MESSAGE_RELANCE_INVALIDE, MESSAGE_SEUIL_ALERTE_CREDIT, MOYENS_RELANCE } from "@hotel-chicago/regles";
 import { Role, UtilisateurAuthentifie } from "@hotel-chicago/types";
 import { SupabaseAuthGuard } from "../common/guards/supabase-auth.guard";
 import { RolesGuard } from "../common/guards/roles.guard";
@@ -25,6 +25,24 @@ export class PlafondCreditDto {
   @Min(0, { message: MESSAGE_PLAFOND_INVALIDE })
   @Max(1e12)
   plafondCreditCDF?: number | null;
+}
+
+export class RelanceDto {
+  @IsIn([...MOYENS_RELANCE], { message: MESSAGE_RELANCE_INVALIDE })
+  moyen!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string;
+}
+
+export class ReglagesCreditsDto {
+  @ValidateIf((_o, v) => v !== null)
+  @IsInt({ message: MESSAGE_SEUIL_ALERTE_CREDIT })
+  @Min(1, { message: MESSAGE_SEUIL_ALERTE_CREDIT })
+  @Max(365, { message: MESSAGE_SEUIL_ALERTE_CREDIT })
+  joursAlerteCredit!: number | null;
 }
 
 const LECTEURS = [Role.CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER, Role.PATRON];
@@ -61,6 +79,33 @@ export class CreditsController {
   @Roles(Role.CAFETARIA, Role.RESTAURANT, Role.PATRON)
   payer(@Param("id", ParseUUIDPipe) id: string, @Body() dto: PayerCreanceDto, @CurrentUser() u: UtilisateurAuthentifie) {
     return this.service.payer(u, id, dto);
+  }
+
+  /** Lot 5.3 : noter une relance (appel, SMS, visite…). */
+  @Post("creances/:id/relancer")
+  @Roles(Role.CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER, Role.PATRON)
+  relancer(@Param("id", ParseUUIDPipe) id: string, @Body() dto: RelanceDto, @CurrentUser() u: UtilisateurAuthentifie) {
+    return this.service.relancer(u, id, dto);
+  }
+
+  /** Lot 5.3 : séjours terminés sans facture (ce que les clients partis doivent encore). */
+  @Get("sejours")
+  @Roles(Role.COMPTABLE, Role.CAISSIER, Role.PATRON, Role.RECEPTIONNISTE)
+  sejours(@CurrentUser() u: UtilisateurAuthentifie) {
+    return this.service.sejoursNonPayes(u);
+  }
+
+  /** Lot 5.3 : délai d'alerte des crédits en retard. */
+  @Get("reglages")
+  @Roles(...LECTEURS)
+  reglages(@CurrentUser() u: UtilisateurAuthentifie) {
+    return this.service.lireReglages(u);
+  }
+
+  @Patch("reglages")
+  @Roles(Role.COMPTABLE, Role.PATRON)
+  modifierReglages(@Body() dto: ReglagesCreditsDto, @CurrentUser() u: UtilisateurAuthentifie) {
+    return this.service.modifierReglages(u, dto);
   }
 
   /** Plafond de crédit d'un comptoir (ce qu'un client peut devoir au total) : comptable ou patron. */

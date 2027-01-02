@@ -56,3 +56,35 @@ describe("CreditsService.payer (lot 5.2)", () => {
     expect(prisma.creance.update.mock.calls[0][0].data).toMatchObject({ payeUSD: 13, statut: "SOLDEE" });
   });
 });
+
+describe("CreditsService — lot 5.3", () => {
+  it("relance : historique, date et nombre ; refus pour un autre comptoir ou un crédit soldé", async () => {
+    const { service, prisma } = creer(creance());
+    await service.relancer(vendeur, "c-1", { moyen: "SMS", note: " demain " });
+    const data = prisma.creance.update.mock.calls[0][0].data;
+    expect(data).toMatchObject({ nombreRelances: { increment: 1 } });
+    expect(data.historique.at(-1)).toMatchObject({ action: "RELANCE", par: "Grace", moyen: "SMS", note: "demain" });
+    await expect(creer(creance()).service.relancer(autreVendeur, "c-1", { moyen: "SMS" })).rejects.toThrow(ForbiddenException);
+    await expect(creer(creance({ statut: "SOLDEE" })).service.relancer(vendeur, "c-1", { moyen: "SMS" })).rejects.toThrow(BadRequestException);
+  });
+
+  it("séjours partis sans facture : le reste calculé comme la facture (chambre après acompte + consommations)", async () => {
+    const { service, prisma } = creer(null);
+    prisma.reservation = {
+      findMany: jest.fn().mockResolvedValue([
+        { id: "r1", statut: "TERMINEE", departLe: new Date("2027-01-18T09:00:00Z"), dateArrivee: new Date("2027-01-16T12:00:00Z"), dateDepart: new Date("2027-01-18T10:00:00Z"), acompte: 20, chambre: { numero: "101", prixParNuit: 20, devise: "USD" }, client: { nom: "Mme K", telephone: "099" } },
+      ]),
+    };
+    prisma.venteCafeteria = { findMany: jest.fn().mockResolvedValue([{ reservationLieeId: "r1", montantTotalUSD: 0, montantTotalCDF: 5000 }]) };
+    const lignes = await service.sejoursNonPayes({ ...vendeur, role: Role.COMPTABLE });
+    expect(lignes).toMatchObject([{ reservationId: "r1", nom: "Mme K", chambre: "101", du: { USD: 20, CDF: 5000 } }]);
+    expect(prisma.reservation.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { hotelId: HOTEL, statut: "TERMINEE", facture: null } }));
+  });
+
+  it("réglage du délai d'alerte : 1 à 365 jours, ou aucun", async () => {
+    const { service, prisma } = creer(null);
+    prisma.hotel.update = jest.fn(async ({ data }: any) => data);
+    await expect(service.modifierReglages(vendeur, { joursAlerteCredit: 0 })).rejects.toThrow(BadRequestException);
+    await expect(service.modifierReglages(vendeur, { joursAlerteCredit: null })).resolves.toEqual({ joursAlerteCredit: null });
+  });
+});

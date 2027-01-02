@@ -154,6 +154,8 @@ model Hotel {
   // Lot 4.2 (01/01/2027) : au-dessus de ce montant, seul le patron valide une dépense ou une perte. null = pas de seuil (le comptable valide tout).
   seuilApprobationUSD        Decimal?
   seuilApprobationCDF        Decimal?
+  /// Lot 5.3 : un crédit ouvert depuis plus de N jours alerte le comptable et le patron (null = pas d'alerte).
+  joursAlerteCredit          Int?          @default(7)
   // Lot 4.3 : bons d'entrée / de sortie de caisse (préfixes des carnets) et modes de paiement de l'hôtel (null = liste de départ).
   prefixeBonEntree           String        @default("BE")
   prefixeBonSortie           String        @default("BS")
@@ -1714,6 +1716,10 @@ model Creance {
   accordeeParId   String
   accordeeParNom  String
   soldeeLe        DateTime?
+  /// Lot 5.3 : alerte « crédit en retard » déjà envoyée (une seule fois par crédit) ; relances notées.
+  alerteEnvoyeeLe DateTime?
+  derniereRelanceLe DateTime?
+  nombreRelances  Int          @default(0)
   historique      Json         @default("[]")
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt

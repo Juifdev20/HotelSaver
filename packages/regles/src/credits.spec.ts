@@ -2,6 +2,7 @@ import {
   ancienneteJours, apresPaiement, creanciers, encoursClient, normaliserTelephone, raisonRefusClientCredit, raisonRefusEncaissementCredit, raisonRefusPaiementCreance, raisonRefusPlafond,
   raisonRefusRolePaiementCreance, resteDu, messagePaiementTropEleve, MESSAGE_CREANCE_FERMEE, MESSAGE_MODE_CREDIT, MESSAGE_MODE_PAIEMENT_CREANCE, MESSAGE_MONTANT_PAIEMENT_CREANCE,
   MESSAGE_PAIEMENT_CREANCE_AUTRE_COMPTOIR, MESSAGE_PAIEMENT_CREANCE_ROLE,
+  creditEnRetard, MESSAGE_RELANCE_FERMEE, MESSAGE_RELANCE_INVALIDE, MESSAGE_SEUIL_ALERTE_CREDIT, raisonRefusRelance, raisonRefusSeuilAlerteCredit, seuilAlerteCredit, sejoursNonPayes, texteRelance,
 } from "./credits";
 import { argentDeLaJournee } from "./fermeture-journee";
 
@@ -65,5 +66,43 @@ describe("paiement d'un crédit (lot 5.2)", () => {
       { modePaiement: "MOBILE_MONEY", montantUSD: 0, montantCDF: 5000 },
     ]);
     expect(argent.CDF).toMatchObject({ ventes: 0, especes: 3000, mobileMoney: 5000, recouvrements: 8000, du: 8000 });
+  });
+});
+
+describe("ancienneté, relances et séjours non payés (lot 5.3)", () => {
+  const maintenant = "2027-01-20T10:00:00.000Z";
+
+  it("seuil : 7 jours par défaut, vide = pas d'alerte ; en retard au-delà", () => {
+    expect(seuilAlerteCredit(undefined)).toBe(7);
+    expect(seuilAlerteCredit(null)).toBeNull();
+    expect(raisonRefusSeuilAlerteCredit(0)).toBe(MESSAGE_SEUIL_ALERTE_CREDIT);
+    expect(raisonRefusSeuilAlerteCredit(30)).toBeNull();
+    expect(creditEnRetard({ statut: "OUVERTE", createdAt: "2027-01-10T10:00:00.000Z" }, 7, maintenant)).toBe(true);
+    expect(creditEnRetard({ statut: "OUVERTE", createdAt: "2027-01-15T10:00:00.000Z" }, 7, maintenant)).toBe(false);
+    expect(creditEnRetard({ statut: "SOLDEE", createdAt: "2027-01-01T10:00:00.000Z" }, 7, maintenant)).toBe(false);
+    expect(creditEnRetard({ statut: "OUVERTE", createdAt: "2027-01-01T10:00:00.000Z" }, null, maintenant)).toBe(false);
+  });
+
+  it("relance : comptoir du crédit seulement pour un vendeur, moyen connu, crédit ouvert", () => {
+    const c = { statut: "OUVERTE", pointDeVenteId: "pv-1" };
+    expect(raisonRefusRelance("COMPTABLE", {}, c, "APPEL")).toBeNull();
+    expect(raisonRefusRelance("CAFETARIA", { pointDeVenteId: "pv-2" }, c, "SMS")).toBe(MESSAGE_PAIEMENT_CREANCE_AUTRE_COMPTOIR);
+    expect(raisonRefusRelance("COMPTABLE", {}, c, "PIGEON")).toBe(MESSAGE_RELANCE_INVALIDE);
+    expect(raisonRefusRelance("COMPTABLE", {}, { ...c, statut: "SOLDEE" }, "APPEL")).toBe(MESSAGE_RELANCE_FERMEE);
+    expect(texteRelance({ nom: "Papa Jean", hotel: "Hôtel Test", du: { USD: 6, CDF: 0 } })).toContain("6 $");
+  });
+
+  it("séjour parti sans facture = dû, avec les consommations mises sur la chambre ; facturé ou payé d'avance = rien", () => {
+    const base = {
+      reservationId: "r1", statut: "TERMINEE", aUneFacture: false, clientNom: "Mme Kasongo", clientTelephone: "0990000000", chambre: "101",
+      departLe: "2027-01-18T09:00:00.000Z", prixParNuit: 20, deviseChambre: "USD" as const, dateArrivee: "2027-01-16T12:00:00.000Z", dateDepart: "2027-01-18T10:00:00.000Z",
+      acompte: 20, consommations: [{ montantTotalUSD: 0, montantTotalCDF: 5000 }],
+    };
+    expect(sejoursNonPayes([base], maintenant)).toEqual([
+      { reservationId: "r1", nom: "Mme Kasongo", telephone: "0990000000", chambre: "101", du: { USD: 20, CDF: 5000 }, depuis: 2, parti: "2027-01-18T09:00:00.000Z" },
+    ]);
+    expect(sejoursNonPayes([{ ...base, aUneFacture: true }], maintenant)).toEqual([]);
+    expect(sejoursNonPayes([{ ...base, statut: "EN_COURS" }], maintenant)).toEqual([]);
+    expect(sejoursNonPayes([{ ...base, acompte: 40, consommations: [] }], maintenant)).toEqual([]);
   });
 });

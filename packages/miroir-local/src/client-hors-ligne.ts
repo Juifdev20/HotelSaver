@@ -40,6 +40,8 @@ import type {
   ClientCredit,
   Creance,
   PaiementCreance,
+  ReglagesCredits,
+  SejourNonPaye,
   DeclarationPerte,
   DemandeStock,
   Fournisseur,
@@ -692,6 +694,28 @@ export class ClientHorsLigne extends ClientApi {
       .lister("PaiementCreance")
       .filter((x) => !creanceId || x.creanceId === creanceId)
       .sort((a, b) => String(b.le).localeCompare(String(a.le))) as unknown as PaiementCreance[];
+  }
+
+  /** Lot 5.3 : en ligne (règle du serveur) ; la réponse met à jour la créance locale tout de suite. */
+  override async relancerCreance(creanceId: string, donnees: Parameters<ClientApi["relancerCreance"]>[1]): Promise<Creance> {
+    const c = await super.relancerCreance(this.exigerEnregistre(creanceId, "Ce crédit"), donnees);
+    await this.s.appliquerLignesServeur("Creance", [c as any]);
+    return c;
+  }
+
+  /** Lues sur le serveur (réservations et factures de tout l'hôtel) ; sans connexion, la dernière liste connue. */
+  override async listerSejoursNonPayes(): Promise<SejourNonPaye[]> {
+    return this.avecCache("sejoursNonPayes", () => super.listerSejoursNonPayes(), 60_000);
+  }
+
+  override async lireReglagesCredits(): Promise<ReglagesCredits> {
+    return this.avecCache("reglagesCredits", () => super.lireReglagesCredits(), 5 * 60_000);
+  }
+
+  override async modifierReglagesCredits(donnees: ReglagesCredits): Promise<ReglagesCredits> {
+    const r = await super.modifierReglagesCredits(donnees);
+    await this.avecCacheForce("reglagesCredits", async () => r);
+    return r;
   }
 
   override async listerClientsCredit(): Promise<ClientCredit[]> {

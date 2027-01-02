@@ -7,8 +7,11 @@ import {
   MESSAGE_PLAFOND_INVALIDE,
   MODES_PAIEMENT_CREANCE,
   raisonRefusPaiementCreance,
+  raisonRefusRelance,
   raisonRefusRolePaiementCreance,
+  raisonRefusSeuilAlerteCredit,
   resteDu,
+  sejoursNonPayes,
   roleAffecteAUnPointDeVente,
   pointDuVendeur,
 } from "@hotel-chicago/regles";
@@ -127,4 +130,65 @@ export class CreditsService {
     const p = await this.prisma.pointDeVente.update({ where: { id: pointDeVenteId }, data: { ...data, syncVersion: { increment: 1 } }, select: { id: true, plafondCreditUSD: true, plafondCreditCDF: true } });
     return { id: p.id, plafondCreditUSD: p.plafondCreditUSD?.toString() ?? null, plafondCreditCDF: p.plafondCreditCDF?.toString() ?? null };
   }
+
+  // ─────────────────────────────────────────────────────────── Lot 5.3
+
+  /** Une relance notée (appel, SMS, visite…) : historique, date de la dernière, nombre. */
+  async relancer(user: UtilisateurAuthentifie, creanceId: string, dto: { moyen: string; note?: string }) {
+    const c = await this.prisma.creance.findFirst({ where: { id: creanceId, hotelId: user.hotelId } });
+    if (!c) throw new NotFoundException("Ce crédit n'existe pas dans votre hôtel.");
+    // D'abord qui (403), puis quoi (400) : même règle que l'appareil.
+    const refusRole = raisonRefusRelance(user.role, user, { statut: "OUVERTE", pointDeVenteId: c.pointDeVenteId }, "APPEL");
+    if (refusRole) throw new ForbiddenException(refusRole);
+    const refus = raisonRefusRelance(user.role, user, c, dto.moyen);
+    if (refus) throw new BadRequestException(refus);
+    const le = new Date();
+    const note = (dto.note ?? "").trim().slice(0, 300) || null;
+    return this.prisma.creance.update({
+      where: { id: c.id },
+      data: {
+        derniereRelanceLe: le,
+        nombreRelances: { increment: 1 },
+        historique: [...(Array.isArray(c.historique) ? (c.historique as Prisma.InputJsonValue[]) : []), { action: "RELANCE", par: user.nom, le: le.toISOString(), moyen: dto.moyen, note }],
+        syncVersion: { increment: 1 },
+      },
+    });
+  }
+
+  async lireReglages(user: UtilisateurAuthentifie) {
+    const h = await this.prisma.hotel.findUnique({ where: { id: user.hotelId }, select: { joursAlerteCredit: true } });
+    return { joursAlerteCredit: h?.joursAlerteCredit ?? null };
+  }
+
+  /** Délai d'alerte des crédits (comptable, patron) ; null = pas d'alerte. */
+  async modifierReglages(user: UtilisateurAuthentifie, dto: { joursAlerteCredit: number | null }) {
+    const refus = raisonRefusSeuilAlerteCredit(dto.joursAlerteCredit);
+    if (refus) throw new BadRequestException(refus);
+    const h = await this.prisma.hotel.update({ where: { id: user.hotelId }, data: { joursAlerteCredit: dto.joursAlerteCredit }, select: { joursAlerteCredit: true } });
+    return { joursAlerteCredit: h.joursAlerteCredit };
+  }
+
+  /** Les séjours terminés sans facture (le client est parti sans tout payer), calculés comme la facture (packages/regles). */
+  async sejoursNonPayes(user: UtilisateurAuthentifie) {
+    const reservations = await this.prisma.reservation.findMany({
+      where: { hotelId: user.hotelId, statut: "TERMINEE", facture: null },
+      include: { chambre: { select: { numero: true, prixParNuit: true, devise: true } }, client: { select: { nom: true, telephone: true } } },
+      orderBy: { dateDepart: "asc" },
+      take: 500,
+    });
+    if (reservations.length === 0) return [];
+    const ventes = await this.prisma.venteCafeteria.findMany({
+      where: { hotelId: user.hotelId, annuleLe: null, reservationLieeId: { in: reservations.map((r) => r.id) } },
+      select: { reservationLieeId: true, montantTotalUSD: true, montantTotalCDF: true },
+    });
+    return sejoursNonPayes(
+      reservations.map((r) => ({
+        reservationId: r.id, statut: r.statut, aUneFacture: false, clientNom: r.client?.nom ?? "Client", clientTelephone: r.client?.telephone ?? null,
+        chambre: r.chambre.numero, departLe: r.departLe, dateArrivee: r.dateArrivee, dateDepart: r.dateDepart,
+        prixParNuit: Number(r.chambre.prixParNuit), deviseChambre: r.chambre.devise as "USD" | "CDF", acompte: Number(r.acompte),
+        consommations: ventes.filter((v) => v.reservationLieeId === r.id).map((v) => ({ montantTotalUSD: Number(v.montantTotalUSD), montantTotalCDF: Number(v.montantTotalCDF) })),
+      })),
+    );
+  }
 }
+

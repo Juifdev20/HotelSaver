@@ -1,10 +1,17 @@
 import * as React from "react";
 import { useEffect, useMemo, useState } from "react";
 import type { ClientApi } from "@hotel-chicago/api-client";
-import { Devise, Role, peutOperer, type Creance, type PaiementCreance, type PointDeVente, type ProfilConnecte } from "@hotel-chicago/types";
+import { Devise, Role, peutOperer, type Creance, type PaiementCreance, type PointDeVente, type ProfilConnecte, type SejourNonPaye } from "@hotel-chicago/types";
 import {
   ancienneteJours,
   creanciers,
+  creditEnRetard,
+  LIBELLE_MOYEN_RELANCE,
+  MOYENS_RELANCE,
+  raisonRefusRelance,
+  raisonRefusSeuilAlerteCredit,
+  seuilAlerteCredit,
+  type MoyenRelance,
   LIBELLE_STATUT_CREANCE,
   MESSAGE_PLAFOND_INVALIDE,
   raisonRefusPaiementCreance,
@@ -29,6 +36,7 @@ interface Props {
 }
 
 type Onglet = "clients" | "toutes" | "paiements" | "plafonds";
+const VOIENT_SEJOURS: string[] = [Role.COMPTABLE, Role.CAISSIER, Role.PATRON, Role.RECEPTIONNISTE];
 type Paiement = { creance: Creance; USD: string; CDF: string; mode: "CASH" | "MOBILE_MONEY"; reference: string };
 
 function deux(usd: number, cdf: number): string {
@@ -58,14 +66,25 @@ export function EcranCredits({ client, utilisateur, interfaceImprimante = null }
   const [saisie, setSaisie] = useState<Record<string, { USD: string; CDF: string }>>({});
   const [enEnvoi, setEnEnvoi] = useState<string | null>(null);
   const reglePlafond = utilisateur.role === Role.COMPTABLE || utilisateur.role === Role.PATRON;
+  // Lot 5.3 : délai d'alerte (null = jamais en retard), relance en cours de saisie, séjours partis sans payer.
+  const [seuil, setSeuil] = useState<number | null>(seuilAlerteCredit(undefined));
+  const [saisieSeuil, setSaisieSeuil] = useState("");
+  const [relance, setRelance] = useState<{ creance: Creance; moyen: MoyenRelance; note: string } | null>(null);
+  const [sejours, setSejours] = useState<SejourNonPaye[]>([]);
+  const relancePermise = (c: Creance) => raisonRefusRelance(utilisateur.role, utilisateur, c, "APPEL") === null;
   const recoitPaiement = (c: Creance) => c.statut === "OUVERTE" && peutOperer(utilisateur) && raisonRefusRolePaiementCreance(utilisateur.role, utilisateur, c.pointDeVenteId) === null;
 
   async function charger() {
     setErreur(null);
     try {
-      const [liste, recus] = await Promise.all([client.listerCreances(), client.listerPaiementsCreances()]);
+      const [liste, recus, reglages] = await Promise.all([client.listerCreances(), client.listerPaiementsCreances(), client.lireReglagesCredits().catch(() => null)]);
       setCreances(liste);
       setPaiements(recus);
+      if (reglages) {
+        setSeuil(reglages.joursAlerteCredit);
+        setSaisieSeuil(reglages.joursAlerteCredit === null ? "" : String(reglages.joursAlerteCredit));
+      }
+      if (VOIENT_SEJOURS.includes(utilisateur.role)) setSejours(await client.listerSejoursNonPayes().catch(() => []));
       if (reglePlafond) {
         const liste = (await client.listerPointsDeVente()).filter((p) => p.type !== "MAGASIN" && p.actif);
         setPoints(liste);
@@ -108,6 +127,33 @@ export function EcranCredits({ client, utilisateur, interfaceImprimante = null }
       setErreur(e instanceof Error ? e.message : "Erreur inconnue.");
     } finally {
       setEnEnvoi(null);
+    }
+  }
+
+  async function enregistrerRelance() {
+    if (!relance) return;
+    setErreur(null);
+    try {
+      await client.relancerCreance(relance.creance.id, { moyen: relance.moyen, ...(relance.note.trim() ? { note: relance.note.trim() } : {}) });
+      setMessage(`Relance de ${relance.creance.clientNom} notée.`);
+      setRelance(null);
+      await charger();
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Erreur inconnue.");
+    }
+  }
+
+  async function enregistrerSeuil() {
+    const jours = saisieSeuil.trim() === "" ? null : Number(saisieSeuil.trim());
+    const refus = raisonRefusSeuilAlerteCredit(jours);
+    if (refus) return setErreur(refus);
+    setErreur(null);
+    try {
+      const r = await client.modifierReglagesCredits({ joursAlerteCredit: jours });
+      setSeuil(r.joursAlerteCredit);
+      setMessage(r.joursAlerteCredit === null ? "Plus d'alerte pour les crédits anciens." : `Alerte au comptable et au patron après ${r.joursAlerteCredit} jours.`);
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : "Erreur inconnue.");
     }
   }
 
@@ -252,7 +298,17 @@ export function EcranCredits({ client, utilisateur, interfaceImprimante = null }
             <tr key={c.id}>
               <td>
                 {date(c.createdAt)}
-                {c.statut === "OUVERTE" && <span className="texte-discret"> · {jours(ancienneteJours(c.createdAt, maintenant))}</span>}
+                {c.statut === "OUVERTE" && (
+                  <span className={creditEnRetard(c, seuil, maintenant) ? "texte-erreur" : "texte-discret"}>
+                    {" "}· {jours(ancienneteJours(c.createdAt, maintenant))}
+                    {creditEnRetard(c, seuil, maintenant) ? " — en retard" : ""}
+                  </span>
+                )}
+                {c.nombreRelances ? (
+                  <span className="texte-discret">
+                    {" "}· relancé {c.nombreRelances} fois{c.derniereRelanceLe ? ` (dernière le ${date(c.derniereRelanceLe)})` : ""}
+                  </span>
+                ) : null}
               </td>
               <td>{c.libelle}</td>
               <td>
@@ -268,6 +324,11 @@ export function EcranCredits({ client, utilisateur, interfaceImprimante = null }
                 {recoitPaiement(c) && (
                   <Button type="button" size="sm" onClick={() => ouvrirPaiement(c)}>
                     Recevoir un paiement
+                  </Button>
+                )}
+                {relancePermise(c) && (
+                  <Button type="button" size="sm" variant="secondary" onClick={() => setRelance({ creance: c, moyen: "APPEL", note: "" })}>
+                    Noter une relance
                   </Button>
                 )}
               </td>
@@ -299,12 +360,38 @@ export function EcranCredits({ client, utilisateur, interfaceImprimante = null }
         <button type="button" className="puce" aria-pressed={onglet === "toutes"} onClick={() => setOnglet("toutes")}>Tous les crédits</button>
         <button type="button" className="puce" aria-pressed={onglet === "paiements"} onClick={() => setOnglet("paiements")}>Paiements reçus</button>
         {reglePlafond && (
-          <button type="button" className="puce" aria-pressed={onglet === "plafonds"} onClick={() => setOnglet("plafonds")}>Plafonds</button>
+          <button type="button" className="puce" aria-pressed={onglet === "plafonds"} onClick={() => setOnglet("plafonds")}>Réglages</button>
         )}
       </div>
 
       {formulairePaiement}
       {blocRecu}
+      {relance && (
+        <div className="carte-formulaire" style={{ maxWidth: 560, marginTop: "var(--hc-space-3)" }}>
+          <p className="hc-text-label">
+            Relance de {relance.creance.clientNom} ({relance.creance.clientTelephone}) — {relance.creance.libelle}
+          </p>
+          <div className="puces" role="group" aria-label="Comment">
+            {MOYENS_RELANCE.map((m) => (
+              <button key={m} type="button" className="puce" aria-pressed={relance.moyen === m} onClick={() => setRelance({ ...relance, moyen: m })}>
+                {LIBELLE_MOYEN_RELANCE[m]}
+              </button>
+            ))}
+          </div>
+          <label className="hc-text-label" htmlFor="relance-note">
+            Ce que le client a répondu (facultatif)
+          </label>
+          <input id="relance-note" type="text" maxLength={300} value={relance.note} onChange={(e) => setRelance({ ...relance, note: e.target.value })} placeholder="Ex. il passe payer samedi" />
+          <div style={{ display: "flex", gap: "var(--hc-space-2)", marginTop: "var(--hc-space-2)" }}>
+            <Button type="button" onClick={enregistrerRelance}>
+              Enregistrer la relance
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => setRelance(null)}>
+              Annuler
+            </Button>
+          </div>
+        </div>
+      )}
 
       {onglet === "clients" &&
         (lignes.length === 0 ? (
@@ -342,7 +429,10 @@ export function EcranCredits({ client, utilisateur, interfaceImprimante = null }
                           <strong>{deux(l.du.USD, l.du.CDF)}</strong>
                         </td>
                         <td>{l.nombre}</td>
-                        <td>{jours(l.plusAncienne)}</td>
+                        <td className={seuil !== null && l.plusAncienne > seuil ? "texte-erreur" : undefined}>
+                          {jours(l.plusAncienne)}
+                          {seuil !== null && l.plusAncienne > seuil ? " — en retard" : ""}
+                        </td>
                         <td style={{ textAlign: "right" }}>
                           <Button type="button" size="sm" variant="secondary" onClick={() => setOuvert(ouvert === l.clientId ? null : l.clientId)}>
                             {ouvert === l.clientId ? "Masquer" : "Voir les reçus"}
@@ -363,6 +453,46 @@ export function EcranCredits({ client, utilisateur, interfaceImprimante = null }
             </div>
           </>
         ))}
+
+      {onglet === "clients" && sejours.length > 0 && (
+        <>
+          <h2 className="hc-text-subheading" style={{ marginTop: "var(--hc-space-4)" }}>
+            Séjours partis sans payer
+          </h2>
+          <p className="hc-text-body texte-discret">Le client est parti sans facture : le reste s'encaisse à la réception (Séjours › « Encaisser le séjour »), le jour où il paie.</p>
+          <div className="carte-tableau">
+            <table className="tableau tableau--dense">
+              <thead>
+                <tr>
+                  <th>Client</th>
+                  <th>Téléphone</th>
+                  <th>Chambre</th>
+                  <th style={{ textAlign: "right" }}>Doit</th>
+                  <th>Parti</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sejours.map((s) => (
+                  <tr key={s.reservationId}>
+                    <td>
+                      <strong>{s.nom}</strong>
+                    </td>
+                    <td>{s.telephone || "—"}</td>
+                    <td>{s.chambre}</td>
+                    <td style={{ textAlign: "right" }}>
+                      <strong>{deux(s.du.USD, s.du.CDF)}</strong>
+                    </td>
+                    <td className={seuil !== null && s.depuis > seuil ? "texte-erreur" : undefined}>
+                      {date(s.parti)} · {jours(s.depuis)}
+                      {seuil !== null && s.depuis > seuil ? " — en retard" : ""}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       {onglet === "toutes" && (creances.length === 0 ? <p className="hc-text-body texte-discret">Aucun crédit pour l'instant.</p> : <div className="carte-tableau">{tableauCreances(creances)}</div>)}
 
@@ -416,6 +546,18 @@ export function EcranCredits({ client, utilisateur, interfaceImprimante = null }
 
       {onglet === "plafonds" && reglePlafond && (
         <>
+          <div className="carte-formulaire" style={{ maxWidth: 560, marginBottom: "var(--hc-space-3)" }}>
+            <label className="hc-text-label" htmlFor="seuil-credit">
+              Alerter le comptable et le patron quand un crédit attend depuis plus de (jours)
+            </label>
+            <div style={{ display: "flex", gap: "var(--hc-space-2)" }}>
+              <input id="seuil-credit" inputMode="numeric" style={{ width: 120 }} value={saisieSeuil} placeholder="Jamais" onChange={(e) => setSaisieSeuil(e.target.value)} />
+              <Button type="button" size="sm" onClick={enregistrerSeuil}>
+                Enregistrer
+              </Button>
+            </div>
+            <p className="hc-text-caption texte-discret">Une seule alerte par crédit, chaque matin à 8 h. Laissez vide pour ne jamais être alerté.</p>
+          </div>
           <p className="hc-text-body texte-discret">
             Le plafond est ce qu'un même client peut devoir au total à un comptoir. Laissez vide pour ne fixer aucun plafond.
           </p>
