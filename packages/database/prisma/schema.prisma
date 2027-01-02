@@ -207,6 +207,12 @@ model Hotel {
   clientsCredit              ClientCredit[]
   creances                   Creance[]
   paiementsCreances          PaiementCreance[]
+  /// Location d'espaces (lot 7.1) : catalogue, types d'activité et options payantes, propres à chaque hôtel.
+  espaces                    Espace[]
+  typesActivite              TypeActivite[]
+  optionsEspace              OptionEspace[]
+  /// Part du prix d'une location payée à la réservation (0 à 100 ; 100 = tout à la réservation).
+  acompteEspacesPourcent     Int                        @default(100)
   historiquePrix       HistoriquePrix[]
   chambres             Chambre[]
   clients              Client[]
@@ -1764,4 +1770,60 @@ model PaiementCreance {
 
   @@index([hotelId, pointDeVenteId, fermetureId])
   @@index([creanceId])
+}
+
+/// Lot 7.1 (03/01/2027) : un espace loué pour des événements (salle A, terrasse, VIP, parking…). Jamais supprimé (les réservations s'y
+/// rattacheront) : on le désactive. `tarifs` = grille JSON [{ typeActiviteId, mode, prix, devise }] — un prix par type d'activité,
+/// avec sa façon de calculer (packages/regles/src/espaces.ts) ; rien n'est écrit dans le code.
+model Espace {
+  id          String   @id @default(uuid())
+  hotel       Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId     String
+  nom         String
+  /// Équipements et détails (« climatisée, musique gratuite, 2 toilettes »).
+  description String?
+  capacite    Int?
+  tarifs      Json     @default("[]")
+  ordre       Int      @default(0)
+  actif       Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  syncVersion Int      @default(1)
+
+  @@unique([hotelId, nom])
+  @@index([hotelId])
+}
+
+/// Lot 7.1 : type d'activité créé par l'hôtel lui-même (mariage, réunion, anniversaire…), pour choisir le prix d'un espace.
+model TypeActivite {
+  id          String   @id @default(uuid())
+  hotel       Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId     String
+  nom         String
+  actif       Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  syncVersion Int      @default(1)
+
+  @@unique([hotelId, nom])
+  @@index([hotelId])
+}
+
+/// Lot 7.1 : option payante d'une location (sonorisation, décoration, chaises…), commune aux espaces de l'hôtel.
+model OptionEspace {
+  id          String   @id @default(uuid())
+  hotel       Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId     String
+  nom         String
+  prix        Decimal
+  devise      Devise
+  /// Vrai : prix multiplié par le nombre d'invités (ex. chaises) ; faux : prix fixe.
+  parInvite   Boolean  @default(false)
+  actif       Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  syncVersion Int      @default(1)
+
+  @@unique([hotelId, nom])
+  @@index([hotelId])
 }

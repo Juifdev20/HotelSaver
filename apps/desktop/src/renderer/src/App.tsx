@@ -34,6 +34,7 @@ import { FournisseurVente, useVente } from "./vente/ContexteVente";
 import { EcranComptesOuverts } from "./screens/EcranComptesOuverts";
 import { EcranCompteCafeteria } from "./screens/EcranCompteCafeteria";
 import { EcranFournisseurs } from "./screens/EcranFournisseurs";
+import { EcranEspaces } from "./screens/EcranEspaces";
 import { EcranApprovisionnement } from "./screens/EcranApprovisionnement";
 import { EcranTableauMagasin } from "./screens/EcranTableauMagasin";
 import { EcranFermetureJournee } from "./screens/EcranFermetureJournee";
@@ -803,6 +804,8 @@ export function App() {
       );
     } else if (page === "fournisseurs") {
       contenu = <EcranFournisseurs client={client} />;
+    } else if (page === "espaces") {
+      contenu = <EcranEspaces client={client} utilisateur={utilisateur} />;
     } else if (page === "validations") {
       contenu = <EcranValidations client={client} utilisateur={utilisateur} />;
     } else if (page === "pertes") {

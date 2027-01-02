@@ -4706,3 +4706,20 @@ n'y avait pas accès (routes, synchronisation et règles hors ligne réservées 
   l'écart théorique/réel part au comptable avec la notification d'écart existante.
 - **Limites connues** : le compte annulé rend les matières selon la fiche ACTUELLE du plat (pas celle du moment de la commande) ;
   l'annulation d'un reçu (`annulerVente`) ne rend pas les matières (le plat a été servi et mangé) ; l'inventaire physique reste sur les ARTICLE.
+
+## 03/01/2027 — Grands hôtels, lot 7, étape 1 : catalogue de la location d'espaces
+
+- **Nouvelle fonction d'abonnement `ESPACES`** (à cocher dans les formules du super-admin ; l'essai l'a comme les autres). Routes `/espaces`
+  marquées `@Fonction("ESPACES")`, écran « Location d'espaces » (bureau et mobile, section « Espaces »).
+- **Tables** : `Espace` (nom, capacité, équipements et détails, `tarifs` JSON), `TypeActivite` (créés par l'hôtel : mariage, réunion…),
+  `OptionEspace` (sonorisation, chaises… prix fixe ou par invité) ; `Hotel.acompteEspacesPourcent` (0–100, 100 = tout à la réservation).
+  Rien ne se supprime (les réservations s'y rattacheront) : on désactive. `onDelete: Cascade` vers Hotel, comme les fournisseurs.
+- **Grille en JSON sur l'espace** (`[{ typeActiviteId, mode, prix, devise }]`, un prix par activité) : elle se lit toujours avec l'espace et
+  reste petite. Chaque prix vise une activité de CET hôtel (vérifié au serveur).
+- **Façons de calculer** (`packages/regles/src/espaces.ts`, seules écrites dans le code) : forfait, par heure, par demi-journée (4 h),
+  par journée (24 h), par invité ; toute tranche commencée est due (1 minute de marge). `prixLocation` donne location + options + total +
+  acompte + solde ; une option d'une autre devise n'est jamais additionnée (USD et CDF restent séparés). Servira à la réservation (7.2).
+- **Droits** : le patron ou le comptable tiennent le catalogue et ses prix (comme tous les prix) ; la réception et la caisse le lisent
+  (elles réserveront et encaisseront).
+- **En ligne seulement** : le catalogue change rarement et la réservation (7.2) devra vérifier les conflits de calendrier au serveur ; pas
+  de miroir local pour l'instant. Photos des espaces : plus tard, avec leur page sur le site public.

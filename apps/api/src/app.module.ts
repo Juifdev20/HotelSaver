@@ -31,6 +31,7 @@ import { AbonnementModule } from "./abonnement/abonnement.module";
 import { AcompteModule } from "./acompte/acompte.module";
 import { PointsDeVenteModule } from "./points-de-vente/points-de-vente.module";
 import { FournisseursModule } from "./fournisseurs/fournisseurs.module";
+import { EspacesModule } from "./espaces/espaces.module";
 import { ApprovisionnementModule } from "./approvisionnement/approvisionnement.module";
 import { FermeturesModule } from "./fermetures/fermetures.module";
 import { CaisseModule } from "./caisse/caisse.module";
@@ -64,6 +65,7 @@ import { ValidationsModule } from "./validations/validations.module";
     ClientsModule,
     PointsDeVenteModule,
     FournisseursModule,
+    EspacesModule,
     ApprovisionnementModule,
     FermeturesModule,
     CaisseModule,

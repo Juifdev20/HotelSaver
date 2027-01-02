@@ -47,6 +47,9 @@ export interface JeuHotel {
   creanceId: string;
   /** Lot 5.2 : un paiement reçu sur cette créance. */
   paiementCreanceId: string;
+  espaceId: string;
+  activiteId: string;
+  optionEspaceId: string;
   jetonSuivi: string;
 }
 
@@ -154,6 +157,10 @@ export async function creerHotel(prisma: PrismaClient, prefixe: string, over: { 
   });
   await p.creance.update({ where: { id: creance.id }, data: { payeUSD: 1 } });
   await p.historiquePrix.create({ data: { hotelId, produitId: produit.id, champ: "PRIX", ancien: 2, nouveau: 3, devise: "USD", auteurId: patron.id, auteurNom: `Patron ${prefixe}` } });
+  // Lot 7.1 : catalogue de la location d'espaces.
+  const activite = await p.typeActivite.create({ data: { hotelId, nom: `Mariage-${prefixe}` } });
+  const espace = await p.espace.create({ data: { hotelId, nom: `Salle-${prefixe}`, capacite: 200, tarifs: [{ typeActiviteId: activite.id, mode: "FORFAIT", prix: 500, devise: "USD" }] } });
+  const optionEspace = await p.optionEspace.create({ data: { hotelId, nom: `Sono-${prefixe}`, prix: 100, devise: "USD" } });
   const rapport = await p.rapportMensuel.create({
     data: { hotelId, departement: "CAFETERIA", periode: "2026-09", numero: `RAP-${prefixe}-1`, fichier: `${hotelId}/rapport.pdf`, genereParId: patron.id, genereParNom: `Patron ${prefixe}`, chiffres: {}, empreinte: "abc" },
   });
@@ -167,6 +174,7 @@ export async function creerHotel(prisma: PrismaClient, prefixe: string, over: { 
     rapportId: rapport.id, jetonSuivi: reservation.jetonSuivi, fournisseurId: fournisseur.id, pointDeVenteId: pointDeVente.id,
     magasinId: magasinPdv.id, transfertId: transfert.id, demandeId: demande.id, livraisonId: livraison.id, fermetureId: fermeture.id, versementId: versement.id, clotureId: cloture.id, perteId: perte.id,
     clientCreditId: clientCredit.id, creanceId: creance.id, paiementCreanceId: paiementCreance.id,
+    espaceId: espace.id, activiteId: activite.id, optionEspaceId: optionEspace.id,
   };
 }
 
@@ -179,7 +187,7 @@ export function marqueurs(j: JeuHotel): string[] {
 /** Photographie de toutes les lignes d'un hôtel (JSON), pour prouver qu'une requête étrangère n'y a rien changé. */
 export async function instantane(prisma: PrismaClient, hotelId: string): Promise<string> {
   const p = prisma as any;
-  const tables = ["chambre", "client", "reservation", "facture", "produit", "mouvementStock", "compteCafeteria", "sousCompte", "ligneCommande", "venteCafeteria", "depense", "tauxChange", "utilisateur", "notification", "rapportMensuel", "menuDuJour", "fournisseur", "pointDeVente", "historiquePrix", "stockEmplacement", "transfertStock", "demandeStock", "livraisonStock", "fermetureJournee", "versementCaisse", "declarationPerte", "clotureCaisse", "clientCredit", "creance", "paiementCreance"];
+  const tables = ["chambre", "client", "reservation", "facture", "produit", "mouvementStock", "compteCafeteria", "sousCompte", "ligneCommande", "venteCafeteria", "depense", "tauxChange", "utilisateur", "notification", "rapportMensuel", "menuDuJour", "fournisseur", "pointDeVente", "historiquePrix", "stockEmplacement", "transfertStock", "demandeStock", "livraisonStock", "fermetureJournee", "versementCaisse", "declarationPerte", "clotureCaisse", "clientCredit", "creance", "paiementCreance", "espace", "typeActivite", "optionEspace"];
   const out: Record<string, unknown> = {};
   for (const t of tables) out[t] = await p[t].findMany({ where: { hotelId }, orderBy: { id: "asc" } });
   out.hotel = await p.hotel.findUnique({ where: { id: hotelId } });

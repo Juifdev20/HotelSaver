@@ -11,7 +11,7 @@ export type CodeFormule = string;
 
 /** Ce qu'une formule peut ouvrir. Le super-admin coche celles de chaque formule. */
 /** MAGASIN, CAISSE_CENTRALE, COMPTABILITE (31/12/2026) : modules des grands hôtels, à cocher dans les formules qui les vendent. */
-export const FONCTIONS = ["RECEPTION", "CAFETERIA", "SITE_PUBLIC", "DOMAINE_PERSONNALISE", "ACOMPTE_EN_LIGNE", "MAGASIN", "CAISSE_CENTRALE", "COMPTABILITE"] as const;
+export const FONCTIONS = ["RECEPTION", "CAFETERIA", "SITE_PUBLIC", "DOMAINE_PERSONNALISE", "ACOMPTE_EN_LIGNE", "MAGASIN", "CAISSE_CENTRALE", "COMPTABILITE", "ESPACES"] as const;
 export type Fonction = (typeof FONCTIONS)[number];
 
 export const LIBELLE_FONCTION: Record<Fonction, string> = {
@@ -23,6 +23,7 @@ export const LIBELLE_FONCTION: Record<Fonction, string> = {
   MAGASIN: "Magasin : stock central, fournisseurs, approvisionnement des comptoirs",
   CAISSE_CENTRALE: "Caisse centrale : versements des services, bons d'entrée et de sortie",
   COMPTABILITE: "Comptabilité : contrôle des journées, dépenses validées, rapports",
+  ESPACES: "Location d'espaces : salles, terrasse, tarifs, réservations d'événements",
 };
 
 export function estFonction(valeur: unknown): valeur is Fonction {

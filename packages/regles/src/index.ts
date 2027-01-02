@@ -34,3 +34,4 @@ export * from "./credits";
 export * from "./cuisine";
 export * from "./matieres";
 export * from "./fiches-techniques";
+export * from "./espaces";

@@ -394,6 +394,54 @@ export interface Fournisseur {
   actif: boolean;
 }
 
+/** Lot 7.1 : façons de calculer le prix d'une location (voir packages/regles/src/espaces.ts). */
+export type ModeTarifEspace = "FORFAIT" | "HEURE" | "DEMI_JOURNEE" | "JOURNEE" | "INVITE";
+
+/** Lot 7.1 : un prix de la grille d'un espace, pour un type d'activité. */
+export interface TarifEspace {
+  typeActiviteId: string;
+  mode: ModeTarifEspace;
+  prix: number;
+  devise: "USD" | "CDF";
+}
+
+/** Lot 7.1 : un espace loué pour des événements (GET /espaces). */
+export interface Espace {
+  id: string;
+  nom: string;
+  description: string | null;
+  capacite: number | null;
+  tarifs: TarifEspace[];
+  ordre: number;
+  actif: boolean;
+}
+
+/** Lot 7.1 : type d'activité créé par l'hôtel (mariage, réunion…). */
+export interface TypeActivite {
+  id: string;
+  nom: string;
+  actif: boolean;
+}
+
+/** Lot 7.1 : option payante d'une location. `prix` en texte (Decimal), comme les autres montants. */
+export interface OptionEspace {
+  id: string;
+  nom: string;
+  prix: string;
+  devise: "USD" | "CDF";
+  parInvite: boolean;
+  actif: boolean;
+}
+
+/** Lot 7.1 : tout le catalogue en une lecture (GET /espaces/catalogue). */
+export interface CatalogueEspaces {
+  espaces: Espace[];
+  activites: TypeActivite[];
+  options: OptionEspace[];
+  /** Part du prix payée à la réservation (0 à 100). */
+  acomptePourcent: number;
+}
+
 /** Un changement de prix d'un produit (GET /produits/:id/historique-prix, lot 2). Montants en texte (Decimal). */
 export interface ChangementPrix {
   id: string;
@@ -1975,7 +2023,7 @@ export interface TraiterRemboursement {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Administration des formules par le super-admin
 
-export type CodeFonction = "RECEPTION" | "CAFETERIA" | "SITE_PUBLIC" | "DOMAINE_PERSONNALISE" | "ACOMPTE_EN_LIGNE" | "MAGASIN" | "CAISSE_CENTRALE" | "COMPTABILITE";
+export type CodeFonction = "RECEPTION" | "CAFETERIA" | "SITE_PUBLIC" | "DOMAINE_PERSONNALISE" | "ACOMPTE_EN_LIGNE" | "MAGASIN" | "CAISSE_CENTRALE" | "COMPTABILITE" | "ESPACES";
 
 /** Une formule telle que le super-admin la gère. */
 export interface FormuleAdminVue {

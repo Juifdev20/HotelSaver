@@ -53,6 +53,11 @@ import {
   PointDeVente,
   TypePointDeVente,
   Fournisseur,
+  CatalogueEspaces,
+  Espace,
+  TypeActivite,
+  OptionEspace,
+  TarifEspace,
   ChangementPrix,
   RepartitionStock,
   TransfertStock,
@@ -903,6 +908,41 @@ export class ClientApi {
   /** PATRON : renommer, réordonner, désactiver ou réactiver un point de vente (jamais de suppression). */
   async modifierPointDeVente(id: string, donnees: { nom?: string; actif?: boolean; ordre?: number }): Promise<PointDeVente> {
     return this.requete<PointDeVente>(`/points-de-vente/${id}`, { method: "PATCH", body: JSON.stringify(donnees) });
+  }
+
+  // ---------------------------------------------------------------- location d'espaces (lot 7.1, en ligne)
+
+  /** Tout le catalogue : espaces et leur grille, types d'activité, options, acompte. */
+  async catalogueEspaces(): Promise<CatalogueEspaces> {
+    return this.requete<CatalogueEspaces>("/espaces/catalogue");
+  }
+
+  async creerEspace(donnees: { nom: string; description?: string | null; capacite?: number | null; tarifs?: TarifEspace[]; ordre?: number }): Promise<Espace> {
+    return this.requete<Espace>("/espaces", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  async modifierEspace(id: string, donnees: { nom?: string; description?: string | null; capacite?: number | null; tarifs?: TarifEspace[]; ordre?: number; actif?: boolean }): Promise<Espace> {
+    return this.requete<Espace>(`/espaces/${id}`, { method: "PATCH", body: JSON.stringify(donnees) });
+  }
+
+  async creerTypeActivite(nom: string): Promise<TypeActivite> {
+    return this.requete<TypeActivite>("/espaces/activites", { method: "POST", body: JSON.stringify({ nom }) });
+  }
+
+  async modifierTypeActivite(id: string, donnees: { nom?: string; actif?: boolean }): Promise<TypeActivite> {
+    return this.requete<TypeActivite>(`/espaces/activites/${id}`, { method: "PATCH", body: JSON.stringify(donnees) });
+  }
+
+  async creerOptionEspace(donnees: { nom: string; prix: number; devise: "USD" | "CDF"; parInvite?: boolean }): Promise<OptionEspace> {
+    return this.requete<OptionEspace>("/espaces/options", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  async modifierOptionEspace(id: string, donnees: { nom?: string; prix?: number; devise?: "USD" | "CDF"; parInvite?: boolean; actif?: boolean }): Promise<OptionEspace> {
+    return this.requete<OptionEspace>(`/espaces/options/${id}`, { method: "PATCH", body: JSON.stringify(donnees) });
+  }
+
+  async reglerEspaces(acomptePourcent: number): Promise<{ acomptePourcent: number }> {
+    return this.requete<{ acomptePourcent: number }>("/espaces/reglages", { method: "PATCH", body: JSON.stringify({ acomptePourcent }) });
   }
 
   /** Fournisseurs de l'hôtel (patron, comptable, magasin) — lot 2. */

@@ -35,6 +35,8 @@ export const FONCTION_PAR_PAGE: Record<string, Fonction> = {
   credits: "CAFETERIA",
   // Lot 4.2 : les pertes touchent au stock de la cafétéria.
   pertes: "CAFETERIA",
+  // Lot 7 : location d'espaces.
+  espaces: "ESPACES",
 };
 
 /** Nom de la fonction, dit simplement, pour les panneaux « non incluse ». */
@@ -47,6 +49,7 @@ export const NOM_FONCTION: Record<Fonction, string> = {
   MAGASIN: "le magasin central (stock, fournisseurs, approvisionnement des comptoirs)",
   CAISSE_CENTRALE: "la caisse centrale (versements, bons d'entrée et de sortie)",
   COMPTABILITE: "la comptabilité (contrôle des journées, dépenses, rapports)",
+  ESPACES: "la location d'espaces (salles, tarifs, réservations d'événements)",
 };
 
 export function pageOuverte(profil: { fonctions?: string[] } | null | undefined, page: string): boolean {

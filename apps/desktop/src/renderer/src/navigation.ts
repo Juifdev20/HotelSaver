@@ -34,7 +34,8 @@ export type IdPage =
   | "caisse-centrale"
   | "credits"
   | "validations"
-  | "pertes";
+  | "pertes"
+  | "espaces";
 
 export interface EntreeNavigation {
   id: IdPage;
@@ -103,6 +104,14 @@ export const SECTIONS: SectionNavigation[] = [
     titre: "Caisse",
     entrees: [
       { id: "caisse-centrale", libelle: "Caisse centrale", libelleCourt: "Caisse", roles: [Role.PATRON, Role.COMPTABLE, Role.CAISSIER], disponible: true },
+    ],
+  },
+  {
+    // Location d'espaces (lot 7) : ouverte par la fonction ESPACES de la formule ; le patron ou le comptable fixent les prix, la réception et
+    // la caisse consultent.
+    titre: "Espaces",
+    entrees: [
+      { id: "espaces", libelle: "Location d'espaces", libelleCourt: "Espaces", roles: [Role.PATRON, Role.COMPTABLE, Role.RECEPTIONNISTE, Role.CAISSIER], disponible: true },
     ],
   },
   {

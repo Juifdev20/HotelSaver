@@ -10,6 +10,7 @@ export const LIBELLE_COURT_FONCTION: Record<Fonction, string> = {
   MAGASIN: "Magasin",
   CAISSE_CENTRALE: "Caisse centrale",
   COMPTABILITE: "Comptabilité",
+  ESPACES: "Location d'espaces",
 };
 
 export { FONCTIONS, LIBELLE_FONCTION };

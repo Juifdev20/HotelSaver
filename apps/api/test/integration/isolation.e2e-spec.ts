@@ -65,7 +65,9 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     ["/approvisionnement/transferts", "patron", true], ["/approvisionnement/demandes", "patron", true], ["/approvisionnement/livraisons", "patron", true],
     ["/approvisionnement/transferts", "caf", true], ["/approvisionnement/demandes", "caf", true],
     // Lot 3 (31/12/2026)
-    ["/fermetures", "patron", true], ["/caisse/versements", "patron", true], ["/validations/depenses", "patron", true], ["/validations/pertes", "patron", true], ["/caisse/clotures", "patron", true], ["/credits/creances", "patron", true], ["/credits/clients", "patron", true], ["/credits/paiements", "patron", true], ["/credits/sejours", "patron", false], ["/credits/reglages", "patron", false], ["/credits/creances", "caf", false], ["/fermetures", "caf", false], // vendeur du jeu sans comptoir : liste vide, mais rien de B
+    ["/fermetures", "patron", true], ["/caisse/versements", "patron", true], ["/validations/depenses", "patron", true], ["/validations/pertes", "patron", true], ["/caisse/clotures", "patron", true], ["/credits/creances", "patron", true], ["/credits/clients", "patron", true], ["/credits/paiements", "patron", true], ["/credits/sejours", "patron", false], ["/credits/reglages", "patron", false], ["/credits/creances", "caf", false], ["/fermetures", "caf", false],
+    // Lot 7.1
+    ["/espaces/catalogue", "patron", true], ["/espaces/catalogue", "recep", true], // vendeur du jeu sans comptoir : liste vide, mais rien de B
   ];
 
   describe("une liste ne contient jamais un identifiant de l'autre hôtel", () => {
@@ -104,6 +106,10 @@ decrire("Isolation entre hôtels (vraie base, deux hôtels)", () => {
     { nom: "supprimer un produit", methode: "delete", chemin: (o) => `/produits/${o.produitId}`, role: "caf" },
     { nom: "historique des prix d'un produit", methode: "get", chemin: (o) => `/produits/${o.produitId}/historique-prix`, role: "patron" },
     { nom: "modifier le prix d'un produit (patron)", methode: "patch", chemin: (o) => `/produits/${o.produitId}`, role: "patron", corps: () => ({ prix: 999 }) },
+    { nom: "modifier un espace", methode: "patch", chemin: (o) => `/espaces/${o.espaceId}`, role: "patron", corps: () => ({ nom: "Piraté" }) },
+    { nom: "modifier un type d'activité", methode: "patch", chemin: (o) => `/espaces/activites/${o.activiteId}`, role: "patron", corps: () => ({ nom: "Piraté" }) },
+    { nom: "modifier une option d'espace", methode: "patch", chemin: (o) => `/espaces/options/${o.optionEspaceId}`, role: "patron", corps: () => ({ prix: 1 }) },
+    { nom: "grille d'un espace avec l'activité d'un autre hôtel", methode: "post", chemin: () => `/espaces`, role: "patron", corps: (o) => ({ nom: "Salle pirate", tarifs: [{ typeActiviteId: o.activiteId, mode: "FORFAIT", prix: 1, devise: "USD" }] }) },
     { nom: "modifier un fournisseur", methode: "patch", chemin: (o) => `/fournisseurs/${o.fournisseurId}`, role: "patron", corps: () => ({ nom: "Piraté" }) },
     { nom: "entrée de stock dans le comptoir d'un autre hôtel", methode: "post", chemin: () => `/stock`, role: "patron", corps: (o, moi) => ({ produitId: moi.produitId, type: "ENTREE", quantite: 3, pointDeVenteId: o.pointDeVenteId }) },
     { nom: "recevoir l'envoi d'un autre hôtel", methode: "post", chemin: (o) => `/approvisionnement/transferts/${o.transfertId}/recevoir`, role: "patron", corps: () => ({}) },

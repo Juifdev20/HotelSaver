@@ -73,6 +73,8 @@ const FONCTION_PAR_ECRAN: Record<string, CodeFonction | "AU_MOINS_UNE"> = {
   pertes: "CAFETERIA",
   // Lot 5.1 : les crédits naissent à la vente.
   credits: "CAFETERIA",
+  // Lot 7 : location d'espaces.
+  espaces: "ESPACES",
 };
 
 /** Fonctions qui font le travail d'un rôle (le patron suit les deux services). */
@@ -165,6 +167,11 @@ export const SECTIONS_PLUS: SectionMenuPlus[] = [
     // Caisse centrale (lot 4) : ouverte par la fonction CAISSE_CENTRALE de la formule.
     titre: "Caisse",
     entrees: [{ id: "caisse-centrale", libelle: "Caisse centrale", roles: [Role.PATRON, Role.COMPTABLE, Role.CAISSIER], disponible: true }],
+  },
+  {
+    // Location d'espaces (lot 7) : ouverte par la fonction ESPACES de la formule ; le patron ou le comptable fixent les prix.
+    titre: "Espaces",
+    entrees: [{ id: "espaces", libelle: "Location d'espaces", roles: [Role.PATRON, Role.COMPTABLE, Role.RECEPTIONNISTE, Role.CAISSIER], disponible: true }],
   },
   {
     // Magasin (lot 2) : ouvert par la fonction MAGASIN de la formule (FONCTION_PAR_ECRAN) ; un petit hôtel ne le voit pas.

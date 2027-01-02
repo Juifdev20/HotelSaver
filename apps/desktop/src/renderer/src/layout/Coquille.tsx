@@ -45,6 +45,7 @@ import {
   X,
   Truck,
   PackageCheck,
+  Building2,
 } from "lucide-react";
 import { useDialogue, useTitrePage } from "@hotel-chicago/ui";
 import { EntreeNavigation, IdPage, entreesBarreDuBas, libellePage, pageDeLaBarre, sectionsPourRole } from "../navigation";
@@ -113,6 +114,7 @@ const ICONES: Record<IdPage, LucideIcon> = {
   credits: HandCoins,
   validations: ClipboardCheck,
   pertes: PackageX,
+  espaces: Building2,
 };
 
 const LIBELLE_ROLE: Record<Role, string> = { ...LIBELLE_ROLE_PARTAGE, [Role.RECEPTIONNISTE]: "Réceptionniste" };
