@@ -6,6 +6,7 @@ const LIBELLE_MODE_PAIEMENT: Record<ModePaiement, string> = {
   [ModePaiement.CASH]: "Espèces",
   [ModePaiement.MOBILE_MONEY]: "Mobile Money",
   [ModePaiement.FACTURE_CHAMBRE]: "Facturé sur la chambre",
+  [ModePaiement.CREDIT]: "Crédit (à payer plus tard)",
 };
 
 function formaterDate(iso: string): string {
@@ -85,6 +86,8 @@ function lignesReglement(donnees: {
     { type: "separateur" },
     { type: "champ", label: "Mode de paiement", valeur: LIBELLE_MODE_PAIEMENT[donnees.modePaiement] },
   ];
+  // Lot 5.1 : un reçu à crédit n'est pas payé — le client doit le savoir en le lisant.
+  if (donnees.modePaiement === ModePaiement.CREDIT) lignes.push({ type: "soustitre", texte: "*** NON PAYÉ — À RÉGLER PLUS TARD ***" });
   if (donnees.deviseRegleeParClient && donnees.montantRegleParClient) {
     lignes.push({
       type: "montant",

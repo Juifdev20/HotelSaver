@@ -4,6 +4,11 @@
  * personne soit prévenue sur le champ ; le serveur reste l'autorité (il refuse ce que le miroir ne pouvait pas savoir).
  */
 import {
+  encoursClient,
+  normaliserTelephone,
+  raisonRefusClientCredit,
+  raisonRefusEncaissementCredit,
+  raisonRefusPlafond,
   acompteMaximal,
   refusModificationSejour,
   calculerEncaissement,
@@ -853,7 +858,12 @@ export class Ecritures {
     return this.v.ligneAvecProduit(maj);
   }
 
-  async encaisserCompte(compteId: string, d: { mode: string; modePaiement: string; sousCompteId?: string; nombrePersonnes?: number; reservationLieeId?: string; deviseRegleeParClient?: string; montantRegleParClient?: number; deviseRenduChoisie?: string; gardeOuvert?: boolean }) {
+  async encaisserCompte(compteId: string, d: { mode: string; modePaiement: string; sousCompteId?: string; nombrePersonnes?: number; reservationLieeId?: string; deviseRegleeParClient?: string; montantRegleParClient?: number; deviseRenduChoisie?: string; gardeOuvert?: boolean;
+    /** Lot 5.1 : vente à crédit — le client ; identifiant de la créance (repris par le serveur). */
+    credit?: { nom: string; telephone: string };
+    /** Plafonds des comptoirs connus (dernière liste lue) : jamais envoyés, ils servent au contrôle local du plafond. */
+    plafonds?: readonly { id: string; plafondCreditUSD?: string | number | null; plafondCreditCDF?: string | number | null }[];
+  }) {
     const u = this.ctx.utilisateur();
     exigerRole(u, "CAFETARIA", "PATRON");
     exigerOperationnel(u);
@@ -882,6 +892,21 @@ export class Ecritures {
     if (!["GROUPE", "UNE_PERSONNE", "PAR_SOUS_COMPTE", "PARTAGE_EGAL"].includes(d.mode)) throw erreur(400, `Mode d'encaissement inconnu : ${d.mode}.`);
 
     const reglees = personne ? [personne] : restants.filter((sc) => sc.lignes.length > 0);
+    // Lot 5.1 : vente à crédit — mêmes contrôles et messages que le serveur ; le plafond du comptoir se contrôle ICI (le serveur ne l'oppose
+    // pas à une vente déjà faite sans connexion). L'encours du client = ses créances ouvertes connues de l'appareil, retrouvées par téléphone.
+    const credit = d.modePaiement === "CREDIT";
+    const telephone = credit ? normaliserTelephone(d.credit?.telephone) : "";
+    if (credit) {
+      const refus = raisonRefusEncaissementCredit(d) ?? raisonRefusClientCredit(d.credit);
+      if (refus) throw erreur(400, refus);
+      const lgs = reglees.flatMap((sc) => sc.lignes);
+      const m = sommerParDevise(lgs as any);
+      const pointId = lgs.find((l: Doc) => l.pointDeVenteId)?.pointDeVenteId ?? this.principal();
+      const plafond = d.plafonds?.find((p) => p.id === pointId);
+      const ouvertes = this.s.lister("Creance").filter((c) => c.statut === "OUVERTE" && c.clientTelephone === telephone).map((c) => ({ ...c, clientId: telephone }));
+      const depasse = raisonRefusPlafond(encoursClient(ouvertes as any, telephone), { USD: m.usd, CDF: m.cdf }, plafond);
+      if (depasse) throw erreur(400, depasse);
+    }
     const maintenant = iso(this.ctx.maintenant());
     const vente = (montants: { usd: number; cdf: number }, extra: Doc, numero: string): Doc =>
       this.base({
@@ -924,6 +949,20 @@ export class Ecritures {
     const ventes: Doc[] = brouillons.map((b, i) => ({ ...b, numeroRecu: numeros[i], numeroProvisoire: numeros[i], pointDeVenteId: pointDuRecu, fermetureId: null }));
 
     const ecritures: OperationMagasin[] = [...ventes.map((x) => this.ecrire("VenteCafeteria", x)), ecriture];
+    let creanceId: string | undefined;
+    if (credit) {
+      // La créance locale (même identifiant qu'au serveur) : visible tout de suite dans la liste ; la version du serveur la remplace ensuite.
+      const v = ventes[0];
+      const connu = this.s.lister("ClientCredit").find((c) => c.telephone === telephone);
+      const nom = connu?.nom ?? d.credit!.nom.trim().slice(0, 120);
+      creanceId = uuid();
+      ecritures.push(this.ecrire("Creance", this.base({
+        id: creanceId, clientId: connu?.id ?? null, clientNom: nom, clientTelephone: telephone, origine: "VENTE", venteId: v.id, numeroRecu: v.numeroRecu,
+        pointDeVenteId: v.pointDeVenteId, libelle: `Reçu ${v.numeroRecu} — ${compte.tableOuNom}`, montantUSD: v.montantTotalUSD, montantCDF: v.montantTotalCDF,
+        payeUSD: "0", payeCDF: "0", statut: "OUVERTE", accordeeParId: u.userId, accordeeParNom: u.nom ?? null, soldeeLe: null,
+        historique: [{ action: "ACCORDEE", par: u.nom ?? "", le: maintenant }],
+      })));
+    }
     const touche: Operation["touche"] = [{ entiteType: "CompteCafeteria", id: compte.id }];
     for (const sc of reglees) {
       const { lignes: _l, ...brut } = sc;
@@ -940,6 +979,7 @@ export class Ecritures {
       payload: {
         compteId: compte.id, mode: d.mode, modePaiement: d.modePaiement, sousCompteId: d.sousCompteId, nombrePersonnes: d.nombrePersonnes, reservationLieeId: d.reservationLieeId,
         deviseRegleeParClient: d.deviseRegleeParClient, montantRegleParClient: d.montantRegleParClient, deviseRenduChoisie: d.deviseRenduChoisie, gardeOuvert: d.gardeOuvert,
+        ...(credit ? { credit: { nom: d.credit!.nom.trim(), telephone: d.credit!.telephone }, creanceId } : {}),
         ventesLocalIds: ventes.map((x) => x.id), numerosProvisoires: numeros,
       },
     });

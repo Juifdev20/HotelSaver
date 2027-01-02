@@ -30,3 +30,4 @@ export * from "./caisse-centrale";
 export * from "./validations";
 export * from "./bons-caisse";
 export * from "./cloture-caisse";
+export * from "./credits";

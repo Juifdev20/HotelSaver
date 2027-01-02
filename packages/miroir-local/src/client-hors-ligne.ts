@@ -17,6 +17,7 @@ import {
   type DonneesVersement,
   type DonneesPaiementDepense,
   type DonneesClotureCaisse,
+  type DonneesPlafondCredit,
   type DonneesPerte,
   type PreparationFermeture,
   type DonneesTransfert,
@@ -35,6 +36,8 @@ import {
 import type {
   VersementCaisse,
   ClotureCaisse,
+  ClientCredit,
+  Creance,
   DeclarationPerte,
   DemandeStock,
   Fournisseur,
@@ -662,7 +665,31 @@ export class ClientHorsLigne extends ClientApi {
   }
 
   override async encaisserCompte(compteId: string, donnees: Parameters<ClientApi["encaisserCompte"]>[1]): Promise<VenteCafeteria[]> {
-    return (await this.ecritures.encaisserCompte(compteId, donnees as any)) as unknown as VenteCafeteria[];
+    // Lot 5.1 : pour un crédit, le plafond du comptoir vient de la dernière liste des points de vente connue (sans connexion : celle du cache).
+    const plafonds = donnees.modePaiement === "CREDIT" ? await this.listerPointsDeVente().catch(() => [] as PointDeVente[]) : undefined;
+    return (await this.ecritures.encaisserCompte(compteId, { ...(donnees as any), plafonds })) as unknown as VenteCafeteria[];
+  }
+
+  // ─────────────────────────────────────────────────────────── Crédits (lot 5)
+
+  override async listerCreances(statut?: string): Promise<Creance[]> {
+    if (!this.local()) return super.listerCreances(statut);
+    return this.s
+      .lister("Creance")
+      .filter((c) => !statut || c.statut === statut)
+      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))) as unknown as Creance[];
+  }
+
+  override async listerClientsCredit(): Promise<ClientCredit[]> {
+    if (!this.local()) return super.listerClientsCredit();
+    return this.s.lister("ClientCredit").sort((a, b) => String(a.nom).localeCompare(String(b.nom), "fr")) as unknown as ClientCredit[];
+  }
+
+  /** En ligne seulement (réglage du comptable) ; la liste des points de vente en cache est relue pour que le nouveau plafond serve aussitôt. */
+  override async modifierPlafondCredit(pointDeVenteId: string, donnees: DonneesPlafondCredit) {
+    const r = await super.modifierPlafondCredit(pointDeVenteId, donnees);
+    await this.avecCacheForce("pointsDeVente", () => super.listerPointsDeVente()).catch(() => undefined);
+    return r;
   }
 
   override async majStatutLigne(ligneId: string, statut: StatutLigne): Promise<LigneCommande> {

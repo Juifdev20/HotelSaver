@@ -210,7 +210,7 @@ export function argentDeLaJournee(
   lignes: readonly Pick<LigneFermeture, "ecart" | "prix" | "devise">[],
   especesRemises: Partial<Record<Devise, number>>,
 ): ArgentFermeture {
-  const vide = () => ({ ventes: 0, especes: 0, mobileMoney: 0, chambres: 0, manquants: 0, du: 0, especesRemises: 0, remis: 0, difference: 0 });
+  const vide = () => ({ ventes: 0, especes: 0, mobileMoney: 0, chambres: 0, credits: 0, manquants: 0, du: 0, especesRemises: 0, remis: 0, difference: 0 });
   const a = { USD: vide(), CDF: vide() };
   let nombreRecus = 0;
   for (const r of recus) {
@@ -220,6 +220,8 @@ export function argentDeLaJournee(
     for (const d of DEVISES) a[d].ventes += total[d];
     if (r.modePaiement === "MOBILE_MONEY") for (const d of DEVISES) a[d].mobileMoney += total[d];
     else if (r.modePaiement === "FACTURE_CHAMBRE") for (const d of DEVISES) a[d].chambres += total[d];
+    // Lot 5 : vendu à crédit — compté dans les ventes, pas dans l'argent à remettre.
+    else if (r.modePaiement === "CREDIT") for (const d of DEVISES) a[d].credits += total[d];
     else if (r.deviseRegleeParClient && r.montantRegleParClient !== null && r.montantRegleParClient !== undefined) {
       a[r.deviseRegleeParClient as Devise].especes += Number(r.montantRegleParClient);
       if (r.deviseMonnaieRendue && r.montantMonnaieRendue) a[r.deviseMonnaieRendue as Devise].especes -= Number(r.montantMonnaieRendue);
@@ -241,7 +243,7 @@ export function completerArgent(
   for (const l of lignes) if (l.ecart < 0) resultat[l.devise].manquants += -l.ecart * l.prix;
   for (const d of DEVISES) {
     const x = resultat[d];
-    for (const k of ["ventes", "especes", "mobileMoney", "chambres", "manquants"] as const) x[k] = arrondiDevise(x[k], d);
+    for (const k of ["ventes", "especes", "mobileMoney", "chambres", "credits", "manquants"] as const) x[k] = arrondiDevise(x[k] ?? 0, d);
     x.du = arrondiDevise(x.especes + x.mobileMoney + x.manquants, d);
     x.especesRemises = arrondiDevise(Math.max(0, Number(especesRemises[d] ?? 0) || 0), d);
     x.remis = arrondiDevise(x.especesRemises + x.mobileMoney, d);

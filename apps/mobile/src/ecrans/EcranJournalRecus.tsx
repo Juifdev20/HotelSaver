@@ -38,7 +38,7 @@ function BadgeProvisoire() {
 }
 
 function libelleMode(mode: string): string {
-  return mode === "CASH" ? "Espèces" : mode === "MOBILE_MONEY" ? "Mobile money" : mode;
+  return mode === "CASH" ? "Espèces" : mode === "MOBILE_MONEY" ? "Mobile money" : mode === "CREDIT" ? "Crédit (à payer)" : mode;
 }
 
 /** Montants affichés côte à côte (une ligne peut être dans une seule devise). */

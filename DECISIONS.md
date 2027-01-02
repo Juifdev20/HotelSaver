@@ -4571,3 +4571,32 @@ montant en chiffres et en lettres, mode de paiement, trois signatures. L'applica
   de PDF pour ce rapport (l'export Excel suffit pour l'instant).
 - Vérifié : tests unitaires et typecheck de toutes les applications ; migration appliquée sur Test. NON vérifié : tests sur vraie base
   (`isolation`, `appareil`, scénario « lot 4.4 » écrit) et écrans à l'usage.
+
+## 02/01/2027 — Grands hôtels, lot 5, étape 1 : vente à crédit (créances, fiche client, plafond par comptoir)
+
+**Décisions.**
+- **Le crédit est un mode de paiement** (`ModePaiement.CREDIT`) au moment d'encaisser une table, pour toute la table ou une personne, sans
+  paiement croisé ni séjour lié (`raisonRefusEncaissementCredit`). Le vendeur l'accorde seul (réponse de l'hôtel) ; nom et téléphone du client
+  obligatoires (`raisonRefusClientCredit`, 8 chiffres au moins). Refusé sur une facture de séjour (le reste dû des séjours viendra au lot 5.3).
+- **Deux tables** : `ClientCredit` (fiche, unique par hôtel et téléphone en chiffres seulement — `normaliserTelephone`) pour retrouver le client
+  qui revient ; `Creance` (une par reçu à crédit, `venteId` unique) avec montant, déjà payé, statut OUVERTE / SOLDEE / ANNULEE, vendeur,
+  historique. Les deux sont tirées par la synchronisation (lecture ; le vendeur ne voit que les créances de son comptoir).
+- **Dans la fermeture de journée**, un reçu CREDIT compte dans les ventes mais pas dans l'argent à remettre (comme la note d'une chambre) : la
+  ligne « Dont crédits accordés » explique l'écart entre ventes et argent.
+- **Plafond facultatif par comptoir** (`PointDeVente.plafondCreditUSD/CDF`, réglé par le comptable ou le patron dans « Crédits ») : ce qu'un
+  même client peut devoir au total, par devise. Contrôlé par `Ecritures` sur l'appareil (encours = créances ouvertes connues de l'appareil,
+  retrouvées par téléphone ; plafond = dernière liste des points de vente en cache) et par le serveur en ligne ; le serveur ne l'oppose PAS à
+  une vente déjà faite sans connexion.
+- **Hors ligne** : pas de nouveau type d'opération. L'encaissement existant (`VenteCafeteria`) porte `credit` et `creanceId` ; l'appareil écrit
+  une créance locale avec ce même identifiant, que le serveur reprend s'il est libre (la version du serveur remplace ensuite la locale).
+  La fiche client, elle, n'est créée que par le serveur (un seul identifiant par téléphone).
+- **Annuler un reçu à crédit** (patron, en ligne) annule la créance ; refusé si le client a déjà payé une partie
+  (`MESSAGE_CREANCE_PAYEE_ANNULATION`).
+- Le reçu imprimé porte « Crédit (à payer plus tard) » et « NON PAYÉ — À RÉGLER PLUS TARD ».
+
+**Limites assumées.**
+- Pas encore de recouvrement (lot 5.2), ni d'alerte d'ancienneté ou de relance (lot 5.3) : l'écran « Crédits » montre qui doit combien et
+  depuis combien de jours, avec un bouton « Appeler » sur le mobile.
+- Deux appareils sans connexion peuvent chacun accorder un crédit au même client sans voir l'autre : le plafond peut alors être dépassé.
+- Vérifié : tests unitaires (regles, API, miroir-local, receipts) et typecheck de toutes les applications ; migration appliquée sur Test.
+  NON vérifié : tests sur vraie base (`isolation`, `appareil`, scénario « lot 5.1 » écrit) et écrans à l'usage.

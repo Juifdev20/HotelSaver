@@ -1,9 +1,20 @@
 import { Devise, ModePaiement } from "@hotel-chicago/database";
 import { Type } from "class-transformer";
-import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsPositive, IsUUID, Min } from "class-validator";
+import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsPositive, IsString, IsUUID, MaxLength, Min, ValidateNested } from "class-validator";
 
 export const MODES_ENCAISSEMENT = ["GROUPE", "PAR_SOUS_COMPTE", "PARTAGE_EGAL", "UNE_PERSONNE"] as const;
 export type ModeEncaissement = (typeof MODES_ENCAISSEMENT)[number];
+
+/** Lot 5 : le client à qui le vendeur fait crédit (retrouvé par son téléphone). */
+export class ClientCreditDto {
+  @IsString()
+  @MaxLength(120)
+  nom!: string;
+
+  @IsString()
+  @MaxLength(30)
+  telephone!: string;
+}
 
 export class EncaisserCompteDto {
   @IsIn(MODES_ENCAISSEMENT, { message: `mode doit être l'un de : ${MODES_ENCAISSEMENT.join(", ")}.` })
@@ -51,4 +62,15 @@ export class EncaisserCompteDto {
   @IsOptional()
   @IsBoolean()
   gardeOuvert?: boolean;
+
+  /** Lot 5 : obligatoire pour modePaiement = CREDIT (vérifié par le service, avec le message partagé). */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ClientCreditDto)
+  credit?: ClientCreditDto;
+
+  /** Lot 5 : identifiant de la créance déjà créée sur l'appareil (vente à crédit faite sans connexion). */
+  @IsOptional()
+  @IsUUID()
+  creanceId?: string;
 }

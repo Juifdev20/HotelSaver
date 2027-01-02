@@ -643,6 +643,33 @@ decrire("Appareils hors ligne face au vrai serveur", () => {
     await p.utilisateur.update({ where: { id: k.id }, data: { actif: false } });
   });
 
+  it("lot 5.1 — vente à crédit sans connexion : le reçu CREDIT et la créance (même identifiant) arrivent au serveur, avec la fiche du client", async () => {
+    const caf = await creerAppareil("C51", A, "caf");
+    await synchroniser(caf);
+    coupes.add("C51");
+    const compte = await caf.client.ouvrirCompteCafeteria({ tableOuNom: "Crédit 51" });
+    await caf.client.ajouterLigne(compte.id, { sousCompteId: compte.sousComptes[0].id, produitId: A.produitId, quantite: 2 });
+    await expect(caf.client.encaisserCompte(compte.id, { mode: "GROUPE", modePaiement: "CREDIT" as any })).rejects.toThrow(/nom et le téléphone/);
+    const [vente] = await caf.client.encaisserCompte(compte.id, { mode: "GROUPE", modePaiement: "CREDIT" as any, credit: { nom: "Papa Crédit", telephone: "+243 99 555 1234" } });
+    expect(vente.modePaiement).toBe("CREDIT");
+    const [locale] = (await caf.client.listerCreances("OUVERTE")).filter((c) => c.venteId === vente.id);
+    expect(locale).toMatchObject({ clientNom: "Papa Crédit", clientTelephone: "243995551234", statut: "OUVERTE" });
+
+    await laisserEssayer();
+    coupes.clear();
+    await synchroniser(caf);
+    expect(await caf.actionsEnAttente()).toBe(0);
+    const serveur = await p.creance.findUnique({ where: { id: locale.id } });
+    expect(serveur).toMatchObject({ hotelId: A.hotelId, clientNom: "Papa Crédit", clientTelephone: "243995551234", statut: "OUVERTE", accordeeParNom: expect.any(String) });
+    const recu = await p.venteCafeteria.findUnique({ where: { id: serveur.venteId } });
+    expect(recu).toMatchObject({ modePaiement: "CREDIT" });
+    expect(recu.numeroRecu).not.toMatch(/^TEMP-/);
+    expect(Number(serveur.montantUSD)).toBe(Number(recu.montantTotalUSD));
+    expect(await p.clientCredit.count({ where: { hotelId: A.hotelId, telephone: "243995551234" } })).toBe(1);
+    // Rien chez l'autre hôtel.
+    expect(await p.creance.count({ where: { hotelId: B.hotelId, venteId: serveur.venteId } })).toBe(0);
+  });
+
   it("deux changements d'état d'une chambre faits hors ligne, l'un sur l'autre : aucun faux conflit", async () => {
     const recep = await creerAppareil("R6", A, "recep");
     await synchroniser(recep);

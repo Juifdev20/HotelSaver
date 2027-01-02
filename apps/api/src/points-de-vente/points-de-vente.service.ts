@@ -11,10 +11,13 @@ export const NOM_MAGASIN_DEFAUT = "Magasin central";
 /** Garde-fou : un hôtel n'a pas besoin de plus de points de vente (4 comptoirs dans le plus grand hôtel visité). */
 export const MAX_POINTS_DE_VENTE = 30;
 
-type LignePointDeVente = { id: string; nom: string; type: TypePointDeVente; actif: boolean; ordre: number; _count: { utilisateurs: number } };
+type LignePointDeVente = { id: string; nom: string; type: TypePointDeVente; actif: boolean; ordre: number; plafondCreditUSD: Prisma.Decimal | null; plafondCreditCDF: Prisma.Decimal | null; _count: { utilisateurs: number } };
 
 function versPointDeVente(p: LignePointDeVente, principalId?: string | null): PointDeVente {
-  return { id: p.id, nom: p.nom, type: p.type, actif: p.actif, ordre: p.ordre, nombreEmployes: p._count.utilisateurs, principal: !!principalId && p.id === principalId };
+  return {
+    id: p.id, nom: p.nom, type: p.type, actif: p.actif, ordre: p.ordre, nombreEmployes: p._count.utilisateurs, principal: !!principalId && p.id === principalId,
+    plafondCreditUSD: p.plafondCreditUSD?.toString() ?? null, plafondCreditCDF: p.plafondCreditCDF?.toString() ?? null,
+  };
 }
 
 export const MESSAGE_PRINCIPAL_INDESACTIVABLE = "Le comptoir principal ne peut pas être désactivé : il garde le stock de départ de l'hôtel. Vous pouvez le renommer.";
@@ -25,6 +28,8 @@ const SELECTION = {
   type: true,
   actif: true,
   ordre: true,
+  plafondCreditUSD: true,
+  plafondCreditCDF: true,
   _count: { select: { utilisateurs: { where: { actif: true } } } },
 } satisfies Prisma.PointDeVenteSelect;
 

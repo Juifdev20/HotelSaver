@@ -31,6 +31,8 @@ export const FONCTION_PAR_PAGE: Record<string, Fonction> = {
   fermeture: "CAFETERIA",
   "suivi-comptoirs": "CAFETERIA",
   "caisse-centrale": "CAISSE_CENTRALE",
+  // Lot 5.1 : les crédits naissent à la vente.
+  credits: "CAFETERIA",
   // Lot 4.2 : les pertes touchent au stock de la cafétéria.
   pertes: "CAFETERIA",
 };

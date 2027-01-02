@@ -5,7 +5,19 @@ import { PRISMA } from "../prisma/prisma.module";
 import { StockService } from "../stock/stock.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { messages } from "../notifications/messages";
-import { MESSAGE_COMPTE_ANNULE, MESSAGE_COMPTE_DEJA_FERME, emplacementSepare, raisonRefusAnnulationCompte, raisonRefusFermetureCompte } from "@hotel-chicago/regles";
+import {
+  MESSAGE_COMPTE_ANNULE,
+  MESSAGE_COMPTE_DEJA_FERME,
+  MESSAGE_CREANCE_PAYEE_ANNULATION,
+  emplacementSepare,
+  encoursClient,
+  normaliserTelephone,
+  raisonRefusAnnulationCompte,
+  raisonRefusClientCredit,
+  raisonRefusEncaissementCredit,
+  raisonRefusFermetureCompte,
+  raisonRefusPlafond,
+} from "@hotel-chicago/regles";
 import { calculerEncaissement } from "../factures/encaissement.util";
 import { repartirEnParts } from "./partage.util";
 import { OuvrirCompteDto } from "./dto/ouvrir-compte.dto";
@@ -27,6 +39,8 @@ const ESSAIS_NUMERO_RECU = 5;
 export interface OptionsEncaissement {
   /** Numéros des reçus provisoires (TEMP-…) remis au client hors ligne, dans l'ordre des ventes créées. */
   numerosProvisoires?: string[];
+  /** Lot 5 : l'encaissement a déjà eu lieu sur l'appareil (le plafond de crédit n'est plus opposé). */
+  horsLigne?: boolean;
 }
 
 type CompteComplet = Prisma.CompteCafeteriaGetPayload<{ include: typeof INCLUDE_COMPTE_COMPLET }>;
@@ -323,6 +337,30 @@ export class CafeteriaService {
 
     const { hotelId, userId } = currentUser;
 
+    // Lot 5 : vente à crédit — client obligatoire ; plafond du comptoir (pas opposé à une vente déjà faite sans connexion).
+    const credit = dto.modePaiement === "CREDIT";
+    let clientExistant: { id: string } | null = null;
+    if (credit) {
+      const refus = raisonRefusEncaissementCredit(dto) ?? raisonRefusClientCredit(dto.credit);
+      if (refus) throw new BadRequestException(refus);
+      clientExistant = await this.prisma.clientCredit.findUnique({ where: { hotelId_telephone: { hotelId, telephone: normaliserTelephone(dto.credit!.telephone) } }, select: { id: true } });
+      if (!options.horsLigne) {
+        const lignesReglees = personne ? personne.lignes : toutesLesLignes;
+        const { usd, cdf } = this.sommerParDevise(lignesReglees);
+        const pointId = pointDesLignes(lignesReglees) ?? (await this.prisma.hotel.findUnique({ where: { id: hotelId }, select: { pointDeVentePrincipalId: true } }))?.pointDeVentePrincipalId;
+        const point = pointId ? await this.prisma.pointDeVente.findFirst({ where: { id: pointId, hotelId }, select: { plafondCreditUSD: true, plafondCreditCDF: true } }) : null;
+        if (point && clientExistant && (point.plafondCreditUSD !== null || point.plafondCreditCDF !== null)) {
+          const ouvertes = await this.prisma.creance.findMany({ where: { hotelId, clientId: clientExistant.id, statut: "OUVERTE" } });
+          const lues = ouvertes.map((c) => ({ statut: c.statut, clientId: c.clientId, montantUSD: c.montantUSD.toString(), montantCDF: c.montantCDF.toString(), payeUSD: c.payeUSD.toString(), payeCDF: c.payeCDF.toString() }));
+          const depasse = raisonRefusPlafond(encoursClient(lues, clientExistant.id), { USD: usd, CDF: cdf }, { plafondCreditUSD: point.plafondCreditUSD?.toString(), plafondCreditCDF: point.plafondCreditCDF?.toString() });
+          if (depasse) throw new BadRequestException(depasse);
+        } else if (point && !clientExistant) {
+          const depasse = raisonRefusPlafond({ USD: 0, CDF: 0 }, { USD: usd, CDF: cdf }, { plafondCreditUSD: point.plafondCreditUSD?.toString(), plafondCreditCDF: point.plafondCreditCDF?.toString() });
+          if (depasse) throw new BadRequestException(depasse);
+        }
+      }
+    }
+
     return this.prisma.$transaction(async (tx) => {
       // Les personnes réglées par cet encaissement : une seule (UNE_PERSONNE) ou toutes celles qui ont des lignes.
       const reglees = personne ? [personne] : compte.sousComptes.filter((sc) => sc.lignes.length > 0);
@@ -396,6 +434,29 @@ export class CafeteriaService {
           data: { venteId },
         });
       }
+      // Lot 5 : la créance naît avec le reçu, dans la même transaction (fiche du client créée ou mise à jour).
+      if (credit) {
+        const v = ventes[0];
+        const telephone = normaliserTelephone(dto.credit!.telephone);
+        const nom = dto.credit!.nom.trim().slice(0, 120);
+        const client = await tx.clientCredit.upsert({
+          where: { hotelId_telephone: { hotelId, telephone } },
+          create: { hotelId, nom, telephone },
+          update: {},
+        });
+        const libre = dto.creanceId ? !(await tx.creance.findUnique({ where: { id: dto.creanceId }, select: { id: true } })) : false;
+        await tx.creance.create({
+          data: {
+            ...(libre ? { id: dto.creanceId } : {}),
+            hotelId, clientId: client.id, clientNom: client.nom, clientTelephone: client.telephone,
+            origine: "VENTE", venteId: v.id, numeroRecu: v.numeroRecu, pointDeVenteId: v.pointDeVenteId,
+            libelle: `Reçu ${v.numeroRecu} — ${compte.tableOuNom}`,
+            montantUSD: v.montantTotalUSD, montantCDF: v.montantTotalCDF,
+            accordeeParId: userId, accordeeParNom: currentUser.nom,
+            historique: [{ action: "ACCORDEE", par: currentUser.nom, le: maintenant.toISOString() }],
+          },
+        });
+      }
       return ventes;
     });
   }
@@ -414,6 +475,9 @@ export class CafeteriaService {
     if (vente.annuleLe) {
       throw new ConflictException("Cette vente est déjà annulée.");
     }
+    // Lot 5 : un reçu à crédit dont le client a déjà payé une partie ne s'annule plus.
+    const creance = vente.modePaiement === "CREDIT" ? await this.prisma.creance.findFirst({ where: { hotelId, venteId: id } }) : null;
+    if (creance && (Number(creance.payeUSD) > 0 || Number(creance.payeCDF) > 0)) throw new ConflictException(MESSAGE_CREANCE_PAYEE_ANNULATION);
     // Compare-and-swap : deux annulations simultanées ne remettent pas deux fois le stock.
     const { count } = await this.prisma.venteCafeteria.updateMany({
       where: { id, hotelId, annuleLe: null },
@@ -423,6 +487,16 @@ export class CafeteriaService {
       throw new ConflictException("Cette vente est déjà annulée.");
     }
     const annulee = await this.prisma.venteCafeteria.findUniqueOrThrow({ where: { id, hotelId } });
+    if (creance) {
+      await this.prisma.creance.updateMany({
+        where: { id: creance.id, hotelId, statut: "OUVERTE" },
+        data: {
+          statut: "ANNULEE",
+          historique: [...(Array.isArray(creance.historique) ? (creance.historique as Prisma.InputJsonValue[]) : []), { action: "ANNULEE", par: par?.nom ?? "", le: new Date().toISOString(), motif }],
+          syncVersion: { increment: 1 },
+        },
+      });
+    }
     const retour = remettreEnStock
       ? await this.remettreArticlesEnStock(vente, hotelId, par?.userId ?? vente.createdBy)
       : { articlesRemisEnStock: [], infoStock: "Articles laissés hors stock (case décochée)." };

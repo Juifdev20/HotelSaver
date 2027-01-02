@@ -55,6 +55,8 @@ enum ModePaiement {
   CASH
   MOBILE_MONEY
   FACTURE_CHAMBRE
+  /// Lot 5 : vente à crédit au comptoir (une créance naît ; rien à remettre à la fermeture).
+  CREDIT
 }
 
 enum Devise {
@@ -198,6 +200,8 @@ model Hotel {
   versementsCaisse     VersementCaisse[]
   declarationsPerte    DeclarationPerte[]
   cloturesCaisse             ClotureCaisse[]
+  clientsCredit              ClientCredit[]
+  creances                   Creance[]
   historiquePrix       HistoriquePrix[]
   chambres             Chambre[]
   clients              Client[]
@@ -583,6 +587,9 @@ model PointDeVente {
   demandesStock   DemandeStock[]
   livraisonsStock LivraisonStock[]
   fermetures      FermetureJournee[]
+  /// Lot 5 : ce qu'un client peut devoir au total quand ce comptoir lui fait crédit (null = pas de plafond).
+  plafondCreditUSD Decimal?
+  plafondCreditCDF Decimal?
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
   syncVersion  Int              @default(1)
@@ -1664,4 +1671,53 @@ model ClotureCaisse {
 
   @@unique([hotelId, jour])
   @@index([hotelId, le])
+}
+
+/// Client d'honneur (lot 5, 01/01/2027) : fiche gardée pour retrouver ses crédits. Retrouvé par son téléphone (chiffres seulement).
+model ClientCredit {
+  id          String    @id @default(uuid())
+  hotel       Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId     String
+  nom         String
+  telephone   String
+  note        String?
+  creances    Creance[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  syncVersion Int       @default(1)
+
+  @@unique([hotelId, telephone])
+}
+
+/// Créance (lot 5) : une vente à crédit (plus tard, le reste dû d'un séjour). Nom et téléphone copiés : lisibles même si la fiche change.
+model Creance {
+  id              String       @id @default(uuid())
+  hotel           Hotel        @relation(fields: [hotelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  hotelId         String
+  client          ClientCredit @relation(fields: [clientId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  clientId        String
+  clientNom       String
+  clientTelephone String
+  /// VENTE (comptoir)
+  origine         String       @default("VENTE")
+  venteId         String?      @unique
+  numeroRecu      String?
+  pointDeVenteId  String?
+  libelle         String
+  montantUSD      Decimal      @default(0)
+  montantCDF      Decimal      @default(0)
+  payeUSD         Decimal      @default(0)
+  payeCDF         Decimal      @default(0)
+  /// OUVERTE | SOLDEE | ANNULEE
+  statut          String       @default("OUVERTE")
+  accordeeParId   String
+  accordeeParNom  String
+  soldeeLe        DateTime?
+  historique      Json         @default("[]")
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  syncVersion     Int          @default(1)
+
+  @@index([hotelId, statut])
+  @@index([clientId])
 }

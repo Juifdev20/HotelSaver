@@ -16,6 +16,7 @@ export type {
   DonneesReceptionVersement,
   DonneesPaiementDepense,
   DonneesClotureCaisse,
+  DonneesPlafondCredit,
   DonneesVersement,
   DonneesPerte,
   ModificationReglagesHotel,

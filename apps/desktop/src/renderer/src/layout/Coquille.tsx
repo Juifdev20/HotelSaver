@@ -110,6 +110,7 @@ const ICONES: Record<IdPage, LucideIcon> = {
   fermeture: MoonStar,
   "suivi-comptoirs": Activity,
   "caisse-centrale": Landmark,
+  credits: HandCoins,
   validations: ClipboardCheck,
   pertes: PackageX,
 };

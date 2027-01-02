@@ -1,8 +1,8 @@
 import * as React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClientApi, TauxChange } from "@hotel-chicago/api-client";
-import { CompteCafeteria, Devise, MenuDuJour, ModePaiement, Produit, StatutLigne, LIBELLE_STATUT_LIGNE, StatutCompte, ProfilConnecte, VenteCafeteria, sousComptesVisibles, peutOperer } from "@hotel-chicago/types";
-import { personnesAEncaisser, raisonRefusAnnulationCompte } from "@hotel-chicago/regles";
+import { ClientCredit, CompteCafeteria, Devise, MenuDuJour, ModePaiement, Produit, StatutLigne, LIBELLE_STATUT_LIGNE, StatutCompte, ProfilConnecte, VenteCafeteria, sousComptesVisibles, peutOperer } from "@hotel-chicago/types";
+import { personnesAEncaisser, raisonRefusAnnulationCompte, raisonRefusClientCredit } from "@hotel-chicago/regles";
 import { construireRecuVente, enteteHotel } from "@hotel-chicago/receipts";
 import { Button, formatMontant } from "@hotel-chicago/ui";
 import { attendreNumeroDefinitif, lireMontant, retrouverRecu } from "@hotel-chicago/miroir-local";
@@ -103,6 +103,10 @@ export function EcranCompteCafeteria({
   }, [encaissementAuDemarrage, compte]);
 
   const [modePaiement, setModePaiement] = useState<ModePaiement>(ModePaiement.CASH);
+  // Lot 5.1 : vente à crédit — le client (nom + téléphone), retrouvé parmi ceux qui ont déjà eu un crédit.
+  const [creditNom, setCreditNom] = useState("");
+  const [creditTelephone, setCreditTelephone] = useState("");
+  const [clientsCredit, setClientsCredit] = useState<ClientCredit[] | null>(null);
   const [venteEncaissee, setVenteEncaissee] = useState<VenteCafeteria | null>(null);
   const [enEncaissement, setEnEncaissement] = useState(false);
   // Qui l'on encaisse : null = rien en cours, "tout" = tout ce qui reste, sinon l'id d'une personne.
@@ -217,6 +221,15 @@ export function EcranCompteCafeteria({
     const totaux = totalCompte({ ...compte, sousComptes: concernes });
     const mixte = totaux.usd > 0 && totaux.cdf > 0;
     const detail: { deviseRegleeParClient?: Devise; montantRegleParClient?: number; deviseRenduChoisie?: Devise } = {};
+    let credit: { credit?: { nom: string; telephone: string } } = {};
+    if (modePaiement === ModePaiement.CREDIT) {
+      const refus = raisonRefusClientCredit({ nom: creditNom, telephone: creditTelephone });
+      if (refus) {
+        setErreur(refus);
+        return;
+      }
+      credit = { credit: { nom: creditNom.trim(), telephone: creditTelephone.trim() } };
+    }
     if (modePaiement === ModePaiement.CASH && !mixte) {
       const deviseDue = totaux.usd > 0 ? Devise.USD : Devise.CDF;
       const devise = deviseRemise ?? deviseDue;
@@ -254,8 +267,8 @@ export function EcranCompteCafeteria({
     try {
       // Objets non « frais » : api-client type encore l'encaissement sans les champs du paiement croisé, que l'API et `Ecritures` acceptent.
       const garde = gardeOuvertEncaissement ? { gardeOuvert: true } : {};
-      const donneesGroupe = { mode: "GROUPE" as const, modePaiement, ...detail, ...garde };
-      const donneesPersonne = { mode: "UNE_PERSONNE" as const, modePaiement, sousCompteId: concernes[0].id, ...detail, ...garde };
+      const donneesGroupe = { mode: "GROUPE" as const, modePaiement, ...detail, ...garde, ...credit };
+      const donneesPersonne = { mode: "UNE_PERSONNE" as const, modePaiement, sousCompteId: concernes[0].id, ...detail, ...garde, ...credit };
       const ventes =
         cible === "tout"
           ? await client.encaisserCompte(compteId, donneesGroupe)
@@ -295,6 +308,20 @@ export function EcranCompteCafeteria({
     setMessageImpression(null);
   }
 
+  function choisirMode(m: ModePaiement) {
+    setModePaiement(m);
+    if (m === ModePaiement.CREDIT && clientsCredit === null) {
+      client.listerClientsCredit().then(setClientsCredit).catch(() => setClientsCredit([]));
+    }
+  }
+
+  /** Un client déjà connu choisi dans la liste : son téléphone se remplit tout seul. */
+  function choisirNomCredit(nom: string) {
+    setCreditNom(nom);
+    const connu = (clientsCredit ?? []).find((c) => c.nom === nom);
+    if (connu) setCreditTelephone(connu.telephone);
+  }
+
   function ouvrirEncaissement(cibleChoisie: string, gardeOuvert = false) {
     setGardeOuvertEncaissement(gardeOuvert);
     const aReglerMaintenant = compte ? compte.sousComptes.filter((sc) => !sc.payeLe && sc.lignes.length > 0) : [];
@@ -302,6 +329,8 @@ export function EcranCompteCafeteria({
     cibleMemo.current = visee ? { id: visee.id, nom: visee.nom } : null;
     setErreur(null);
     setModePaiement(ModePaiement.CASH);
+    setCreditNom("");
+    setCreditTelephone("");
     setMontantRemis("");
     setDeviseRemise(null);
     setDeviseRenduChoisie(null);
@@ -492,12 +521,35 @@ export function EcranCompteCafeteria({
                 {totalCible.cdf > 0 && formatMontant(totalCible.cdf, Devise.CDF)}
               </p>
               <div className="puces" role="group" aria-label="Mode de paiement">
-                {[ModePaiement.CASH, ModePaiement.MOBILE_MONEY].map((m) => (
-                  <button key={m} type="button" className="puce" aria-pressed={modePaiement === m} onClick={() => setModePaiement(m)}>
-                    {m === ModePaiement.CASH ? "Espèces" : "Mobile money"}
+                {[ModePaiement.CASH, ModePaiement.MOBILE_MONEY, ModePaiement.CREDIT].map((m) => (
+                  <button key={m} type="button" className="puce" aria-pressed={modePaiement === m} onClick={() => choisirMode(m)}>
+                    {m === ModePaiement.CASH ? "Espèces" : m === ModePaiement.MOBILE_MONEY ? "Mobile money" : "Crédit"}
                   </button>
                 ))}
               </div>
+
+              {modePaiement === ModePaiement.CREDIT && (
+                <div className="formulaire" style={{ display: "flex", flexDirection: "column", gap: "var(--hc-space-2)", marginTop: "var(--hc-space-2)" }}>
+                  <p className="hc-text-caption texte-discret">
+                    Le client paiera plus tard : son nom et son téléphone sont obligatoires. Le reçu et la dette apparaissent dans la fermeture de journée et dans « Crédits ».
+                  </p>
+                  <label className="hc-text-label" htmlFor="credit-nom">
+                    Nom du client
+                  </label>
+                  <input id="credit-nom" type="text" list="clients-credit" value={creditNom} onChange={(e) => choisirNomCredit(e.target.value)} placeholder="Ex. Papa Jean" maxLength={120} />
+                  <datalist id="clients-credit">
+                    {(clientsCredit ?? []).map((c) => (
+                      <option key={c.id} value={c.nom}>
+                        {c.telephone}
+                      </option>
+                    ))}
+                  </datalist>
+                  <label className="hc-text-label" htmlFor="credit-telephone">
+                    Téléphone du client
+                  </label>
+                  <input id="credit-telephone" type="tel" inputMode="tel" value={creditTelephone} onChange={(e) => setCreditTelephone(e.target.value)} placeholder="Ex. 0812345678" maxLength={30} />
+                </div>
+              )}
 
               {modePaiement === ModePaiement.CASH && noteMixte && (
                 <p className="hc-text-caption texte-discret">

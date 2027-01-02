@@ -42,13 +42,16 @@ export interface JeuHotel {
   versementId: string;
   clotureId: string;
   perteId: string;
+  /** Lot 5.1 : un client à crédit et sa créance ouverte. */
+  clientCreditId: string;
+  creanceId: string;
   jetonSuivi: string;
 }
 
 const PALETTE = { claire: { primary: "#123456" }, sombre: { primary: "#654321" } };
 const TABLES = [
   "NotificationLue", "AppareilPush", "Notification", "InventairePhysiqueItem", "InventairePhysique", "MenuDuJourItem", "MenuDuJour",
-  "RapportMensuel", "GuideUtilisation", "DeclarationPerte", "ClotureCaisse", "VersementCaisse", "FermetureJournee", "Depense", "VenteCafeteria", "LigneCommande", "SousCompte", "CompteCafeteria", "MouvementStock", "Facture",
+  "RapportMensuel", "GuideUtilisation", "Creance", "ClientCredit", "DeclarationPerte", "ClotureCaisse", "VersementCaisse", "FermetureJournee", "Depense", "VenteCafeteria", "LigneCommande", "SousCompte", "CompteCafeteria", "MouvementStock", "Facture",
   "Reservation", "Client", "Chambre", "TransfertStock", "DemandeStock", "LivraisonStock", "HistoriquePrix", "StockEmplacement", "Produit", "Fournisseur", "TauxChange", "Remboursement", "PaiementReservation", "PaiementAbonnement", "PaiementLicence", "HotelSite", "HotelBranding", "Utilisateur", "PointDeVente", "SuperAdmin", "Hotel",
 ];
 
@@ -139,6 +142,11 @@ export async function creerHotel(prisma: PrismaClient, prefixe: string, over: { 
   const perte = await p.declarationPerte.create({
     data: { hotelId, produitId: produit.id, produitNom: produit.nom, quantite: 1, categorie: "CASSE", motif: `Casse-${prefixe}`, valeur: 2, devise: "USD", declareParId: caf.id, declareParNom: `Caf ${prefixe}` },
   });
+  // Lot 5.1 : un client qui doit 4 $ (crédit accordé au comptoir du jeu).
+  const clientCredit = await p.clientCredit.create({ data: { hotelId, nom: `ClientCredit-${prefixe}`, telephone: "243810000001" } });
+  const creance = await p.creance.create({
+    data: { hotelId, clientId: clientCredit.id, clientNom: clientCredit.nom, clientTelephone: clientCredit.telephone, origine: "VENTE", pointDeVenteId: pointDeVente.id, libelle: `Credit-${prefixe}`, montantUSD: 4, accordeeParId: caf.id, accordeeParNom: `Caf ${prefixe}`, historique: [] },
+  });
   await p.historiquePrix.create({ data: { hotelId, produitId: produit.id, champ: "PRIX", ancien: 2, nouveau: 3, devise: "USD", auteurId: patron.id, auteurNom: `Patron ${prefixe}` } });
   const rapport = await p.rapportMensuel.create({
     data: { hotelId, departement: "CAFETERIA", periode: "2026-09", numero: `RAP-${prefixe}-1`, fichier: `${hotelId}/rapport.pdf`, genereParId: patron.id, genereParNom: `Patron ${prefixe}`, chiffres: {}, empreinte: "abc" },
@@ -152,6 +160,7 @@ export async function creerHotel(prisma: PrismaClient, prefixe: string, over: { 
     compteFermeId: compteFerme.id, venteId: vente.id, depenseId: depense.id, menuItemId: menuItem.id, inventaireId: inventaire.id, notificationId: notification.id,
     rapportId: rapport.id, jetonSuivi: reservation.jetonSuivi, fournisseurId: fournisseur.id, pointDeVenteId: pointDeVente.id,
     magasinId: magasinPdv.id, transfertId: transfert.id, demandeId: demande.id, livraisonId: livraison.id, fermetureId: fermeture.id, versementId: versement.id, clotureId: cloture.id, perteId: perte.id,
+    clientCreditId: clientCredit.id, creanceId: creance.id,
   };
 }
 
@@ -164,7 +173,7 @@ export function marqueurs(j: JeuHotel): string[] {
 /** Photographie de toutes les lignes d'un hôtel (JSON), pour prouver qu'une requête étrangère n'y a rien changé. */
 export async function instantane(prisma: PrismaClient, hotelId: string): Promise<string> {
   const p = prisma as any;
-  const tables = ["chambre", "client", "reservation", "facture", "produit", "mouvementStock", "compteCafeteria", "sousCompte", "ligneCommande", "venteCafeteria", "depense", "tauxChange", "utilisateur", "notification", "rapportMensuel", "menuDuJour", "fournisseur", "pointDeVente", "historiquePrix", "stockEmplacement", "transfertStock", "demandeStock", "livraisonStock", "fermetureJournee", "versementCaisse", "declarationPerte", "clotureCaisse"];
+  const tables = ["chambre", "client", "reservation", "facture", "produit", "mouvementStock", "compteCafeteria", "sousCompte", "ligneCommande", "venteCafeteria", "depense", "tauxChange", "utilisateur", "notification", "rapportMensuel", "menuDuJour", "fournisseur", "pointDeVente", "historiquePrix", "stockEmplacement", "transfertStock", "demandeStock", "livraisonStock", "fermetureJournee", "versementCaisse", "declarationPerte", "clotureCaisse", "clientCredit", "creance"];
   const out: Record<string, unknown> = {};
   for (const t of tables) out[t] = await p[t].findMany({ where: { hotelId }, orderBy: { id: "asc" } });
   out.hotel = await p.hotel.findUnique({ where: { id: hotelId } });

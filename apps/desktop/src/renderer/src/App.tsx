@@ -38,6 +38,7 @@ import { EcranTableauMagasin } from "./screens/EcranTableauMagasin";
 import { EcranFermetureJournee } from "./screens/EcranFermetureJournee";
 import { EcranSuiviComptoirs } from "./screens/EcranSuiviComptoirs";
 import { EcranCaisseCentrale } from "./screens/EcranCaisseCentrale";
+import { EcranCredits } from "./screens/EcranCredits";
 import { EcranValidations } from "./screens/EcranValidations";
 import { EcranPertes } from "./screens/EcranPertes";
 import { EcranMenu } from "./screens/EcranMenu";
@@ -802,6 +803,8 @@ export function App() {
       contenu = <EcranValidations client={client} utilisateur={utilisateur} />;
     } else if (page === "pertes") {
       contenu = <EcranPertes client={client} utilisateur={utilisateur} />;
+    } else if (page === "credits") {
+      contenu = <EcranCredits client={client} utilisateur={utilisateur} />;
     } else if (page === "caisse-centrale") {
       contenu = <EcranCaisseCentrale client={client} utilisateur={utilisateur} />;
     } else if (page === "suivi-comptoirs") {

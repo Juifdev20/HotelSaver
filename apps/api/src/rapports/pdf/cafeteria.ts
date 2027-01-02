@@ -33,6 +33,7 @@ const LIBELLE_MODE: Record<string, string> = {
   CASH: "Espèces",
   MOBILE_MONEY: "Mobile money",
   FACTURE_CHAMBRE: "Facturé chambre",
+  CREDIT: "Crédit (à payer)",
 };
 
 /** Rapport mensuel Cafétaria → PDF (Buffer). Fonction pure : aucun accès base. */

@@ -73,11 +73,13 @@ describe("fermeture de journée", () => {
       { modePaiement: "MOBILE_MONEY", montantTotalUSD: 3, montantTotalCDF: 0 },
       { modePaiement: "FACTURE_CHAMBRE", montantTotalUSD: 0, montantTotalCDF: 7500 },
       { modePaiement: "CASH", montantTotalUSD: 0, montantTotalCDF: 99999, annuleLe: "2026-12-31T10:00:00Z" },
+      // Lot 5 : une vente à crédit compte dans les ventes, pas dans l'argent dû.
+      { modePaiement: "CREDIT", montantTotalUSD: 0, montantTotalCDF: 4000 },
     ];
     const lignes = [{ ecart: -2, prix: 2500, devise: "CDF" as const }, { ecart: 1, prix: 1, devise: "USD" as const }];
     const a = argentDeLaJournee(recus, lignes, { CDF: 25000, USD: 0 });
-    expect(a.nombreRecus).toBe(4);
-    expect(a.CDF).toEqual({ ventes: 17500, especes: 24000, mobileMoney: 0, chambres: 7500, manquants: 5000, du: 29000, especesRemises: 25000, remis: 25000, difference: -4000 });
+    expect(a.nombreRecus).toBe(5);
+    expect(a.CDF).toEqual({ ventes: 21500, especes: 24000, mobileMoney: 0, chambres: 7500, credits: 4000, manquants: 5000, du: 29000, especesRemises: 25000, remis: 25000, difference: -4000 });
     expect(a.USD).toMatchObject({ ventes: 8, especes: 0, mobileMoney: 3, manquants: 0, du: 3, remis: 3, difference: 0 });
     expect(aUneDifference(a)).toBe(true);
     expect(raisonRefusArgent(a, { CDF: 25000 })).toBe(MESSAGE_MOTIF_DIFFERENCE);

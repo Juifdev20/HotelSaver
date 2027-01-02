@@ -26,7 +26,7 @@ import {
   HandCoins,
   Users,
   UtensilsCrossed,
-  Volume2, Download, Truck, Warehouse, MoonStar, Activity, Landmark, ClipboardCheck, PackageX } from "lucide-react-native";
+  Volume2, Download, Truck, Warehouse, MoonStar, Activity, Landmark, ClipboardCheck, PackageX, Handshake } from "lucide-react-native";
 import { couleurs, espacements, rayons } from "../tokens";
 import { consommerRetourReglages, retourReglagesDemande } from "../theme/theme";
 import { LIBELLE_ROLE, fonctionManquante, sectionsPlusPourRole } from "../navigation";
@@ -63,6 +63,7 @@ import { EcranTableauMagasin } from "./EcranTableauMagasin";
 import { EcranFermetureJournee } from "./EcranFermetureJournee";
 import { EcranSuiviComptoirs } from "./EcranSuiviComptoirs";
 import { EcranCaisseCentrale } from "./EcranCaisseCentrale";
+import { EcranCredits } from "./EcranCredits";
 import { EcranValidations } from "./EcranValidations";
 import { EcranPertes } from "./EcranPertes";
 import { EcranJournalRecus } from "./EcranJournalRecus";
@@ -109,6 +110,7 @@ type VuePlus =
   | { id: "fermeture" }
   | { id: "suivi-comptoirs" }
   | { id: "caisse-centrale" }
+  | { id: "credits" }
   | { id: "validations" }
   | { id: "pertes" }
   | { id: "journal-recus" }
@@ -142,6 +144,7 @@ const ICONES_MENU: Record<string, LucideIcon> = {
   fermeture: MoonStar,
   "suivi-comptoirs": Activity,
   "caisse-centrale": Landmark,
+  credits: Handshake,
   validations: ClipboardCheck,
   pertes: PackageX,
   rapports: FileText,
@@ -349,6 +352,9 @@ export function EcranPlus() {
   if (vue.id === "pertes") {
     return <EcranPertes onRetour={() => setVue(VUE_LISTE)} />;
   }
+  if (vue.id === "credits") {
+    return <EcranCredits onRetour={() => setVue(VUE_LISTE)} />;
+  }
   if (vue.id === "caisse-centrale") {
     return <EcranCaisseCentrale onRetour={() => setVue(VUE_LISTE)} />;
   }
@@ -443,7 +449,7 @@ export function EcranPlus() {
                         </View>
                       ) : undefined
                     }
-                    onPress={() => setVue({ id: entree.id as "caisse" | "comptes-ouverts" | "menu" | "stock" | "utilisateurs" | "remboursements" | "site-hotel" | "planning" | "journal-journee" | "clients" | "taux-de-change" | "fournisseurs" | "approvisionnement" | "magasin" | "fermeture" | "suivi-comptoirs" | "caisse-centrale" | "validations" | "pertes" | "journal-recus" | "rapports" | "depenses" })}
+                    onPress={() => setVue({ id: entree.id as "caisse" | "comptes-ouverts" | "menu" | "stock" | "utilisateurs" | "remboursements" | "site-hotel" | "planning" | "journal-journee" | "clients" | "taux-de-change" | "fournisseurs" | "approvisionnement" | "magasin" | "fermeture" | "suivi-comptoirs" | "caisse-centrale" | "credits" | "validations" | "pertes" | "journal-recus" | "rapports" | "depenses" })}
                   />
                 );
               })}

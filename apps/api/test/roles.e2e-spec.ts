@@ -113,6 +113,8 @@ describe("Matrice de permissions (RolesGuard / SupabaseAuthGuard)", () => {
     versementCaisse: { findMany: jest.fn().mockResolvedValue([]) },
     declarationPerte: { findMany: jest.fn().mockResolvedValue([]) },
     clotureCaisse: { findMany: jest.fn().mockResolvedValue([]) },
+    clientCredit: { findMany: jest.fn().mockResolvedValue([]) },
+    creance: { findMany: jest.fn().mockResolvedValue([]) },
     fermetureJournee: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
     fournisseur: { findMany: jest.fn().mockResolvedValue([]) },
     suppression: { findMany: jest.fn().mockResolvedValue([]) },

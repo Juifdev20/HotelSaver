@@ -1,12 +1,13 @@
 import { Devise, ModePaiement } from "@hotel-chicago/database";
 import { Type } from "class-transformer";
-import { IsEnum, IsOptional, IsPositive, IsUUID } from "class-validator";
+import { IsEnum, IsIn, IsOptional, IsPositive, IsUUID } from "class-validator";
 
 export class CreateFactureDto {
   @IsUUID(undefined, { message: "reservationId doit être un identifiant valide." })
   reservationId!: string;
 
-  @IsEnum(ModePaiement, { message: "modePaiement doit être CASH, MOBILE_MONEY ou FACTURE_CHAMBRE." })
+  // Lot 5 : le crédit ne se donne qu'au comptoir, jamais sur une facture de séjour.
+  @IsIn([ModePaiement.CASH, ModePaiement.MOBILE_MONEY, ModePaiement.FACTURE_CHAMBRE], { message: "modePaiement doit être CASH, MOBILE_MONEY ou FACTURE_CHAMBRE." })
   modePaiement!: ModePaiement;
 
   /** Paiement croisé (section 9.4) : devise réellement remise par le client, si différente du dû. */

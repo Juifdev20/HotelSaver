@@ -32,6 +32,7 @@ export type IdPage =
   | "fermeture"
   | "suivi-comptoirs"
   | "caisse-centrale"
+  | "credits"
   | "validations"
   | "pertes";
 
@@ -89,6 +90,8 @@ export const SECTIONS: SectionNavigation[] = [
       // Suivi en direct (lot 3.2) : ce que chaque comptoir a vendu avant de fermer, et les derniers jours.
       { id: "suivi-comptoirs", libelle: "Suivi des comptoirs", libelleCourt: "Suivi", roles: [Role.PATRON, Role.COMPTABLE], disponible: true },
       { id: "fermeture", libelle: "Fermer la journée", libelleCourt: "Fermeture", roles: [...CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER], disponible: true },
+      // Crédits (lot 5.1) : ce que les clients doivent ; le vendeur voit ceux de son comptoir, le comptable et le patron règlent les plafonds.
+      { id: "credits", libelle: "Crédits", libelleCourt: "Crédits", roles: [...CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER], disponible: true },
       // Pertes et casse (lot 4.2) : déclarées par le comptoir, le restaurant, le magasin ; le stock baisse à la validation.
       { id: "pertes", libelle: "Pertes et casse", libelleCourt: "Pertes", roles: [Role.CAFETARIA, Role.RESTAURANT, Role.MAGASINIER], disponible: true },
     ],

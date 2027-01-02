@@ -433,7 +433,7 @@ function BlocArgent({ argent, especes, onEspeces }: { argent: ArgentFermeture; e
       <td>{libelle}</td>
       {devises.map((d) => (
         <td key={d} style={{ textAlign: "right" }}>
-          {formatMontant(argent[d][cle], d)}
+          {formatMontant(argent[d][cle] ?? 0, d)}
         </td>
       ))}
     </tr>
@@ -452,6 +452,7 @@ function BlocArgent({ argent, especes, onEspeces }: { argent: ArgentFermeture; e
         <tbody>
           {ligne("Ventes de la journée", "ventes", { discret: true })}
           {ligne("Mis sur la note d'une chambre", "chambres", { discret: true })}
+          {devises.some((d) => argent[d].credits) ? ligne("Crédits accordés (à payer par les clients)", "credits", { discret: true }) : null}
           {ligne("Espèces encaissées", "especes")}
           {ligne("Mobile money", "mobileMoney")}
           {ligne("Manquants au comptage (prix de vente)", "manquants")}

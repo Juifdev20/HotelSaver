@@ -106,6 +106,9 @@ const ROLES_LECTURE: Record<EntitePull, Role[]> = {
   VersementCaisse: [Role.CAISSIER, Role.COMPTABLE, Role.PATRON, Role.CAFETARIA, Role.RESTAURANT],
   // Lot 4.4 : clôtures de la caisse centrale.
   ClotureCaisse: [Role.CAISSIER, Role.COMPTABLE, Role.PATRON],
+  // Lot 5.1 : crédits (le vendeur voit les créances de son comptoir).
+  ClientCredit: [Role.CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER, Role.PATRON],
+  Creance: [Role.CAFETARIA, Role.RESTAURANT, Role.COMPTABLE, Role.CAISSIER, Role.PATRON],
   Fournisseur: [Role.PATRON, Role.COMPTABLE, Role.MAGASINIER],
 };
 
@@ -137,6 +140,8 @@ const FONCTION_PAR_ENTITE: Partial<Record<TypeOperationPush | EntitePull, string
   VersementCaisse: "CAISSE_CENTRALE",
   ActionVersement: "CAISSE_CENTRALE",
   ClotureCaisse: "CAISSE_CENTRALE",
+  ClientCredit: "CAFETERIA",
+  Creance: "CAFETERIA",
   // Lot 4.2 : les pertes touchent au stock de la cafétéria ; les dépenses (validées ou non) n'exigent aucune fonction.
   DeclarationPerte: "CAFETERIA",
   ActionPerte: "CAFETERIA",
@@ -175,6 +180,10 @@ const FILTRE_LECTURE: Partial<Record<EntitePull, (user: UtilisateurAuthentifie) 
     return point ? { pointDeVenteId: point } : {};
   },
   VersementCaisse: (user) => {
+    const point = pointVendeur(user);
+    return point ? { pointDeVenteId: point } : {};
+  },
+  Creance: (user) => {
     const point = pointVendeur(user);
     return point ? { pointDeVenteId: point } : {};
   },
@@ -369,7 +378,7 @@ export class SyncService {
           if (!compteId) throw new BadRequestException("compteId est obligatoire pour encaisser un compte.");
           const dto = await this.valider(EncaisserCompteDto, payload);
           const ventesLocalIds = listeTextes(payload.ventesLocalIds);
-          const ventes = await this.cafeteriaService.encaisser(compteId, dto, currentUser, { numerosProvisoires: listeTextes(payload.numerosProvisoires) });
+          const ventes = await this.cafeteriaService.encaisser(compteId, dto, currentUser, { numerosProvisoires: listeTextes(payload.numerosProvisoires), horsLigne: true });
           const [premiere, ...autres] = ventes;
           // Plusieurs reçus (un par personne, ou partage égal) : le premier porte l'opération, les autres reviennent en « enfants ».
           const enfants = autres.flatMap((v, i) =>

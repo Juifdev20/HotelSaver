@@ -153,7 +153,7 @@ function JournalVentes({
                   {Number(v.montantTotalUSD) > 0 && Number(v.montantTotalCDF) > 0 && " + "}
                   {Number(v.montantTotalCDF) > 0 && formatMontant(v.montantTotalCDF, Devise.CDF)}
                 </td>
-                <td className="texte-discret">{v.modePaiement === "CASH" ? "Espèces" : v.modePaiement}</td>
+                <td className="texte-discret">{v.modePaiement === "CASH" ? "Espèces" : v.modePaiement === "CREDIT" ? "Crédit (à payer)" : v.modePaiement}</td>
                 <td>
                   <StatusBadge
                     tone={v.annuleLe ? "danger" : "success"}

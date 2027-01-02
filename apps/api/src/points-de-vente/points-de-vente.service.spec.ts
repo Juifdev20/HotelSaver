@@ -26,7 +26,7 @@ describe("PointsDeVenteService", () => {
     prisma.pointDeVente.findMany.mockResolvedValue([ligne("p1", "Salle VIP", "COMPTOIR", true, 2)]);
     const liste = await new PointsDeVenteService(prisma).lister(HOTEL);
     expect(prisma.pointDeVente.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { hotelId: HOTEL } }));
-    expect(liste).toEqual([{ id: "p1", nom: "Salle VIP", type: "COMPTOIR", actif: true, ordre: 1, nombreEmployes: 2, principal: false }]);
+    expect(liste).toEqual([{ id: "p1", nom: "Salle VIP", type: "COMPTOIR", actif: true, ordre: 1, nombreEmployes: 2, principal: false, plafondCreditUSD: null, plafondCreditCDF: null }]);
   });
 
   it("crée un comptoir dans l'hôtel du jeton, nom nettoyé, placé à la fin", async () => {

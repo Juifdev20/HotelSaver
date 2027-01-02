@@ -84,10 +84,11 @@ export function ficheDeFermeture(f: FermeturePourFiche, hotel: string, point: st
     ...devises.map((d) => arrondi(f.lignes.filter((l) => l.devise === d).reduce((s, l) => s + l.valeurVente, 0), d)),
   ];
 
-  const ligneArgent = (libelle: string, cle: keyof ArgentFermeture["USD"], fort = false) => ({ libelle, valeurs: devises.map((d) => f.argent[d][cle]), fort });
+  const ligneArgent = (libelle: string, cle: keyof ArgentFermeture["USD"], fort = false) => ({ libelle, valeurs: devises.map((d) => f.argent[d][cle] ?? 0), fort });
   const argent = [
     ligneArgent("Ventes enregistrées", "ventes"),
     ...(devises.some((d) => f.argent[d].chambres) ? [ligneArgent("Dont mis sur la note d'une chambre", "chambres")] : []),
+    ...(devises.some((d) => f.argent[d].credits) ? [ligneArgent("Dont crédits accordés (à payer par les clients)", "credits")] : []),
     ligneArgent("Espèces encaissées", "especes"),
     ligneArgent("Mobile money", "mobileMoney"),
     ...(devises.some((d) => f.argent[d].manquants) ? [ligneArgent("Manquants au comptage (prix de vente)", "manquants")] : []),

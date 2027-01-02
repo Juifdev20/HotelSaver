@@ -234,6 +234,44 @@ describe("CafeteriaService", () => {
       });
     });
 
+    describe("vente à crédit (lot 5.1)", () => {
+      const client = { nom: "Papa Jean", telephone: "+243 81 234 5678" };
+      const table = () => compteAvecLignes([[{ devise: "USD", prixUnitaire: 3, quantite: 2 }]]);
+
+      beforeEach(() => {
+        prisma.venteCafeteria.create.mockImplementation(({ data }: any) => Promise.resolve({ ...data, id: "v1", numeroRecu: "R-1", pointDeVenteId: null }));
+        prisma.hotel = { findUnique: jest.fn().mockResolvedValue({ pointDeVentePrincipalId: "pv-1" }) };
+        prisma.pointDeVente = { findFirst: jest.fn().mockResolvedValue({ plafondCreditUSD: null, plafondCreditCDF: null }) };
+        prisma.clientCredit = { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({ id: "cl1", nom: "Papa Jean", telephone: "243812345678" }) };
+        prisma.creance = { findUnique: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]), create: jest.fn().mockResolvedValue({}) };
+        prisma.compteCafeteria.findUnique.mockResolvedValue(table());
+      });
+
+      it("exige le nom et le téléphone du client", async () => {
+        await expect(service.encaisser("c1", { mode: "GROUPE", modePaiement: "CREDIT" } as any, currentUser)).rejects.toThrow("Pour un crédit");
+        expect(prisma.venteCafeteria.create).not.toHaveBeenCalled();
+      });
+
+      it("crée la fiche du client (téléphone en chiffres) et la créance, avec l'identifiant venu de l'appareil", async () => {
+        const id = "5b1e6a2e-0c7a-4b8e-9d2f-1a2b3c4d5e6f";
+        await service.encaisser("c1", { mode: "GROUPE", modePaiement: "CREDIT", credit: client, creanceId: id } as any, currentUser);
+        expect(prisma.clientCredit.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { hotelId_telephone: { hotelId: HOTEL_ID, telephone: "243812345678" } } }));
+        expect(prisma.creance.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({ id, hotelId: HOTEL_ID, clientId: "cl1", venteId: "v1", montantUSD: 6, accordeeParNom: "Serveur", libelle: "Reçu R-1 — Table 4" }),
+        });
+      });
+
+      it("refuse au-delà du plafond du comptoir, mais pas pour une vente déjà faite sans connexion", async () => {
+        prisma.pointDeVente.findFirst.mockResolvedValue({ plafondCreditUSD: { toString: () => "10" }, plafondCreditCDF: null });
+        prisma.clientCredit.findUnique.mockResolvedValue({ id: "cl1" });
+        const dette = { statut: "OUVERTE", clientId: "cl1", montantUSD: 5, montantCDF: 0, payeUSD: 0, payeCDF: 0 };
+        prisma.creance.findMany.mockResolvedValue([dette]);
+        await expect(service.encaisser("c1", { mode: "GROUPE", modePaiement: "CREDIT", credit: client } as any, currentUser)).rejects.toThrow("Plafond de crédit dépassé");
+        await service.encaisser("c1", { mode: "GROUPE", modePaiement: "CREDIT", credit: client } as any, currentUser, { horsLigne: true });
+        expect(prisma.creance.create).toHaveBeenCalled();
+      });
+    });
+
     it("refuse d'ajouter une ligne à une personne qui a déjà réglé sa part", async () => {
       prisma.compteCafeteria.findUnique.mockResolvedValue({
         id: "c1",

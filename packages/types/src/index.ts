@@ -63,6 +63,45 @@ export interface PointDeVente {
   nombreEmployes: number;
   /** Comptoir principal (lot 2.2) : il garde le stock de départ ; on ne peut pas le désactiver. */
   principal?: boolean;
+  /** Lot 5 : ce qu'un client peut devoir au total quand ce comptoir lui fait crédit (null = pas de plafond). Montants en texte. */
+  plafondCreditUSD?: string | null;
+  plafondCreditCDF?: string | null;
+}
+
+/** Lot 5 : client d'honneur (fiche retrouvée par le téléphone). */
+export interface ClientCredit {
+  id: string;
+  hotelId: string;
+  nom: string;
+  telephone: string;
+  note: string | null;
+  createdAt: string;
+  syncVersion: number;
+}
+
+/** Lot 5 : créance née d'une vente à crédit. Montants en texte (Decimal). */
+export interface Creance {
+  id: string;
+  hotelId: string;
+  clientId: string;
+  clientNom: string;
+  clientTelephone: string;
+  origine: string;
+  venteId: string | null;
+  numeroRecu: string | null;
+  pointDeVenteId: string | null;
+  libelle: string;
+  montantUSD: string;
+  montantCDF: string;
+  payeUSD: string;
+  payeCDF: string;
+  statut: "OUVERTE" | "SOLDEE" | "ANNULEE";
+  accordeeParId: string;
+  accordeeParNom: string;
+  soldeeLe: string | null;
+  historique: { action: string; par: string; le: string; motif?: string | null; USD?: number; CDF?: number }[];
+  createdAt: string;
+  syncVersion: number;
 }
 
 /** Stock d'un produit dans un emplacement autre que le comptoir principal (entité synchronisée, lot 2.2). `id` = « produitId:pointDeVenteId ». */
@@ -210,6 +249,8 @@ export interface ArgentFermetureDevise {
   mobileMoney: number;
   /** Mis sur la note d'une chambre : rien à remettre au comptoir. */
   chambres: number;
+  /** Lot 5 : vendu à crédit (créance d'un client) : rien à remettre au comptoir. Absent des fiches d'avant le lot 5. */
+  credits?: number;
   /** Valeur des articles manquants au comptage (prix de vente). */
   manquants: number;
   /** Total dû = espèces + mobile money + manquants. */
@@ -567,6 +608,8 @@ export enum ModePaiement {
   CASH = "CASH",
   MOBILE_MONEY = "MOBILE_MONEY",
   FACTURE_CHAMBRE = "FACTURE_CHAMBRE",
+  /** Lot 5 : vente à crédit au comptoir (jamais sur une facture de séjour). */
+  CREDIT = "CREDIT",
 }
 
 /** Doit rester synchronisé avec apps/api/src/cafeteria/dto/encaisser-compte.dto.ts

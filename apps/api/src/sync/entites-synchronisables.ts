@@ -52,7 +52,7 @@ export type ActionReservation = (typeof ACTIONS_RESERVATION)[number];
 
 /** Lus seulement (jamais envoyés tels quels) : `StockEmplacement` (lot 2.2) change par les ventes et les mouvements, jamais directement ;
  * `Fournisseur` (lot 2.3) est lu pour choisir le fournisseur d'une livraison saisie sans connexion (il se crée en ligne). */
-export const ENTITES_PULL = [...ENTITES_PUSH, "StockEmplacement", "Fournisseur"] as const;
+export const ENTITES_PULL = [...ENTITES_PUSH, "StockEmplacement", "Fournisseur", "ClientCredit", "Creance"] as const;
 export type EntitePull = (typeof ENTITES_PULL)[number];
 
 /** Nom de l'accesseur PrismaClient correspondant à chaque type d'entité. */
@@ -77,4 +77,7 @@ export const ACCESSEUR_PRISMA: Record<EntitePull, string> = {
   DeclarationPerte: "declarationPerte",
   ClotureCaisse: "clotureCaisse",
   Fournisseur: "fournisseur",
+  // Lot 5.1 : lus seulement (ils naissent d'un encaissement à crédit).
+  ClientCredit: "clientCredit",
+  Creance: "creance",
 };

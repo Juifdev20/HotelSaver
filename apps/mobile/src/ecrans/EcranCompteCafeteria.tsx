@@ -3,10 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { ConteneurFormulaire } from "../composants/ConteneurFormulaire";
 import type { ClientApi, DonneesEncaissement, TauxChange } from "@hotel-chicago/api-client";
-import { CompteCafeteria, Devise, LigneCommande, MenuDuJour, ModePaiement, Produit, SousCompte, StatutCompte, StatutLigne, LIBELLE_STATUT_LIGNE, VenteCafeteria, sousComptesVisibles, peutOperer } from "@hotel-chicago/types";
+import { ClientCredit, CompteCafeteria, Devise, LigneCommande, MenuDuJour, ModePaiement, Produit, SousCompte, StatutCompte, StatutLigne, LIBELLE_STATUT_LIGNE, VenteCafeteria, sousComptesVisibles, peutOperer } from "@hotel-chicago/types";
 import { construireRecuVente, enteteHotel } from "@hotel-chicago/receipts";
 import { Check, Globe, Plus, UserPlus } from "lucide-react-native";
-import { estRecuProvisoire, lireMontant, personnesAEncaisser, raisonRefusAnnulationCompte } from "@hotel-chicago/regles";
+import { estRecuProvisoire, lireMontant, normaliserTelephone, personnesAEncaisser, raisonRefusAnnulationCompte, raisonRefusClientCredit } from "@hotel-chicago/regles";
 import { attendreNumeroDefinitif, retrouverRecu } from "@hotel-chicago/miroir-local";
 import { confirmerAction } from "../confirmer";
 import { couleurs, espacements, rayons } from "../tokens";
@@ -25,6 +25,17 @@ import { messageErreur, messageImpressionEnvoyee } from "../messagesErreur";
 
 /** Le serveur et la base locale acceptent déjà le détail du règlement en espèces (montant remis, devise, rendu) ; le type
  * partagé de l'api-client ne le décrit pas encore. */
+function libelleMode(m: ModePaiement): string {
+  return m === ModePaiement.CASH ? "Espèces" : m === ModePaiement.MOBILE_MONEY ? "Mobile money" : "Crédit";
+}
+
+/** Les clients déjà connus qui ressemblent à ce qui est tapé (3 au plus), sauf celui déjà choisi. */
+function suggestionsCredit(clients: ClientCredit[] | null, nom: string, telephone: string): ClientCredit[] {
+  const n = nom.trim().toLowerCase();
+  if (!clients || n.length < 2) return [];
+  return clients.filter((c) => c.nom.toLowerCase().includes(n) && c.telephone !== normaliserTelephone(telephone)).slice(0, 3);
+}
+
 type DonneesEncaissementEspeces = DonneesEncaissement & {
   deviseRegleeParClient?: Devise;
   montantRegleParClient?: number;
@@ -89,6 +100,10 @@ export function EcranCompteCafeteria({ client, compteId, onRetour, ouvrirAjoutAu
   const [gardeOuvertEncaissement, setGardeOuvertEncaissement] = useState(false);
   const encaissementDemarreFait = useRef(false);
   const [modePaiement, setModePaiement] = useState<ModePaiement>(ModePaiement.CASH);
+  // Lot 5.1 : vente à crédit — le client (nom + téléphone), retrouvé parmi ceux qui ont déjà eu un crédit.
+  const [creditNom, setCreditNom] = useState("");
+  const [creditTelephone, setCreditTelephone] = useState("");
+  const [clientsCredit, setClientsCredit] = useState<ClientCredit[] | null>(null);
   const [venteEncaissee, setVenteEncaissee] = useState<VenteCafeteria | null>(null);
   /** En ligne, le numéro définitif du reçu arrive avec la synchronisation : l'impression l'attend (voir attendreNumeroDefinitif). */
   const venteDefinitive = useRef<Promise<VenteCafeteria> | null>(null);
@@ -258,6 +273,8 @@ export function EcranCompteCafeteria({ client, compteId, onRetour, ouvrirAjoutAu
     const deviseNote = totalDeLaCible.usd > 0 || totalDeLaCible.cdf === 0 ? Devise.USD : Devise.CDF;
     setCibleEncaissement(cible);
     setModePaiement(ModePaiement.CASH);
+    setCreditNom("");
+    setCreditTelephone("");
     setDeviseReglee(deviseNote);
     setDeviseRendu(deviseNote);
     setMontantRegle("");
@@ -284,6 +301,14 @@ export function EcranCompteCafeteria({ client, compteId, onRetour, ouvrirAjoutAu
       setErreurAction(problemeEspeces);
       return;
     }
+    const credit = modePaiement === ModePaiement.CREDIT ? { credit: { nom: creditNom.trim(), telephone: creditTelephone.trim() } } : {};
+    if (modePaiement === ModePaiement.CREDIT) {
+      const refus = raisonRefusClientCredit({ nom: creditNom, telephone: creditTelephone });
+      if (refus) {
+        setErreurAction(refus);
+        return;
+      }
+    }
     setEnEnvoi(true);
     setErreurAction(null);
     try {
@@ -295,8 +320,8 @@ export function EcranCompteCafeteria({ client, compteId, onRetour, ouvrirAjoutAu
       const garde = gardeOuvertEncaissement ? { gardeOuvert: true } : {};
       const donnees: DonneesEncaissementEspeces =
         cibleEncaissement === "tout"
-          ? { mode: "GROUPE", modePaiement, ...detail, ...garde }
-          : { mode: "UNE_PERSONNE", modePaiement, sousCompteId: concernes[0].id, ...detail, ...garde };
+          ? { mode: "GROUPE", modePaiement, ...detail, ...garde, ...credit }
+          : { mode: "UNE_PERSONNE", modePaiement, sousCompteId: concernes[0].id, ...detail, ...garde, ...credit };
       const ventes = await client.encaisserCompte(idCompte, donnees);
       setResumeReglement(
         especesAvecDetail && apercuMonnaie?.statut === "ok"
@@ -787,24 +812,72 @@ export function EcranCompteCafeteria({ client, compteId, onRetour, ouvrirAjoutAu
           <>
             <Text style={styles.label}>Mode de paiement</Text>
             <View style={styles.selecteurPersonne} accessibilityRole="radiogroup" accessibilityLabel="Mode de paiement">
-              {[ModePaiement.CASH, ModePaiement.MOBILE_MONEY].map((m) => (
+              {[ModePaiement.CASH, ModePaiement.MOBILE_MONEY, ModePaiement.CREDIT].map((m) => (
                 <Pressable
                   key={m}
                   style={[styles.optionPersonne, modePaiement === m && styles.optionPersonneActive]}
                   onPress={() => {
                     setModePaiement(m);
                     setErreurAction(null);
+                    if (m === ModePaiement.CREDIT && clientsCredit === null) client.listerClientsCredit().then(setClientsCredit).catch(() => setClientsCredit([]));
                   }}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: modePaiement === m }}
-                  accessibilityLabel={m === ModePaiement.CASH ? "Espèces" : "Mobile money"}
+                  accessibilityLabel={libelleMode(m)}
                 >
-                  <Text style={[styles.optionPersonneTexte, modePaiement === m && styles.optionPersonneTexteActif]}>
-                    {m === ModePaiement.CASH ? "Espèces" : "Mobile money"}
-                  </Text>
+                  <Text style={[styles.optionPersonneTexte, modePaiement === m && styles.optionPersonneTexteActif]}>{libelleMode(m)}</Text>
                 </Pressable>
               ))}
             </View>
+
+            {modePaiement === ModePaiement.CREDIT && (
+              <View style={styles.blocReglement}>
+                <Text style={styles.aide}>Le client paiera plus tard : son nom et son téléphone sont obligatoires. La dette apparaît dans la fermeture de journée et dans « Crédits ».</Text>
+                <Text style={styles.label}>Nom du client</Text>
+                <TextInput
+                  style={styles.champ}
+                  value={creditNom}
+                  onChangeText={(v) => {
+                    setCreditNom(v);
+                    setErreurAction(null);
+                  }}
+                  placeholder="Ex. Papa Jean"
+                  placeholderTextColor={couleurs.encreFaible}
+                  maxLength={120}
+                  accessibilityLabel="Nom du client à crédit"
+                />
+                {suggestionsCredit(clientsCredit, creditNom, creditTelephone).map((c) => (
+                  <Pressable
+                    key={c.id}
+                    style={styles.optionPersonne}
+                    onPress={() => {
+                      setCreditNom(c.nom);
+                      setCreditTelephone(c.telephone);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Client connu : ${c.nom}, ${c.telephone}`}
+                  >
+                    <Text style={styles.optionPersonneTexte}>
+                      {c.nom} · {c.telephone}
+                    </Text>
+                  </Pressable>
+                ))}
+                <Text style={styles.label}>Téléphone du client</Text>
+                <TextInput
+                  style={styles.champ}
+                  value={creditTelephone}
+                  onChangeText={(v) => {
+                    setCreditTelephone(v);
+                    setErreurAction(null);
+                  }}
+                  placeholder="Ex. 0812345678"
+                  placeholderTextColor={couleurs.encreFaible}
+                  keyboardType="phone-pad"
+                  maxLength={30}
+                  accessibilityLabel="Téléphone du client à crédit"
+                />
+              </View>
+            )}
 
             <View style={styles.carteTotal}>
               <Text style={styles.labelTotal}>À encaisser</Text>

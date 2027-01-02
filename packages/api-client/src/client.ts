@@ -61,6 +61,8 @@ import {
   FermetureJournee,
   VersementCaisse,
   ClotureCaisse,
+  ClientCredit,
+  Creance,
   DeclarationPerte,
   ArgentFermeture,
   LigneFermeture,
@@ -201,7 +203,17 @@ export type DonneesEncaissement = (
 ) & {
   /** « Il paie et il reste » : la part est encaissée, la table reste ouverte pour la suite (11/11/2026). */
   gardeOuvert?: boolean;
+  /** Lot 5.1 : vente à crédit (modePaiement CREDIT) — le client qui doit payer plus tard. */
+  credit?: { nom: string; telephone: string };
+  /** Identifiant de la créance créée hors ligne (le serveur le reprend s'il est libre). */
+  creanceId?: string;
 };
+
+/** Lot 5.1 : plafond de crédit d'un comptoir (null = aucun plafond). */
+export interface DonneesPlafondCredit {
+  plafondCreditUSD: number | null;
+  plafondCreditCDF: number | null;
+}
 
 export interface FiltresReservations {
   statut?: StatutReservation;
@@ -492,7 +504,7 @@ export const ACTIONS_RESERVATION = ["CONFIRMER", "ANNULER", "CHECK_IN", "CHECK_O
 export type ActionReservation = (typeof ACTIONS_RESERVATION)[number];
 
 /** Lues seulement : `StockEmplacement` (lot 2.2) change par les ventes et les mouvements, jamais directement. Miroir de entites-synchronisables.ts. */
-export const ENTITES_PULL = [...ENTITES_PUSH, "StockEmplacement", "Fournisseur"] as const;
+export const ENTITES_PULL = [...ENTITES_PUSH, "StockEmplacement", "Fournisseur", "ClientCredit", "Creance"] as const;
 export type EntitePull = (typeof ENTITES_PULL)[number];
 
 /** Un élément de `SyncPushDto.operations` (apps/api/src/sync/dto). */
@@ -1078,6 +1090,23 @@ export class ClientApi {
   /** Lot 4.4 : la caisse clôture la journée avec l'argent compté (motif obligatoire s'il y a un écart). */
   async cloturerCaisse(donnees: DonneesClotureCaisse): Promise<ClotureCaisse> {
     return this.requete<ClotureCaisse>("/caisse/clotures", { method: "POST", body: JSON.stringify(donnees) });
+  }
+
+  // ─────────────────────────────────────────────────────────── Crédits (lot 5)
+
+  /** Lot 5.1 : créances (un vendeur ne voit que celles de son comptoir). */
+  async listerCreances(statut?: string): Promise<Creance[]> {
+    return this.requete<Creance[]>(`/credits/creances${statut ? `?statut=${encodeURIComponent(statut)}` : ""}`);
+  }
+
+  /** Lot 5.1 : fiches des clients à crédit (pour les retrouver quand ils reviennent). */
+  async listerClientsCredit(): Promise<ClientCredit[]> {
+    return this.requete<ClientCredit[]>("/credits/clients");
+  }
+
+  /** Lot 5.1 : plafond de crédit d'un comptoir (comptable, patron). */
+  async modifierPlafondCredit(pointDeVenteId: string, donnees: DonneesPlafondCredit): Promise<Pick<PointDeVente, "id" | "plafondCreditUSD" | "plafondCreditCDF">> {
+    return this.requete<Pick<PointDeVente, "id" | "plafondCreditUSD" | "plafondCreditCDF">>(`/credits/plafonds/${pointDeVenteId}`, { method: "PATCH", body: JSON.stringify(donnees) });
   }
 
   /** Lot 4.3 : visa du bon d'entrée (comptable, à défaut patron). */
